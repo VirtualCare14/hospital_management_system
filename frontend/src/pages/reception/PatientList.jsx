@@ -143,6 +143,7 @@ const PatientList = () => {
 
   // Active Action Menu
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const [menuPosition, setMenuPosition] = useState({ top: null, bottom: null, right: 0 });
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -150,8 +151,17 @@ const PatientList = () => {
         setActiveMenuId(null);
       }
     };
+    const handleScrollOrResize = () => {
+      setActiveMenuId(null);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
   }, []);
 
   // Filters (fromDate defaults to today's date)
@@ -184,7 +194,13 @@ const PatientList = () => {
     weight: '',
     height: '',
     bloodPressure: '',
-    temperature: ''
+    temperature: '',
+    pulseRate: '',
+    respiratoryRate: '',
+    spo2: '',
+    cvs: '',
+    bilateralChest: '',
+    perAbdomen: ''
   });
   const [savingEdit, setSavingEdit] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(false);
@@ -314,7 +330,13 @@ const PatientList = () => {
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
-        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : ''
+        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : '',
+        pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
+        respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
+        spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        cvs: vitals.cvs || '',
+        bilateralChest: vitals.bilateralChest || '',
+        perAbdomen: vitals.perAbdomen || vitals.pa || ''
       });
     } catch (err) {
       const vitals = reg.demographics || {};
@@ -336,7 +358,13 @@ const PatientList = () => {
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
-        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : ''
+        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : '',
+        pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
+        respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
+        spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        cvs: vitals.cvs || '',
+        bilateralChest: vitals.bilateralChest || '',
+        perAbdomen: vitals.perAbdomen || vitals.pa || ''
       });
     } finally {
       setLoadingEdit(false);
@@ -371,7 +399,14 @@ const PatientList = () => {
           weight: editForm.weight !== '' ? Number(editForm.weight) : undefined,
           height: editForm.height !== '' ? Number(editForm.height) : undefined,
           bloodPressure: editForm.bloodPressure ? editForm.bloodPressure.replace(/[^0-9/]/g, '').trim() : undefined,
-          temperature: editForm.temperature !== '' ? Number(editForm.temperature) : undefined
+          temperature: editForm.temperature !== '' ? Number(editForm.temperature) : undefined,
+          pulseRate: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
+          pulse: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
+          respiratoryRate: editForm.respiratoryRate !== '' ? Number(editForm.respiratoryRate) : undefined,
+          spo2: editForm.spo2 !== '' ? Number(editForm.spo2) : undefined,
+          cvs: editForm.cvs ? editForm.cvs.trim() : undefined,
+          bilateralChest: editForm.bilateralChest ? editForm.bilateralChest.trim() : undefined,
+          perAbdomen: editForm.perAbdomen ? editForm.perAbdomen.trim() : undefined
         }
       };
       await fetchRegistrations();
@@ -977,7 +1012,22 @@ const PatientList = () => {
                     </td>
                     <td className="p-3 relative action-menu-container">
                       <button
-                        onClick={() => setActiveMenuId(activeMenuId === reg._id ? null : reg._id)}
+                        onClick={(e) => {
+                          if (activeMenuId === reg._id) {
+                            setActiveMenuId(null);
+                            return;
+                          }
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const menuHeight = 290;
+                          const spaceBelow = window.innerHeight - rect.bottom;
+                          const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
+                          setMenuPosition({
+                            top: openUpwards ? null : rect.bottom + 6,
+                            bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
+                            right: Math.max(12, window.innerWidth - rect.right)
+                          });
+                          setActiveMenuId(reg._id);
+                        }}
                         className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-sm flex items-center justify-center"
                         title="Actions"
                       >
@@ -985,7 +1035,14 @@ const PatientList = () => {
                       </button>
 
                       {activeMenuId === reg._id && (
-                        <div className={`absolute right-3 ${idx >= registrations.length - 3 && registrations.length > 3 ? 'bottom-full mb-1' : 'top-10'} z-50 w-44 bg-white rounded-xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100`}>
+                        <div
+                          style={{
+                            top: menuPosition.top !== null ? `${menuPosition.top}px` : 'auto',
+                            bottom: menuPosition.bottom !== null ? `${menuPosition.bottom}px` : 'auto',
+                            right: `${menuPosition.right}px`
+                          }}
+                          className="fixed z-[9999] w-48 max-h-[80vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                        >
                           <button
                             onClick={() => {
                               setActiveMenuId(null);
@@ -1360,6 +1417,66 @@ const PatientList = () => {
                           value={editForm.temperature}
                           onChange={(e) => setEditForm({ ...editForm, temperature: e.target.value })}
                           placeholder="98.6"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Pulse Rate (beats/min)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.pulseRate}
+                          onChange={(e) => setEditForm({ ...editForm, pulseRate: e.target.value })}
+                          placeholder="80"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Resp. Rate (breaths/min)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.respiratoryRate}
+                          onChange={(e) => setEditForm({ ...editForm, respiratoryRate: e.target.value })}
+                          placeholder="18"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">SpO2 (%)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.spo2}
+                          onChange={(e) => setEditForm({ ...editForm, spo2: e.target.value })}
+                          placeholder="98"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">CVS</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.cvs}
+                          onChange={(e) => setEditForm({ ...editForm, cvs: e.target.value })}
+                          placeholder="CVS findings"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Bilateral Chest</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.bilateralChest}
+                          onChange={(e) => setEditForm({ ...editForm, bilateralChest: e.target.value })}
+                          placeholder="Bilateral chest findings"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Per Abdomen (PA)</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.perAbdomen}
+                          onChange={(e) => setEditForm({ ...editForm, perAbdomen: e.target.value })}
+                          placeholder="Abdominal examination findings"
                         />
                       </div>
                     </div>
