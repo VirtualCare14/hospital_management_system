@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Billing = require('../models/Billing');
 const Patient = require('../models/Patient');
 const Consultation = require('../models/Consultation');
@@ -1327,6 +1328,28 @@ const generateBillItems = async (req, res) => {
       }
     }
 
+    // Include custom / extra / consumable items saved in any active Draft bill for this patient
+    const latestDraftBill = await Billing.findOne(tenantFilter(req, { patientId: patient._id, status: 'Draft' })).sort({ updatedAt: -1 });
+    if (latestDraftBill && Array.isArray(latestDraftBill.items)) {
+      latestDraftBill.items.forEach(dItem => {
+        if (!dItem.isRemoved && !dItem.sourceId) {
+          items.push({
+            category: dItem.category || 'Other',
+            date: dItem.date || fmtDate(latestDraftBill.updatedAt || latestDraftBill.createdAt),
+            time: dItem.time || '',
+            description: dItem.description || 'Medical Charge',
+            price: Number(dItem.price || 0),
+            quantity: Number(dItem.quantity || 1),
+            discountAmount: Number(dItem.discountAmount || 0),
+            gstPercentage: Number(dItem.gstPercentage || 0),
+            gstAmount: Number(dItem.gstAmount || 0),
+            total: Number(dItem.total || 0),
+            isCustom: true
+          });
+        }
+      });
+    }
+
     // Filter items based on whether their source IDs have already been finalized
     const activeItems = items.filter(i => !billedSourceIds.has(i.sourceId?.toString() || ''));
     const subtotal = activeItems.reduce((sum, i) => sum + i.total, 0);
@@ -1446,13 +1469,15 @@ const createBill = async (req, res) => {
     if (amountPaid === undefined && paidAmount !== undefined) amountPaid = paidAmount;
     if (!remarks && notes) remarks = notes;
     if (!paymentMode) paymentMode = 'Cash';
+    if (paymentMode === 'NetBanking') paymentMode = 'Net Banking';
 
-    // Auto-resolve patientId if missing but UHID is present
+    // Auto-resolve patientId if missing or invalid ObjectId, using UHID
     let resolvedPatient = null;
-    if ((!patientId || !patientName) && uhid) {
+    const hasValidPatientId = patientId && mongoose.Types.ObjectId.isValid(patientId);
+    if ((!hasValidPatientId || !patientName) && uhid) {
       resolvedPatient = await Patient.findOne(req.user?.hospitalId ? { uhid, hospitalId: req.user.hospitalId } : { uhid });
       if (resolvedPatient) {
-        if (!patientId) patientId = resolvedPatient._id;
+        if (!hasValidPatientId) patientId = resolvedPatient._id;
         if (!patientName) patientName = resolvedPatient.patientName;
         if (!patientMobile) patientMobile = resolvedPatient.mobile;
         if (!patientGender) patientGender = resolvedPatient.gender;
@@ -1462,8 +1487,14 @@ const createBill = async (req, res) => {
       }
     }
 
+    const parsedAge = Number(patientAge);
+    const safePatientAge = Number.isFinite(parsedAge) && parsedAge >= 0 ? parsedAge : undefined;
+
     if (!uhid) {
       return res.status(400).json({ message: 'UHID is required' });
+    }
+    if (!patientId || !mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ message: 'Valid patient record not found for this UHID' });
     }
 
     if (status === 'Final') {
@@ -1481,17 +1512,23 @@ const createBill = async (req, res) => {
     const VALID_CATEGORIES = ['OPD', 'IPD', 'Lab', 'Medicine', 'Consumable', 'SameDayTreatment', 'BedCharge', 'OT', 'Other'];
     const defaultCategory = VALID_CATEGORIES.includes(billType) ? billType : (billType === 'Pharmacy' ? 'Medicine' : 'Other');
 
+    const toSafeNum = (val, fallback = 0) => {
+      const n = parseFloat(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
     const sanitizeItem = (i) => ({
       category: (i.category && String(i.category).trim()) ? String(i.category).trim() : defaultCategory,
       date: i.date || '',
+      time: i.time || '',
       description: String(i.description || i.name || 'Medical Charge'),
-      price: Math.max(0, parseFloat(i.price || 0)),
-      quantity: Math.max(1, parseInt(i.quantity || 1)),
-      discountAmount: Math.max(0, parseFloat(i.discountAmount || 0)),
-      gstPercentage: Math.max(0, parseFloat(i.gstPercentage || 0)),
+      price: Math.max(0, toSafeNum(i.price, 0)),
+      quantity: Math.max(1, parseInt(i.quantity || 1, 10) || 1),
+      discountAmount: Math.max(0, toSafeNum(i.discountAmount, 0)),
+      gstPercentage: Math.max(0, toSafeNum(i.gstPercentage, 0)),
       gstAmount: 0,
       total: 0,
-      sourceId: i.sourceId || undefined,
+      sourceId: (i.sourceId && mongoose.Types.ObjectId.isValid(i.sourceId)) ? i.sourceId : undefined,
       sourceModel: i.sourceModel || undefined,
       isRemoved: !!i.isRemoved
     });
@@ -1737,47 +1774,79 @@ const createBill = async (req, res) => {
         : 'Draft invoice saved'
     }];
 
-    const bill = new Billing({
-      hospitalId: req.user.hospitalId,
-      patientId, uhid, patientName, patientMobile, patientGender, patientAge, doctorName: doctorName || '',
-      billType,
-      items: activeItems,
-      subtotal,
-      gstPercentage: finalGstPercentage,
-      gstAmount: gstAmt,
-      discountPercentage: parseFloat(discountPercentage || 0),
-      discountAmount: discountAmt,
-      grandTotal,
-      removedItems,
-      status: status === 'Final' ? 'Final' : 'Draft',
-      discountRequestStatus: discountRequestStatus || 'None',
+    let bill;
+    if (status === 'Draft') {
+      const existingDraft = await Billing.findOne(tenantFilter(req, { patientId, status: 'Draft' })).sort({ updatedAt: -1 });
+      if (existingDraft) {
+        existingDraft.billType = billType;
+        existingDraft.items = activeItems;
+        existingDraft.removedItems = removedItems;
+        existingDraft.subtotal = subtotal;
+        existingDraft.gstPercentage = finalGstPercentage;
+        existingDraft.gstAmount = gstAmt;
+        existingDraft.discountPercentage = toSafeNum(discountPercentage, 0);
+        existingDraft.discountAmount = discountAmt;
+        existingDraft.grandTotal = grandTotal;
+        existingDraft.remarks = remarks || '';
+        existingDraft.doctorName = doctorName || existingDraft.doctorName || '';
+        existingDraft.dueAmount = finalDueAmount;
+        existingDraft.patientDue = finalPatientDue;
+        existingDraft.updatedBy = req.user._id;
+        existingDraft.auditTrail.push({
+          action: 'Draft Updated',
+          performedBy: req.user._id,
+          performedByName: req.user.username || req.user.name || 'Staff',
+          timestamp: new Date(),
+          remarks: 'Draft charges updated'
+        });
+        await existingDraft.save();
+        bill = existingDraft;
+      }
+    }
 
-      // Payment Info
-      paymentMode: paymentMode || '',
-      transactionRef: transactionRef || '',
-      mixedPayments: mixedPayments || [],
-      remarks: remarks || '',
-      advanceAdjusted: finalAdvanceAdjusted,
-      insuranceAllocation: finalInsuranceAllocation,
-      tpaReceivable: finalTpaReceivable,
-      insuranceClaimAmount: rawClaimAmount,
-      insuranceApprovedAmount: rawApprovedAmount > 0 ? rawApprovedAmount : (effectiveAuthCap || 0),
-      tpaNonPayable: rawNonPayable,
-      tpaCopay: rawCopay,
-      tpaDeductible: rawDeductible,
-      patientDue: finalPatientDue,
-      amountPaid: finalAmountPaid,
-      dueAmount: finalDueAmount,
-      paymentStatus: finalPaymentStatus,
-      payments: initialPayments,
-      invoiceNo,
-      auditTrail,
+    if (!bill) {
+      bill = new Billing({
+        hospitalId: req.user.hospitalId,
+        patientId, uhid, patientName, patientMobile, patientGender, patientAge: safePatientAge, doctorName: doctorName || '',
+        billType,
+        items: activeItems,
+        subtotal,
+        gstPercentage: finalGstPercentage,
+        gstAmount: gstAmt,
+        discountPercentage: toSafeNum(discountPercentage, 0),
+        discountAmount: discountAmt,
+        grandTotal,
+        removedItems,
+        status: status === 'Final' ? 'Final' : 'Draft',
+        discountRequestStatus: discountRequestStatus || 'None',
 
-      createdBy: req.user._id,
-      updatedBy: req.user._id
-    });
+        // Payment Info
+        paymentMode: paymentMode || '',
+        transactionRef: transactionRef || '',
+        mixedPayments: mixedPayments || [],
+        remarks: remarks || '',
+        advanceAdjusted: finalAdvanceAdjusted,
+        insuranceAllocation: finalInsuranceAllocation,
+        tpaReceivable: finalTpaReceivable,
+        insuranceClaimAmount: rawClaimAmount,
+        insuranceApprovedAmount: rawApprovedAmount > 0 ? rawApprovedAmount : (effectiveAuthCap || 0),
+        tpaNonPayable: rawNonPayable,
+        tpaCopay: rawCopay,
+        tpaDeductible: rawDeductible,
+        patientDue: finalPatientDue,
+        amountPaid: finalAmountPaid,
+        dueAmount: finalDueAmount,
+        paymentStatus: finalPaymentStatus,
+        payments: initialPayments,
+        invoiceNo,
+        auditTrail,
 
-    await bill.save();
+        createdBy: req.user._id,
+        updatedBy: req.user._id
+      });
+
+      await bill.save();
+    }
 
     // Sync SameDayTreatment price, LabBill, Consultation, Visit, Prescription payment status on finalization
     if (status === 'Final') {
@@ -1866,7 +1935,7 @@ const createBill = async (req, res) => {
     res.status(201).json({ message: 'Bill created successfully', bill });
   } catch (error) {
     console.error('Create Bill Error:', error);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: error.message || 'Server error' });
   }
 };
 

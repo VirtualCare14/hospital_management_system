@@ -875,6 +875,7 @@ const BillingPage = () => {
   // Reload items when bill type changes
   const handleBillTypeChange = async (newType) => {
     if (!selectedPatient) return;
+    const unsavedCustomItems = items.filter(i => i.isCustom);
     setBillType(newType);
     setLoading(true);
     setItems([]);
@@ -884,8 +885,9 @@ const BillingPage = () => {
     try {
       const { data } = await client.get(`/billing/generate/${selectedPatient.uhid}?billType=${newType}`);
       const mappedItems = mapLoadedItems(data.items);
-      setItems(mappedItems);
-      const initialSelectedIndices = mappedItems
+      const mergedItems = [...mappedItems, ...unsavedCustomItems];
+      setItems(mergedItems);
+      const initialSelectedIndices = mergedItems
         .map((item, i) => (item.paidAtReception || (item.category === 'OPD' && item.paymentStatus === 'Paid') ? null : i))
         .filter(i => i !== null);
       setSelectedItemIndexes(initialSelectedIndices);
@@ -956,12 +958,9 @@ const BillingPage = () => {
       isCustom: true
     };
 
-    setItems(prev => {
-      const updated = [...prev, newItemObj];
-      const newIdx = updated.length - 1;
-      setSelectedItemIndexes(sPrev => [...sPrev, newIdx]);
-      return updated;
-    });
+    const nextIdx = items.length;
+    setItems(prev => [...prev, newItemObj]);
+    setSelectedItemIndexes(prev => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]));
 
     setCategorySelectOption('Procedure');
     setCustomCategory('Procedure');
@@ -1064,12 +1063,9 @@ const BillingPage = () => {
       time: consumableTime || getLocalTimeStr()
     };
 
-    setItems(prev => {
-      const updated = [...prev, newItemObj];
-      const newIdx = updated.length - 1;
-      setSelectedItemIndexes(sPrev => [...sPrev, newIdx]);
-      return updated;
-    });
+    const nextIdx = items.length;
+    setItems(prev => [...prev, newItemObj]);
+    setSelectedItemIndexes(prev => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]));
 
     toast.success(`Consumable service "${displayName}" (₹${totalAmt.toFixed(2)}) added to invoice!`);
 
