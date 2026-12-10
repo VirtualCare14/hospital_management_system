@@ -213,6 +213,10 @@ const hospitalSettingsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  allowInvoiceEdit: {
+    type: Boolean,
+    default: false
+  },
   medicationGracePeriod: {
     type: Number,
     default: 30

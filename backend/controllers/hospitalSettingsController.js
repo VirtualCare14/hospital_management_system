@@ -51,7 +51,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       gstEnabled, gstPercentage, gstRules,
       discountEnabled, discountReasons,
       discountPercentage, discountFixedAmount, patientSpecificDiscounts,
-      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, dueModificationEnabled,
+      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, dueModificationEnabled, allowInvoiceEdit,
       medicationGracePeriod, medicationMissedThreshold,
       letterheadImageUrl, letterheadImagePublicId, letterheadHeaderHeight, letterheadFooterHeight,
       useSystemLetterhead,
@@ -136,6 +136,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       accessDiscount: accessDiscount !== undefined ? Boolean(accessDiscount) : false,
       receptionSeePatientDue: receptionSeePatientDue !== undefined ? Boolean(receptionSeePatientDue) : false,
       dueModificationEnabled: dueModificationEnabled !== undefined ? Boolean(dueModificationEnabled) : false,
+      allowInvoiceEdit: allowInvoiceEdit !== undefined ? Boolean(allowInvoiceEdit) : false,
       medicationGracePeriod: medicationGracePeriod !== undefined ? Number(medicationGracePeriod) : 30,
       medicationMissedThreshold: medicationMissedThreshold !== undefined ? Number(medicationMissedThreshold) : 60
     };
@@ -150,7 +151,8 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
         { key: 'patientSpecificDiscounts', label: 'Patient Specific Discount Rules' },
         { key: 'gstEnabled', label: 'GST Active Status' },
         { key: 'gstPercentage', label: 'GST Percentage Rate' },
-        { key: 'accessDiscount', label: 'Direct Access Discount Permission' }
+        { key: 'accessDiscount', label: 'Direct Access Discount Permission' },
+        { key: 'allowInvoiceEdit', label: 'Edit Finalized Invoice Permission' }
       ];
 
       fieldsToCheck.forEach(field => {

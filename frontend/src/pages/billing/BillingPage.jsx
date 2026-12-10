@@ -80,6 +80,9 @@ const BillingPage = () => {
 
   // Due modification permission & tab state
   const [dueModificationEnabled, setDueModificationEnabled] = useState(false);
+  const [allowInvoiceEdit, setAllowInvoiceEdit] = useState(false);
+  const [editingInvoiceId, setEditingInvoiceId] = useState(null);
+  const [editingInvoiceObj, setEditingInvoiceObj] = useState(null);
   const [recoveryTab, setRecoveryTab] = useState('pay'); // 'pay' | 'add-item' | 'remove-item'
 
   // Add Due Item Form State
@@ -129,6 +132,7 @@ const BillingPage = () => {
       const { data } = await client.get('/admin/hospital-settings');
       if (data?.exists && data?.data) {
         setDueModificationEnabled(Boolean(data.data.dueModificationEnabled));
+        setAllowInvoiceEdit(Boolean(data.data.allowInvoiceEdit));
       }
     } catch (err) {
       console.error('Error loading settings in BillingPage:', err);
@@ -307,6 +311,16 @@ const BillingPage = () => {
   const [applyDiscount, setApplyDiscount] = useState(true);
   const [requestAdminDiscount, setRequestAdminDiscount] = useState(false);
 
+  const getLocalDateStr = () => new Date().toLocaleDateString('sv-SE');
+  const getLocalTimeStr = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const formatItemDisplayDate = (d) => {
+    if (!d) return '';
+    const str = String(d).trim();
+    const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+    return str;
+  };
+
   // Custom Charge / Category Item State & Modal
   const [showCustomChargeModal, setShowCustomChargeModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -317,9 +331,29 @@ const BillingPage = () => {
   const [customDiscount, setCustomDiscount] = useState('0');
   const [customGst, setCustomGst] = useState('0');
   const [customQty, setCustomQty] = useState('1');
+  const [customDate, setCustomDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
+  const [customTime, setCustomTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
 
   // Edit Line Item Modal State
   const [activePatientMenuId, setActivePatientMenuId] = useState(null);
+  const [patientMenuPos, setPatientMenuPos] = useState({ top: null, bottom: null, right: 0 });
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (!e.target.closest('.action-menu-container')) {
+        setActivePatientMenuId(null);
+      }
+    };
+    const handleScrollOrResize = () => setActivePatientMenuId(null);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, []);
   const [activeRowMenuIdx, setActiveRowMenuIdx] = useState(null);
   const [showEditLineItemModal, setShowEditLineItemModal] = useState(false);
   const [editingItemIdx, setEditingItemIdx] = useState(null);
@@ -383,6 +417,8 @@ const BillingPage = () => {
   const [consumableQty, setConsumableQty] = useState('1');
   const [consumableGst, setConsumableGst] = useState('0');
   const [consumableDiscount, setConsumableDiscount] = useState('0');
+  const [consumableDate, setConsumableDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
+  const [consumableTime, setConsumableTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
   const [consumableIsNonPayable, setConsumableIsNonPayable] = useState(true);
 
   // Dashboard Stats
@@ -604,29 +640,54 @@ const BillingPage = () => {
   // Handle Create Bill - fetch all billable items for patient
   const mapLoadedItems = (rawItems) => {
     return (rawItems || []).map(i => {
-      const mrpIncGst = i.mrpIncGst || i.price || 0;
-      const totalGstPct = i.gstPercentage || ((i.cgst || 0) + (i.sgst || 0)) || 0;
-      let mrpExGst = i.mrpExGst || 0;
-      if (!mrpExGst && mrpIncGst > 0) {
-        mrpExGst = totalGstPct > 0 ? Number((mrpIncGst / (1 + totalGstPct / 100)).toFixed(2)) : mrpIncGst;
-      }
-      if (!mrpExGst) mrpExGst = mrpIncGst;
+      const isMedicineWithMrp = i.category === 'Medicine' || i.mrpIncGst !== undefined;
+      if (isMedicineWithMrp) {
+        const mrpIncGst = i.mrpIncGst || i.price || 0;
+        const totalGstPct = i.gstPercentage || ((i.cgst || 0) + (i.sgst || 0)) || 0;
+        let mrpExGst = i.mrpExGst || 0;
+        if (!mrpExGst && mrpIncGst > 0) {
+          mrpExGst = totalGstPct > 0 ? Number((mrpIncGst / (1 + totalGstPct / 100)).toFixed(2)) : mrpIncGst;
+        }
+        if (!mrpExGst) mrpExGst = mrpIncGst;
 
-      const addGst = true; // Inc GST by default (MRP)
-      const activePrice = addGst ? mrpIncGst : mrpExGst;
-      const gstPct = addGst ? totalGstPct : 0;
-      const gstAmt = addGst ? ((mrpIncGst - mrpExGst) * i.quantity) : 0;
-      const lineGross = activePrice * i.quantity;
+        const addGst = true; // Inc GST by default (MRP)
+        const activePrice = addGst ? mrpIncGst : mrpExGst;
+        const gstPct = addGst ? totalGstPct : 0;
+        const gstAmt = addGst ? ((mrpIncGst - mrpExGst) * i.quantity) : 0;
+        const lineGross = activePrice * i.quantity;
+        const lineDiscount = Math.min(lineGross, i.discountAmount || 0);
+        const totalAmt = Math.max(0, lineGross - lineDiscount);
+
+        return {
+          ...i,
+          addGst,
+          mrpIncGst,
+          mrpExGst,
+          price: activePrice,
+          defaultGstPercentage: totalGstPct,
+          discountAmount: lineDiscount,
+          gstPercentage: gstPct,
+          gstAmount: Number(gstAmt.toFixed(2)),
+          total: Number(totalAmt.toFixed(2))
+        };
+      }
+
+      const price = Number(i.price || 0);
+      const qty = i.quantity || 1;
+      const gstPct = (i.category === 'BedCharge' && price > 4999 && !(i.gstPercentage > 0))
+        ? 5
+        : (i.gstPercentage || 0);
+      const lineGross = price * qty;
       const lineDiscount = Math.min(lineGross, i.discountAmount || 0);
-      const totalAmt = Math.max(0, lineGross - lineDiscount);
+      const baseAmt = Math.max(0, lineGross - lineDiscount);
+      const gstAmt = baseAmt * (gstPct / 100);
+      const totalAmt = baseAmt + gstAmt;
 
       return {
         ...i,
-        addGst,
-        mrpIncGst,
-        mrpExGst,
-        price: activePrice,
-        defaultGstPercentage: totalGstPct,
+        addGst: gstPct > 0,
+        price,
+        defaultGstPercentage: gstPct,
         discountAmount: lineDiscount,
         gstPercentage: gstPct,
         gstAmount: Number(gstAmt.toFixed(2)),
@@ -890,6 +951,8 @@ const BillingPage = () => {
       gstAmount: Number(gstAmt.toFixed(2)),
       quantity: qtyVal,
       total: Number(totalAmt.toFixed(2)),
+      date: customDate || getLocalDateStr(),
+      time: customTime || getLocalTimeStr(),
       isCustom: true
     };
 
@@ -907,6 +970,8 @@ const BillingPage = () => {
     setCustomDiscount('0');
     setCustomGst('0');
     setCustomQty('1');
+    setCustomDate(getLocalDateStr());
+    setCustomTime(getLocalTimeStr());
     setShowCustomChargeModal(false);
     toast.success(`Custom charge item "${newItemObj.name}" added to invoice!`);
   };
@@ -931,6 +996,8 @@ const BillingPage = () => {
     setConsumableQty('1');
     setConsumableGst('0');
     setConsumableDiscount('0');
+    setConsumableDate(getLocalDateStr());
+    setConsumableTime(getLocalTimeStr());
     setShowConsumableModal(true);
   };
 
@@ -993,7 +1060,8 @@ const BillingPage = () => {
       isCustom: true,
       isConsumable: true,
       isNonPayable: consumableIsNonPayable,
-      date: new Date().toLocaleDateString('en-CA')
+      date: consumableDate || getLocalDateStr(),
+      time: consumableTime || getLocalTimeStr()
     };
 
     setItems(prev => {
@@ -1383,17 +1451,33 @@ const BillingPage = () => {
         paymentStatus: finalize ? effectivePaymentStatus : 'Unpaid'
       };
 
-      const { data } = await client.post('/billing', payload);
-      toast.success(finalize ? `Tax Invoice generated (${effectivePaymentStatus})` : 'Charges saved successfully as draft');
-      
-      if (finalize) {
-        // Automatically trigger Print Dialog with layout
-        setPrintBillObj(data.bill);
-        setPrintLayoutTab('invoice');
-        setShowPrintModal(true);
-        handleBackToList();
+      if (editingInvoiceId) {
+        await client.put(`/billing/${editingInvoiceId}`, {
+          ...payload,
+          status: editingInvoiceObj?.status || 'Final'
+        });
+        toast.success('Invoice updated successfully');
+        setEditingInvoiceId(null);
+        setEditingInvoiceObj(null);
+        setView('list');
+        setSelectedPatient(null);
+        setItems([]);
+        setSelectedItemIndexes([]);
+        setActiveTab('registry');
+        loadInvoicesRegistry();
       } else {
-        handleBackToList();
+        const { data } = await client.post('/billing', payload);
+        toast.success(finalize ? `Tax Invoice generated (${effectivePaymentStatus})` : 'Charges saved successfully as draft');
+        
+        if (finalize) {
+          // Automatically trigger Print Dialog with layout
+          setPrintBillObj(data.bill);
+          setPrintLayoutTab('invoice');
+          setShowPrintModal(true);
+          handleBackToList();
+        } else {
+          handleBackToList();
+        }
       }
     } catch (err) {
       console.error(err);
@@ -1710,6 +1794,7 @@ const BillingPage = () => {
   };
 
   const handleBackToList = () => {
+    const wasEditing = Boolean(editingInvoiceId);
     setView('list');
     setSelectedPatient(null);
     setItems([]);
@@ -1723,6 +1808,11 @@ const BillingPage = () => {
     setTpaCopay('0');
     setTpaDeductible('0');
     setIsCashlessSplitActive(false);
+    setEditingInvoiceId(null);
+    setEditingInvoiceObj(null);
+    if (wasEditing) {
+      setActiveTab('registry');
+    }
   };
 
   // ===================== RENDER VIEWS =====================
@@ -1791,18 +1881,27 @@ const BillingPage = () => {
                           <th className="p-4">UHID</th>
                           <th className="p-4">Contact</th>
                           <th className="p-4">Pending Modules</th>
+                          <th className="p-4 text-right">Total Hospital Bill</th>
                           <th className="p-4 text-right">Sum Unbilled</th>
                           <th className="p-4 pr-6 text-center">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-orange-50/60">
                         {eligiblePatients.map((p) => (
-                          <tr key={p._id} className="hover:bg-orange-50/10 transition-colors">
+                          <tr
+                            key={p._id}
+                            onClick={() => handleCreateBill(p)}
+                            className="hover:bg-orange-50/20 transition-colors cursor-pointer"
+                            title="Click to open billing details for this patient"
+                          >
                             <td className="p-4 pl-6">
                               <div>
                                 <button
                                   type="button"
-                                  onClick={() => handleCreateBill(p)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCreateBill(p);
+                                  }}
                                   className="font-extrabold text-gray-900 hover:text-orange-600 hover:underline text-left cursor-pointer transition-colors"
                                   title="Open Invoice Builder for this patient"
                                 >
@@ -1842,6 +1941,9 @@ const BillingPage = () => {
                               </div>
                             </td>
                             <td className="p-4 text-right">
+                              <span className="font-black text-gray-900">₹{(p.totalHospitalBill ?? p.totalPendingAmount ?? 0).toFixed(2)}</span>
+                            </td>
+                            <td className="p-4 text-right">
                               <span className="font-black text-orange-600">₹{(p.totalPendingAmount || 0).toFixed(2)}</span>
                             </td>
                             <td className="p-4 pr-6 text-center relative action-menu-container" onClick={(e) => e.stopPropagation()}>
@@ -1850,7 +1952,20 @@ const BillingPage = () => {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setActivePatientMenuId(activePatientMenuId === p._id ? null : p._id);
+                                    if (activePatientMenuId === p._id) {
+                                      setActivePatientMenuId(null);
+                                      return;
+                                    }
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const menuHeight = 190;
+                                    const spaceBelow = window.innerHeight - rect.bottom;
+                                    const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
+                                    setPatientMenuPos({
+                                      top: openUpwards ? null : rect.bottom + 6,
+                                      bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
+                                      right: Math.max(12, window.innerWidth - rect.right)
+                                    });
+                                    setActivePatientMenuId(p._id);
                                   }}
                                   className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-2xs inline-flex items-center justify-center cursor-pointer"
                                   title="Actions"
@@ -1859,7 +1974,14 @@ const BillingPage = () => {
                                 </button>
 
                                 {activePatientMenuId === p._id && (
-                                  <div className="absolute right-0 top-9 z-50 w-44 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left">
+                                  <div
+                                    style={{
+                                      top: patientMenuPos.top !== null ? `${patientMenuPos.top}px` : 'auto',
+                                      bottom: patientMenuPos.bottom !== null ? `${patientMenuPos.bottom}px` : 'auto',
+                                      right: `${patientMenuPos.right}px`
+                                    }}
+                                    className="fixed z-[9999] w-44 max-h-[80vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left"
+                                  >
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1945,8 +2067,16 @@ const BillingPage = () => {
                   <X className="h-5 w-5" />
                 </button>
                 <div>
-                  <h2 className="text-xl font-black text-gray-900 tracking-tight">Invoice Builder</h2>
-                  <p className="text-xs text-gray-500">Configure parameters, select unbilled items, and apply ledger advance</p>
+                  <h2 className="text-xl font-black text-gray-900 tracking-tight">
+                    {editingInvoiceId
+                      ? `Edit Invoice — ${editingInvoiceObj?.invoiceNo || editingInvoiceObj?.billNo || ''}`
+                      : 'Invoice Builder'}
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    {editingInvoiceId
+                      ? 'Add, remove, or modify items, discounts, GST, and payment details for this invoice'
+                      : 'Configure parameters, select unbilled items, and apply ledger advance'}
+                  </p>
                 </div>
               </div>
 
@@ -2024,9 +2154,9 @@ const BillingPage = () => {
                       type="button"
                       onClick={() => setShowPaymentModal(true)}
                       className="w-full bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      title="Open Final Payment Collection & Ledger popup"
+                      title={editingInvoiceId ? 'Review & update this invoice' : 'Open Final Payment Collection & Ledger popup'}
                     >
-                      <FileText className="h-4 w-4" /> Generate Invoice
+                      <FileText className="h-4 w-4" /> {editingInvoiceId ? 'Update Invoice' : 'Generate Invoice'}
                     </button>
                     
                     <button
@@ -2128,7 +2258,11 @@ const BillingPage = () => {
                           )}
                           <button
                             type="button"
-                            onClick={() => setShowCustomChargeModal(true)}
+                            onClick={() => {
+                              setCustomDate(getLocalDateStr());
+                              setCustomTime(getLocalTimeStr());
+                              setShowCustomChargeModal(true);
+                            }}
                             className="bg-orange-50 hover:bg-orange-500 text-orange-700 hover:text-white border border-orange-200 hover:border-orange-500 font-extrabold text-xs py-1.5 px-3 rounded-lg shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                             title="Add extra item or category to invoice"
                           >
@@ -2212,6 +2346,11 @@ const BillingPage = () => {
                                           )
                                         )}
                                       </div>
+                                      {(item.date || item.time) && (
+                                        <div className="text-[10px] text-gray-400 font-medium mt-0.5">
+                                          {formatItemDisplayDate(item.date)}{item.time ? ` • ${item.time}` : ''}
+                                        </div>
+                                      )}
                                     </td>
                                     <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                                       {isPaidAtReception ? (
@@ -2235,14 +2374,19 @@ const BillingPage = () => {
                                                   const grossAmt = newPrice * qty;
                                                   const discountVal = Math.min(grossAmt, itemVal.discountAmount || 0);
                                                   const baseAmt = Math.max(0, grossAmt - discountVal);
-                                                  const gstPct = itemVal.gstPercentage || 0;
-                                                  const gstAmt = itemVal.addGst !== false && gstPct > 0 ? baseAmt * (gstPct / 100) : 0;
+                                                  const gstPct = itemVal.category === 'BedCharge'
+                                                    ? (newPrice > 4999 ? 5 : 0)
+                                                    : (itemVal.gstPercentage || 0);
+                                                  const addGst = itemVal.category === 'BedCharge' ? gstPct > 0 : itemVal.addGst;
+                                                  const gstAmt = addGst !== false && gstPct > 0 ? baseAmt * (gstPct / 100) : 0;
                                                   return {
                                                     ...itemVal,
+                                                    addGst,
                                                     price: newPrice,
                                                     mrpIncGst: newPrice,
                                                     mrpExGst: newPrice,
                                                     discountAmount: discountVal,
+                                                    gstPercentage: gstPct,
                                                     gstAmount: Number(gstAmt.toFixed(2)),
                                                     total: Number((baseAmt + gstAmt).toFixed(2))
                                                   };
@@ -2646,12 +2790,12 @@ const BillingPage = () => {
                           <div className="pt-2 border-t border-orange-100 flex flex-col gap-2">
                             <button
                               type="button"
-                              onClick={() => handleSaveBill(false)}
+                              onClick={() => handleSaveBill(Boolean(editingInvoiceId))}
                               disabled={saving || selectedItems.length === 0}
                               className="w-full bg-white hover:bg-orange-50 text-orange-700 border border-orange-300 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
-                              title="Save charges to patient's bill draft"
+                              title={editingInvoiceId ? 'Save changes to this invoice' : "Save charges to patient's bill draft"}
                             >
-                              <Save className="h-4 w-4 text-orange-600" /> {saving ? 'Saving...' : 'Save Charges'}
+                              <Save className="h-4 w-4 text-orange-600" /> {saving ? 'Saving...' : (editingInvoiceId ? 'Update Invoice' : 'Save Charges')}
                             </button>
                           </div>
                         </div>
@@ -2865,6 +3009,54 @@ const BillingPage = () => {
                             >
                               <Eye className="h-3 w-3" /> View Printout
                             </button>
+                            {allowInvoiceEdit && bill.status === 'Final' && (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const { data } = await client.get(`/billing/${bill._id}`);
+                                    const fullBill = data?.bill || data || bill;
+                                    const loadedItems = mapLoadedItems(fullBill.items || []);
+                                    setEditingInvoiceId(fullBill._id);
+                                    setEditingInvoiceObj(fullBill);
+                                    setSelectedPatient({
+                                      _id: fullBill.patientId?._id || fullBill.patientId,
+                                      uhid: fullBill.uhid,
+                                      patientName: fullBill.patientName,
+                                      mobile: fullBill.patientMobile,
+                                      gender: fullBill.patientGender,
+                                      patientAge: fullBill.patientAge,
+                                      doctorName: fullBill.doctorName || 'General Staff',
+                                      address: fullBill.patientId?.address || ''
+                                    });
+                                    setItems(loadedItems);
+                                    setSelectedItemIndexes(loadedItems.map((_, idx) => idx));
+                                    setBillType(fullBill.billType || 'All');
+                                    setGstEnabled((fullBill.gstPercentage || 0) > 0);
+                                    setGstPercentage(Number(fullBill.gstPercentage || 0));
+                                    setDiscountEnabled((fullBill.discountPercentage || 0) > 0);
+                                    setDiscountPercentage(Number(fullBill.discountPercentage || 0));
+                                    setDiscountReason(fullBill.discountReason || '');
+                                    setRemarks(fullBill.remarks || '');
+                                    setPaymentMode(fullBill.paymentMode || 'Cash');
+                                    setTransactionRef(fullBill.transactionRef || '');
+                                    setCustomPaidAmount(String(fullBill.amountPaid ?? 0));
+                                    setAdvanceToAdjust(Number(fullBill.advanceAdjusted || 0));
+                                    const mixed = Array.isArray(fullBill.mixedPayments) ? fullBill.mixedPayments : [];
+                                    setCashSplit(mixed.find(m => m.method === 'Cash')?.amount || 0);
+                                    setUpiSplit(mixed.find(m => m.method === 'UPI')?.amount || 0);
+                                    setCardSplit(mixed.find(m => m.method === 'Card')?.amount || 0);
+                                    setActiveTab('billing');
+                                    setView('bill');
+                                  } catch {
+                                    toast.error('Failed to load invoice into Invoice Builder');
+                                  }
+                                }}
+                                className="btn-secondary text-[10px] py-1 px-2 flex items-center gap-1 border-orange-200 text-orange-700 hover:bg-orange-50"
+                                title="Edit Invoice in Invoice Builder"
+                              >
+                                <Pencil className="h-3 w-3" /> Edit
+                              </button>
+                            )}
                             {bill.status === 'Final' && isAdmin && (
                               <button
                                 onClick={() => promptCancelBill(bill._id)}
@@ -3958,6 +4150,32 @@ const BillingPage = () => {
                 </div>
               </div>
 
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-orange-200"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Time
+                  </label>
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-orange-200"
+                    value={customTime}
+                    onChange={(e) => setCustomTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
               {/* Calculated Total Summary Box */}
               <div className="p-3 bg-orange-50/70 rounded-xl border border-orange-200 flex items-center justify-between text-xs font-bold">
                 <span className="text-gray-700">Calculated Charge Item Total:</span>
@@ -4139,6 +4357,32 @@ const BillingPage = () => {
                     className="input py-1.5 px-2.5 text-xs font-mono font-bold border-amber-200 text-right"
                     value={consumableDiscount}
                     onChange={(e) => setConsumableDiscount(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-amber-200"
+                    value={consumableDate}
+                    onChange={(e) => setConsumableDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Time
+                  </label>
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-amber-200"
+                    value={consumableTime}
+                    onChange={(e) => setConsumableTime(e.target.value)}
                   />
                 </div>
               </div>
@@ -4654,16 +4898,18 @@ const BillingPage = () => {
                 </button>
               ) : (
                 <div className="flex gap-2">
-                  <button
-                    onClick={async () => {
-                      await handleSaveBill(false);
-                      setShowPaymentModal(false);
-                    }}
-                    disabled={saving}
-                    className="btn-secondary text-xs py-2.5 flex-1 cursor-pointer"
-                  >
-                    {saving ? 'Saving...' : 'Save Draft'}
-                  </button>
+                  {!editingInvoiceId && (
+                    <button
+                      onClick={async () => {
+                        await handleSaveBill(false);
+                        setShowPaymentModal(false);
+                      }}
+                      disabled={saving}
+                      className="btn-secondary text-xs py-2.5 flex-1 cursor-pointer"
+                    >
+                      {saving ? 'Saving...' : 'Save Draft'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={async () => {
@@ -4672,27 +4918,27 @@ const BillingPage = () => {
                     }}
                     disabled={
                       saving || 
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged')) ||
+                      (!editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))) ||
                       subtotal <= 0 || 
                       selectedItems.length === 0
                     }
                     className={`btn text-xs py-2.5 flex-1 font-extrabold transition ${
                       saving || 
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged')) ||
+                      (!editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))) ||
                       subtotal <= 0 || 
                       selectedItems.length === 0
                         ? 'bg-gray-200 text-gray-400 cursor-not-allowed border-0'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
                     }`}
                     title={
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))
+                      !editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))
                         ? 'Discharge patient from IPD first to finalize invoice'
                         : subtotal <= 0 || selectedItems.length === 0
                         ? 'Billing subtotal must be greater than zero to finalize invoice'
-                        : 'Finalize invoice'
+                        : (editingInvoiceId ? 'Save changes to this invoice' : 'Finalize invoice')
                     }
                   >
-                    {saving ? 'Processing...' : 'Finalize Invoice'}
+                    {saving ? 'Processing...' : (editingInvoiceId ? 'Update Invoice' : 'Finalize Invoice')}
                   </button>
                 </div>
               )}

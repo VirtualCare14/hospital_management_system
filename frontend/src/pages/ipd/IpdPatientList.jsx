@@ -58,6 +58,7 @@ const IpdPatientList = () => {
   const [loading, setLoading] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const [menuPos, setMenuPos] = useState({ top: null, bottom: null, right: 0 });
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -65,8 +66,15 @@ const IpdPatientList = () => {
         setActiveMenuId(null);
       }
     };
+    const handleScrollOrResize = () => setActiveMenuId(null);
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
   }, []);
 
   // Search state
@@ -509,7 +517,20 @@ const IpdPatientList = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setActiveMenuId(activeMenuId === admission._id ? null : admission._id);
+                            if (activeMenuId === admission._id) {
+                              setActiveMenuId(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const menuHeight = 230;
+                            const spaceBelow = window.innerHeight - rect.bottom;
+                            const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
+                            setMenuPos({
+                              top: openUpwards ? null : rect.bottom + 6,
+                              bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
+                              right: Math.max(12, window.innerWidth - rect.right)
+                            });
+                            setActiveMenuId(admission._id);
                           }}
                           className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-sm inline-flex items-center justify-center cursor-pointer"
                           title="Actions"
@@ -518,7 +539,14 @@ const IpdPatientList = () => {
                         </button>
 
                         {activeMenuId === admission._id && (
-                          <div className="absolute right-3 top-10 z-30 w-48 bg-white rounded-2xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left">
+                          <div
+                            style={{
+                              top: menuPos.top !== null ? `${menuPos.top}px` : 'auto',
+                              bottom: menuPos.bottom !== null ? `${menuPos.bottom}px` : 'auto',
+                              right: `${menuPos.right}px`
+                            }}
+                            className="fixed z-[9999] w-48 max-h-[80vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left"
+                          >
                             <button
                               type="button"
                               onClick={() => {

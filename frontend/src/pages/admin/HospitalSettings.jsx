@@ -57,6 +57,7 @@ const HospitalSettings = () => {
       accessDiscount: false,
       receptionSeePatientDue: false,
       dueModificationEnabled: false,
+      allowInvoiceEdit: false,
       medicationGracePeriod: 30,
       medicationMissedThreshold: 60,
       letterheadImageUrl: '',
@@ -199,6 +200,7 @@ const HospitalSettings = () => {
           accessDiscount: data.data.accessDiscount !== undefined ? data.data.accessDiscount : false,
           receptionSeePatientDue: data.data.receptionSeePatientDue !== undefined ? data.data.receptionSeePatientDue : false,
           dueModificationEnabled: data.data.dueModificationEnabled !== undefined ? data.data.dueModificationEnabled : false,
+          allowInvoiceEdit: data.data.allowInvoiceEdit !== undefined ? data.data.allowInvoiceEdit : false,
           medicationGracePeriod: data.data.medicationGracePeriod !== undefined ? data.data.medicationGracePeriod : 30,
           medicationMissedThreshold: data.data.medicationMissedThreshold !== undefined ? data.data.medicationMissedThreshold : 60,
           letterheadImageUrl: data.data.letterheadImageUrl || '',
@@ -458,6 +460,7 @@ const HospitalSettings = () => {
         accessDiscount: Boolean(data.accessDiscount),
         receptionSeePatientDue: Boolean(data.receptionSeePatientDue),
         dueModificationEnabled: Boolean(data.dueModificationEnabled),
+        allowInvoiceEdit: Boolean(data.allowInvoiceEdit),
         medicationGracePeriod: Number(data.medicationGracePeriod || 30),
         medicationMissedThreshold: Number(data.medicationMissedThreshold || 60)
       };
@@ -1372,6 +1375,24 @@ const HospitalSettings = () => {
                     id="dueModificationEnabled"
                     className="sr-only peer"
                     {...register('dueModificationEnabled')}
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+                </label>
+              </div>
+
+              <div className="pt-4 border-t border-orange-100/60 flex items-center justify-between gap-4">
+                <label htmlFor="allowInvoiceEdit" className="cursor-pointer select-none">
+                  <h4 className="text-sm font-extrabold text-gray-900">Edit Invoice in Invoice Registry</h4>
+                  <p className="text-xs text-gray-500 mt-1">
+                    When enabled, shows the Edit button in Invoice Registry actions so finalized invoices can be modified.
+                  </p>
+                </label>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 select-none">
+                  <input
+                    type="checkbox"
+                    id="allowInvoiceEdit"
+                    className="sr-only peer"
+                    {...register('allowInvoiceEdit')}
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
                 </label>

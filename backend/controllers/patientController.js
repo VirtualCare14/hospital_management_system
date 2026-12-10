@@ -206,6 +206,7 @@ const createPatient = async (req, res) => {
       gender,
       aadhaar,
       category,
+      referralSource,
       department,
       doctorId,
       isVisitingDoctor: reqIsVisitingDoctor,
@@ -446,6 +447,7 @@ const createPatient = async (req, res) => {
       patient = existingPatient;
       let updated = false;
       if (category && patient.category !== category) { patient.category = category; updated = true; }
+      if (referralSource && patient.referralSource !== String(referralSource).trim()) { patient.referralSource = String(referralSource).trim(); updated = true; }
       if (cleanMobile && patient.mobile !== cleanMobile) { patient.mobile = cleanMobile; updated = true; }
       if (cleanAddress && (!patient.address || patient.address === 'Not specified')) { patient.address = cleanAddress; updated = true; }
       if (cleanAadhaar && patient.aadhaar !== cleanAadhaar) { patient.aadhaar = cleanAadhaar; updated = true; }
@@ -472,6 +474,7 @@ const createPatient = async (req, res) => {
         gender: cleanGender,
         aadhaar: cleanAadhaar,
         category: category || 'General',
+        referralSource: referralSource ? String(referralSource).trim() : '',
         createdBy: req.user._id
       });
 
@@ -975,7 +978,7 @@ const getPatientVisits = async (req, res) => {
 // @access  Private
 const getRegistrations = async (req, res) => {
   try {
-    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, page = 1, limit = 20 } = req.query;
+    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
     const d = new Date();
@@ -1000,6 +1003,26 @@ const getRegistrations = async (req, res) => {
     if (uhid) query.uhid = { $regex: uhid.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (registrationNumber) query.registrationNumber = { $regex: registrationNumber.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (department) query.department = department;
+    if (visitType) {
+      const vt = visitType.trim().toLowerCase();
+      if (vt === 'lab') {
+        query.$and = (query.$and || []).concat([{
+          $or: [{ visitType: 'Lab' }, { department: /^Laboratory$/i }]
+        }]);
+      } else if (vt === 'opd') {
+        query.$and = (query.$and || []).concat([{
+          visitType: { $in: ['OPD', 'Super Speciality OPD'] },
+          department: { $not: /^Laboratory$/i }
+        }]);
+      }
+    }
+    if (referralSource) {
+      const refPatients = await Patient.find(
+        tenantQuery(req, { referralSource: referralSource.trim() })
+      ).select('_id');
+      const refPatientIds = refPatients.map((p) => p._id);
+      query.$and = (query.$and || []).concat([{ patientId: { $in: refPatientIds } }]);
+    }
     if (paymentMode) {
       const mode = paymentMode.trim();
       if (/^split/i.test(mode)) {
@@ -1694,6 +1717,7 @@ const updatePatient = async (req, res) => {
       gender,
       aadhaar,
       category,
+      referralSource,
       department,
       doctorId,
       appointmentDate,

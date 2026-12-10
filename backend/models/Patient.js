@@ -47,6 +47,12 @@ const patientSchema = new mongoose.Schema({
     default: 'General',
     trim: true
   },
+  referralSource: {
+    type: String,
+    required: false,
+    default: '',
+    trim: true
+  },
   discountPercentage: {
     type: Number,
     default: 0,

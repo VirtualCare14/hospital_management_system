@@ -75,8 +75,24 @@ const PatientList = () => {
   // Doctors list for filter
   const [doctorsList, setDoctorsList] = useState([]);
   const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Net Banking', 'Split'];
+  const REFERRAL_SOURCES = [
+    'Google Search',
+    'Social Media',
+    'Doctor Reference',
+    'Patient Reference',
+    'Hospital Website',
+    'Online Advertisement',
+    'Newspaper',
+    'Hoarding / Banner',
+    'Hospital Staff',
+    'Walk-in',
+    'Previous Patient',
+    'Camp / Health Checkup'
+  ];
   const [filterDoctorId, setFilterDoctorId] = useState('');
   const [filterPaymentMode, setFilterPaymentMode] = useState('');
+  const [filterVisitType, setFilterVisitType] = useState('');
+  const [filterReferralSource, setFilterReferralSource] = useState('');
 
   // Hospital settings (for payment due display permission and letterhead configuration)
   const [hospitalSettings, setHospitalSettings] = useState(null);
@@ -173,7 +189,7 @@ const PatientList = () => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const hasActiveFilters = Boolean(
-    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode
+    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterReferralSource
   );
 
   // Visit history modal
@@ -239,6 +255,8 @@ const PatientList = () => {
       if (searchTerm) params.search = searchTerm.trim();
       if (filterDoctorId) params.doctorId = filterDoctorId;
       if (filterPaymentMode) params.paymentMode = filterPaymentMode;
+      if (filterVisitType) params.visitType = filterVisitType;
+      if (filterReferralSource) params.referralSource = filterReferralSource;
 
       const { data } = await client.get('/patients/registrations/list', { params });
       setRegistrations(data.registrations || []);
@@ -256,7 +274,7 @@ const PatientList = () => {
   // Reset to page 1 whenever search filters or quickFilter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode]);
+  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
 
   // Fetch registrations on filter, page or page size change
   useEffect(() => {
@@ -264,7 +282,7 @@ const PatientList = () => {
       fetchRegistrations();
     }, 300);
     return () => clearTimeout(timeout);
-  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode]);
+  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
 
   const clearFilters = () => {
     setFromDate(todayStr);
@@ -272,6 +290,8 @@ const PatientList = () => {
     setSearchTerm('');
     setFilterDoctorId('');
     setFilterPaymentMode('');
+    setFilterVisitType('');
+    setFilterReferralSource('');
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -786,7 +806,7 @@ const PatientList = () => {
 
       {/* Filters Bar */}
       <div className="card p-3 sm:p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 items-end">
           {/* Unified Search Bar */}
           <div className="sm:col-span-2">
             <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">
@@ -855,18 +875,7 @@ const PatientList = () => {
 
           {/* Payment Mode */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] font-bold uppercase text-gray-500 block">Payment Mode</label>
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="text-[10px] font-bold text-red-500 hover:text-red-700 cursor-pointer ml-auto"
-                >
-                  Clear All
-                </button>
-              )}
-            </div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Payment Mode</label>
             <select
               className="input py-1.5 text-xs font-medium w-full"
               value={filterPaymentMode}
@@ -875,6 +884,46 @@ const PatientList = () => {
               <option value="">All Payments</option>
               {PAYMENT_MODES.map((mode) => (
                 <option key={mode} value={mode}>{mode}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Visit Type (OPD / Lab) */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Type (OPD / Lab)</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterVisitType}
+              onChange={(e) => setFilterVisitType(e.target.value)}
+            >
+              <option value="">All Types</option>
+              <option value="OPD">OPD</option>
+              <option value="Lab">Lab</option>
+            </select>
+          </div>
+
+          {/* How Did You Hear About Us? */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] font-bold uppercase text-gray-500 block truncate">How Did You Hear?</label>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-[10px] font-bold text-red-500 hover:text-red-700 cursor-pointer ml-auto shrink-0"
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterReferralSource}
+              onChange={(e) => setFilterReferralSource(e.target.value)}
+            >
+              <option value="">All Sources</option>
+              {REFERRAL_SOURCES.map((src) => (
+                <option key={src} value={src}>{src}</option>
               ))}
             </select>
           </div>
