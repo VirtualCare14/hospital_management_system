@@ -1349,7 +1349,6 @@ const generateBillItems = async (req, res) => {
         }
       });
     }
-
     // Filter items based on whether their source IDs have already been finalized
     const activeItems = items.filter(i => !billedSourceIds.has(i.sourceId?.toString() || ''));
     const subtotal = activeItems.reduce((sum, i) => sum + i.total, 0);
