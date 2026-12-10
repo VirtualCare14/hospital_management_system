@@ -624,10 +624,6 @@ const IpdDischargeForm = () => {
         </div>
       </div>
 
-      {/* Print-only Discharge Summary */}
-      <div className="hidden print:block">
-        {renderDischargeReport(form, hospitalInfo, user, dischargeRecord)}
-      </div>
 
       {/* Submit for Review Modal */}
       {showSubmitModal && (
@@ -673,7 +669,39 @@ const IpdDischargeForm = () => {
       )}
 
       {/* Dedicated Printable Discharge Summary Container for window.print() */}
-      <div id="ipd-discharge-print-container" className="hidden print:block bg-white w-full max-w-[210mm] mx-auto p-2 text-gray-900">
+      <div id="ipd-discharge-print-container" className="hidden print:block bg-white w-full max-w-[210mm] mx-auto text-gray-900">
+        <style>{`
+          @media print {
+            @page {
+              size: A4 portrait;
+              margin: 0 !important;
+            }
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              background: #ffffff !important;
+            }
+            body * {
+              visibility: hidden !important;
+            }
+            #ipd-discharge-print-container,
+            #ipd-discharge-print-container * {
+              visibility: visible !important;
+            }
+            #ipd-discharge-print-container {
+              display: block !important;
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              max-width: 100% !important;
+              margin: 0 !important;
+              padding: 10mm 12mm !important;
+              box-sizing: border-box !important;
+              background: #ffffff !important;
+            }
+          }
+        `}</style>
         {renderDischargeReport(form, hospitalInfo, user, dischargeRecord)}
       </div>
     </div>
@@ -696,18 +724,18 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
     : physicianName;
 
   return (
-    <div className="p-8 text-gray-900">
+    <div className="p-0 text-gray-900">
       {/* Hospital Header */}
-      <div className="border-b-2 border-gray-800 pb-4 mb-6">
+      <div className="border-b-2 border-gray-800 pb-3 mb-3">
         <div className="flex items-center gap-4">
           {hospitalInfo?.logoUrl && (
-            <img src={hospitalInfo.logoUrl} alt="Hospital Logo" className="h-16 w-16 object-contain"
+            <img src={hospitalInfo.logoUrl} alt="Hospital Logo" className="h-14 w-14 object-contain"
               onError={(e) => { e.target.style.display = 'none'; }} />
           )}
           <div>
             <h1 className="text-xl font-black text-gray-900">{hospitalInfo?.hospitalName || 'Hospital Name'}</h1>
-            <p className="text-sm text-gray-600">{hospitalInfo?.address || ''}</p>
-            <p className="text-sm text-gray-600">
+            <p className="text-xs text-gray-600">{hospitalInfo?.address || ''}</p>
+            <p className="text-xs text-gray-600">
               {hospitalInfo?.phoneNumbers?.length > 0 ? `Phone: ${hospitalInfo.phoneNumbers.join(', ')}` : ''}
             </p>
           </div>
@@ -715,87 +743,87 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
       </div>
 
       {/* Report Title */}
-      <div className="text-center mb-6">
-        <h2 className="text-lg font-black uppercase tracking-wide text-gray-900">DISCHARGE SUMMARY</h2>
+      <div className="text-center mb-3">
+        <h2 className="text-base font-black uppercase tracking-wide text-gray-900">DISCHARGE SUMMARY</h2>
       </div>
 
       {/* Patient & Admission */}
-      <div className="border border-gray-800 rounded-lg mb-4">
-        <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-          <h3 className="font-bold text-sm uppercase">Patient & Admission Information</h3>
+      <div className="border border-gray-800 rounded-lg mb-2.5 break-inside-avoid">
+        <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+          <h3 className="font-bold text-xs uppercase">Patient & Admission Information</h3>
         </div>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-2 p-4 text-sm">
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Patient Name:</span><span className="text-gray-900">{form.patientName || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-32">UHID:</span><span className="text-gray-900 font-mono">{formatUhid(form.uhid) || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">PID Number:</span><span className="text-gray-900 font-mono">{form.pidNumber || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-32">IPD Number:</span><span className="text-gray-900 font-mono">{form.ipdNumber || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Date Admitted:</span><span className="text-gray-900">{form.admissionDate ? new Date(form.admissionDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-32">Reason:</span><span className="text-gray-900">{form.reason || '_________________________'}</span></div>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 p-2.5 text-xs">
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Patient Name:</span><span className="text-gray-900">{form.patientName || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-28">UHID:</span><span className="text-gray-900 font-mono">{formatUhid(form.uhid) || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">PID Number:</span><span className="text-gray-900 font-mono">{form.pidNumber || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-28">IPD Number:</span><span className="text-gray-900 font-mono">{form.ipdNumber || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Date Admitted:</span><span className="text-gray-900">{form.admissionDate ? new Date(form.admissionDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-28">Reason:</span><span className="text-gray-900">{form.reason || '_________________________'}</span></div>
         </div>
       </div>
 
       {/* Diagnosis */}
-      <div className="border border-gray-800 rounded-lg mb-4">
-        <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-          <h3 className="font-bold text-sm uppercase">Diagnosis Information</h3>
+      <div className="border border-gray-800 rounded-lg mb-2.5 break-inside-avoid">
+        <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+          <h3 className="font-bold text-xs uppercase">Diagnosis Information</h3>
         </div>
-        <div className="p-4 text-sm">
+        <div className="p-2.5 text-xs">
           <span className="font-bold text-gray-600">Diagnosis at Internment:</span>
           <p className="mt-1 text-gray-900 whitespace-pre-wrap">{form.diagnosisAtInternment || '________________________________________'}</p>
         </div>
       </div>
 
       {/* Treatment */}
-      <div className="border border-gray-800 rounded-lg mb-4">
-        <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-          <h3 className="font-bold text-sm uppercase">Treatment Information</h3>
+      <div className="border border-gray-800 rounded-lg mb-2.5 break-inside-avoid">
+        <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+          <h3 className="font-bold text-xs uppercase">Treatment Information</h3>
         </div>
-        <div className="p-4 text-sm">
+        <div className="p-2.5 text-xs">
           <span className="font-bold text-gray-600">Treatment Taken / Summary:</span>
           <p className="mt-1 text-gray-900 whitespace-pre-wrap">{form.treatmentSummary || '________________________________________'}</p>
         </div>
       </div>
 
       {/* Discharge Information */}
-      <div className="border border-gray-800 rounded-lg mb-4">
-        <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-          <h3 className="font-bold text-sm uppercase">Discharge Information</h3>
+      <div className="border border-gray-800 rounded-lg mb-2.5 break-inside-avoid">
+        <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+          <h3 className="font-bold text-xs uppercase">Discharge Information</h3>
         </div>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-2 p-4 text-sm">
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Date Discharged:</span><span className="text-gray-900">{form.dischargeDate ? new Date(form.dischargeDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Time Discharged:</span><span className="text-gray-900">{form.dischargeTime || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Physician Approval:</span><span className="text-gray-900">{form.physicianApproval || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Discharge Reason:</span><span className="text-gray-900">{form.dischargeReason === 'Other' ? form.otherDischargeReason : form.dischargeReason || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Future Treatment:</span><span className="text-gray-900">{form.futureTreatmentRequired || '_________________________'}</span></div>
-          <div className="flex"><span className="font-bold text-gray-600 w-36">Medication Prescribed:</span><span className="text-gray-900">{form.medicationPrescribed || '_________________________'}</span></div>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 p-2.5 text-xs">
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Date Discharged:</span><span className="text-gray-900">{form.dischargeDate ? new Date(form.dischargeDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Time Discharged:</span><span className="text-gray-900">{form.dischargeTime || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Physician Approval:</span><span className="text-gray-900">{form.physicianApproval || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Discharge Reason:</span><span className="text-gray-900">{form.dischargeReason === 'Other' ? form.otherDischargeReason : form.dischargeReason || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Future Treatment:</span><span className="text-gray-900">{form.futureTreatmentRequired || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Medication Prescribed:</span><span className="text-gray-900">{form.medicationPrescribed || '_________________________'}</span></div>
         </div>
       </div>
 
       {/* Discharge Prescription */}
       {dischargeRecord?.dischargePrescription?.length > 0 && (
-        <div className="border border-gray-800 rounded-lg mb-4">
-          <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-            <h3 className="font-bold text-sm uppercase">Discharge Prescription</h3>
+        <div className="border border-gray-800 rounded-lg mb-2.5 break-inside-avoid">
+          <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+            <h3 className="font-bold text-xs uppercase">Discharge Prescription</h3>
           </div>
-          <div className="p-4 text-xs font-semibold">
+          <div className="p-2.5 text-xs font-semibold">
             <table className="w-full text-left border-collapse border border-gray-300">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-300 text-[10px] uppercase font-bold text-gray-500">
-                  <th className="p-2 border-r border-gray-300">Medicine Name</th>
-                  <th className="p-2 border-r border-gray-300">Dosage</th>
-                  <th className="p-2 border-r border-gray-300">Frequency</th>
-                  <th className="p-2 border-r border-gray-300">Duration</th>
-                  <th className="p-2">Instructions</th>
+                  <th className="p-1.5 border-r border-gray-300">Medicine Name</th>
+                  <th className="p-1.5 border-r border-gray-300">Dosage</th>
+                  <th className="p-1.5 border-r border-gray-300">Frequency</th>
+                  <th className="p-1.5 border-r border-gray-300">Duration</th>
+                  <th className="p-1.5">Instructions</th>
                 </tr>
               </thead>
               <tbody>
                 {dischargeRecord.dischargePrescription.map((m, idx) => (
                   <tr key={idx} className="border-b border-gray-300 text-gray-700">
-                    <td className="p-2 border-r border-gray-300 font-bold">{m.medicineName}</td>
-                    <td className="p-2 border-r border-gray-300">{m.dosage || 'N/A'}</td>
-                    <td className="p-2 border-r border-gray-300">{m.frequency || 'N/A'}</td>
-                    <td className="p-2 border-r border-gray-300">{m.duration || 'N/A'}</td>
-                    <td className="p-2 italic">{m.remarks || 'None'}</td>
+                    <td className="p-1.5 border-r border-gray-300 font-bold">{m.medicineName}</td>
+                    <td className="p-1.5 border-r border-gray-300">{m.dosage || 'N/A'}</td>
+                    <td className="p-1.5 border-r border-gray-300">{m.frequency || 'N/A'}</td>
+                    <td className="p-1.5 border-r border-gray-300">{m.duration || 'N/A'}</td>
+                    <td className="p-1.5 italic">{m.remarks || 'None'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -805,36 +833,36 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
       )}
 
       {/* Physician */}
-      <div className="border border-gray-800 rounded-lg mb-4">
-        <div className="bg-gray-100 px-4 py-2 border-b border-gray-800">
-          <h3 className="font-bold text-sm uppercase">Discharging Physician</h3>
+      <div className="border border-gray-800 rounded-lg mb-3 break-inside-avoid">
+        <div className="bg-gray-100 px-3 py-1.5 border-b border-gray-800">
+          <h3 className="font-bold text-xs uppercase">Discharging Physician</h3>
         </div>
-        <div className="p-4 text-sm">
+        <div className="p-2.5 text-xs">
           <span className="font-bold text-gray-600">Physician:</span>
           <span className="ml-2 text-gray-900">{physicianDisplay || '_________________________'}</span>
         </div>
       </div>
 
       {/* Footer */}
-      <div className="border-t-2 border-gray-800 pt-4 mt-6">
-        <div className="grid grid-cols-3 gap-4 text-sm">
+      <div className="border-t-2 border-gray-800 pt-3 mt-3 break-inside-avoid">
+        <div className="grid grid-cols-3 gap-4 text-xs">
           <div>
-            <p className="text-xs text-gray-500">Generated Date & Time</p>
+            <p className="text-[11px] text-gray-500">Generated Date & Time</p>
             <p className="font-bold text-gray-700">{formattedDate} {formattedTime}</p>
           </div>
           <div>
-            <p className="text-xs text-gray-500">Generated By</p>
+            <p className="text-[11px] text-gray-500">Generated By</p>
             <p className="font-bold text-gray-700">{user?.doctorName || user?.username || '________________'}</p>
           </div>
           <div className="text-center">
-            <p className="text-xs text-gray-500 mb-8">Doctor's Signature</p>
+            <p className="text-[11px] text-gray-500 mb-6">Doctor's Signature</p>
             <div className="border-t border-gray-400 pt-1">
-              <p className="text-xs text-gray-500">Authorized Signatory</p>
+              <p className="text-[11px] text-gray-500">Authorized Signatory</p>
             </div>
           </div>
         </div>
-        <div className="text-center mt-4">
-          <div className="inline-block border border-gray-400 px-6 py-2">
+        <div className="text-center mt-3">
+          <div className="inline-block border border-gray-400 px-6 py-1.5">
             <p className="text-xs font-bold text-gray-500">HOSPITAL SEAL</p>
           </div>
         </div>

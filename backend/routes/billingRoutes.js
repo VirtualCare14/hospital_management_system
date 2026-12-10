@@ -40,7 +40,7 @@ router.put('/billing/discount-requests/:id/reject', authMiddleware, adminOnly, r
 router.get('/billing', authMiddleware, getAllBills);
 router.post('/billing', authMiddleware, createBill);
 router.put('/billing/cancel/:id', authMiddleware, adminOnly, cancelBill);
-router.put('/billing/:id', authMiddleware, adminOnly, updateBill);
+router.put('/billing/:id', authMiddleware, updateBill);
 router.get('/billing/:id', authMiddleware, getBillById);
 
 module.exports = router;

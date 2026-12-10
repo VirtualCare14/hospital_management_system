@@ -679,6 +679,7 @@ const PatientRegistration = () => {
         }
         if (data.patient.gender) setValue('gender', data.patient.gender);
         if (data.patient.address) setValue('address', data.patient.address);
+        if (data.patient.referralSource) setValue('referralSource', data.patient.referralSource);
 
         if (data.patient.uhid) {
           fetchPatientDues(data.patient.uhid);
@@ -1357,6 +1358,28 @@ const PatientRegistration = () => {
                   rows={2}
                   {...register('address')}
                 />
+              </Field>
+
+              {/* How Did You Hear About Us? */}
+              <Field label="How Did You Hear About Us?" icon={Users} error={errors.referralSource?.message}>
+                <select
+                  className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
+                  {...register('referralSource')}
+                >
+                  <option value="">Select source (Optional)</option>
+                  <option value="Google Search">Google Search</option>
+                  <option value="Social Media">Social Media</option>
+                  <option value="Doctor Reference">Doctor Reference</option>
+                  <option value="Patient Reference">Patient Reference</option>
+                  <option value="Hospital Website">Hospital Website</option>
+                  <option value="Online Advertisement">Online Advertisement</option>
+                  <option value="Newspaper">Newspaper</option>
+                  <option value="Hoarding / Banner">Hoarding / Banner</option>
+                  <option value="Hospital Staff">Hospital Staff</option>
+                  <option value="Walk-in">Walk-in</option>
+                  <option value="Previous Patient">Previous Patient</option>
+                  <option value="Camp / Health Checkup">Camp / Health Checkup</option>
+                </select>
               </Field>
             </div>
           </div>

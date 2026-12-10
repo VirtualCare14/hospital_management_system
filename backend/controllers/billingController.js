@@ -278,7 +278,7 @@ const getEligiblePatients = async (req, res) => {
           IpdOtRecord.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
           Visit.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean()
         ]);
-        
+
         const totalAdvance = advances.reduce((sum, a) => sum + a.amount, 0);
         const adjustedPendingAmount = Math.max(0, hasBillableItems.totalPendingAmount - totalAdvance);
 
@@ -296,7 +296,8 @@ const getEligiblePatients = async (req, res) => {
           dob: patient.dob,
           address: patient.address,
           categories: hasBillableItems.categories.length > 0 ? hasBillableItems.categories : ['General Billing'],
-          totalPendingAmount: adjustedPendingAmount
+          totalPendingAmount: adjustedPendingAmount,
+          totalHospitalBill: hasBillableItems.totalHospitalBill || 0
         };
       })
     );
@@ -444,7 +445,10 @@ const checkBillableItems = async (patientId) => {
           const startDate = new Date(hist.startDate);
           const endDate = hist.endDate ? new Date(hist.endDate) : new Date();
           const days = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) || 1;
-          const charge = (hist.pricePerDay || 0) * days;
+          const price = hist.pricePerDay || 0;
+          const baseCharge = price * days;
+          const gstPct = price > 4999 ? 5 : 0;
+          const charge = Number((baseCharge + (baseCharge * gstPct / 100)).toFixed(2));
           if (!categories.includes('BedCharge')) categories.push('BedCharge');
           totalPendingAmount += charge;
         });
@@ -452,7 +456,10 @@ const checkBillableItems = async (patientId) => {
         const bed = await Bed.findById(admission.bedId);
         if (bed?.pricePerDay) {
           const daysAdmitted = Math.ceil((new Date(admission.dischargeDate || new Date()) - new Date(admission.admissionDate)) / (1000 * 60 * 60 * 24)) || 1;
-          const roomCharge = bed.pricePerDay * daysAdmitted;
+          const price = bed.pricePerDay || 0;
+          const baseCharge = price * daysAdmitted;
+          const gstPct = price > 4999 ? 5 : 0;
+          const roomCharge = Number((baseCharge + (baseCharge * gstPct / 100)).toFixed(2));
           if (!categories.includes('BedCharge')) categories.push('BedCharge');
           totalPendingAmount += roomCharge;
         }
@@ -564,10 +571,14 @@ const checkBillableItems = async (patientId) => {
     totalPendingAmount += pendingOtCharges;
   }
 
+  const finalizedBillsTotal = finalizedBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
+  const totalHospitalBill = Number((finalizedBillsTotal + totalPendingAmount).toFixed(2));
+
   return {
     hasItems: categories.length > 0,
     categories: [...new Set(categories)],
     totalPendingAmount,
+    totalHospitalBill,
     hasFinalBill: finalizedBills.length > 0,
     existingBillCount: finalizedBills.length
   };
@@ -1058,13 +1069,18 @@ const generateBillItems = async (req, res) => {
               const endDate = hist.endDate ? new Date(hist.endDate) : new Date();
               const days = Math.max(1, Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)));
               const price = hist.pricePerDay || 0;
-              const charge = price * days;
+              const baseCharge = price * days;
+              const gstPct = price > 4999 ? 5 : 0;
+              const gstAmt = Number((baseCharge * gstPct / 100).toFixed(2));
+              const charge = Number((baseCharge + gstAmt).toFixed(2));
               items.push({
                 category: 'BedCharge',
                 date: fmtDate(startDate),
                 description: `Bed Assignment: ${hist.roomId?.roomType || 'Room'} (Bed: ${hist.bedId?.bedNumber || 'N/A'}) - ${days} day(s) @ ₹${price}/day`,
                 price: price,
                 quantity: days,
+                gstPercentage: gstPct,
+                gstAmount: gstAmt,
                 total: charge,
                 sourceId: admission._id,
                 sourceModel: 'IpdAdmission'
@@ -1073,13 +1089,18 @@ const generateBillItems = async (req, res) => {
           } else if (admission.bedId?.pricePerDay) {
             const daysAdmitted = Math.max(1, Math.ceil((new Date(admission.dischargeDate || new Date()) - new Date(admission.admissionDate)) / (1000 * 60 * 60 * 24)));
             const price = admission.bedId.pricePerDay || 0;
-            const roomCharge = price * daysAdmitted;
+            const baseCharge = price * daysAdmitted;
+            const gstPct = price > 4999 ? 5 : 0;
+            const gstAmt = Number((baseCharge * gstPct / 100).toFixed(2));
+            const roomCharge = Number((baseCharge + gstAmt).toFixed(2));
             items.push({
               category: 'BedCharge',
               date: fmtDate(admission.admissionDate),
               description: `Bed Assignment: ${admission.roomId?.roomType || 'Room'} (Bed: ${admission.bedId?.bedNumber || 'N/A'}) - ${daysAdmitted} day(s) @ ₹${price}/day`,
               price: price,
               quantity: daysAdmitted,
+              gstPercentage: gstPct,
+              gstAmount: gstAmt,
               total: roomCharge,
               sourceId: admission._id,
               sourceModel: 'IpdAdmission'
@@ -1275,7 +1296,7 @@ const generateBillItems = async (req, res) => {
 
           const unitQty = calculateMedicineQty(med);
           let { price, mrpIncGst, mrpExGst, cgst, sgst, totalGstPercent, unitsPerPack } = await getItemPharmacyDetails(req.user.hospitalId, medName, 'Medicine', med.price || med.rate || 0, adminSettings);
-          
+
           if (!price || price === 0) {
             price = med.price || med.rate || 50;
             mrpIncGst = price;
@@ -1411,7 +1432,7 @@ const generateUniqueInvoiceNo = async (hospitalId) => {
 // @access  Private
 const createBill = async (req, res) => {
   try {
-    let { 
+    let {
       patientId, uhid, patientName, patientMobile, patientGender, patientAge, doctorName,
       billType, items = [], gstPercentage, discountPercentage, status,
       paymentMode, transactionRef, mixedPayments, remarks, advanceAdjusted, amountPaid, dueAmount, paymentStatus,
@@ -1477,10 +1498,10 @@ const createBill = async (req, res) => {
 
     const activeItems = (items || []).filter(i => i && !i.isRemoved).map(sanitizeItem);
     const removedItems = (items || []).filter(i => i && i.isRemoved).map(sanitizeItem);
-    
+
     let computedSubtotal = 0;
     let computedGstAmount = 0;
-    
+
     activeItems.forEach(i => {
       const lineGross = parseFloat(i.price) * parseInt(i.quantity || 1);
       const lineDiscount = Math.min(lineGross, parseFloat(i.discountAmount || 0));
@@ -1488,7 +1509,7 @@ const createBill = async (req, res) => {
       const gstAmt = baseAmount * (parseFloat(i.gstPercentage || 0) / 100);
       i.gstAmount = Number(gstAmt.toFixed(2));
       i.total = Number((baseAmount + gstAmt).toFixed(2));
-      
+
       computedSubtotal += baseAmount;
       computedGstAmount += gstAmt;
     });
@@ -1497,7 +1518,7 @@ const createBill = async (req, res) => {
     const percentDiscountAmt = computedSubtotal * (parseFloat(discountPercentage || 0) / 100);
     const discountedSubtotal = Math.max(0, computedSubtotal - percentDiscountAmt);
     const invoiceGstAmt = discountedSubtotal * (finalGstPercentage / 100);
-    
+
     const gstAmt = computedGstAmount + invoiceGstAmt;
     const grandTotal = discountedSubtotal + gstAmt;
     const itemDiscountTotal = activeItems.reduce((sum, i) => sum + Math.min((parseFloat(i.price) * parseInt(i.quantity || 1)), (parseFloat(i.discountAmount || 0))), 0);
@@ -1608,8 +1629,8 @@ const createBill = async (req, res) => {
         effectiveAuthCap = Number(effectivePreauth.finalAuthorizedAmount) > 0
           ? Number(effectivePreauth.finalAuthorizedAmount)
           : (Number(effectivePreauth.totalApprovedAmount) > 0
-              ? Number(effectivePreauth.totalApprovedAmount)
-              : Number(effectivePreauth.initialApprovedAmount) || 0);
+            ? Number(effectivePreauth.totalApprovedAmount)
+            : Number(effectivePreauth.initialApprovedAmount) || 0);
 
         // Deductions reduce maximum TPA coverage
         const basePatientDeductions = rawNonPayable + rawCopay + rawDeductible;
@@ -1730,7 +1751,7 @@ const createBill = async (req, res) => {
       removedItems,
       status: status === 'Final' ? 'Final' : 'Draft',
       discountRequestStatus: discountRequestStatus || 'None',
-      
+
       // Payment Info
       paymentMode: paymentMode || '',
       transactionRef: transactionRef || '',
@@ -1852,7 +1873,7 @@ const createBill = async (req, res) => {
 const updateBill = async (req, res) => {
   try {
     const { id } = req.params;
-    const { 
+    const {
       gstPercentage, discountPercentage, items, status,
       paymentMode, transactionRef, mixedPayments, remarks, advanceAdjusted, amountPaid, dueAmount, paymentStatus,
       doctorName, discountRequestStatus
@@ -1861,9 +1882,17 @@ const updateBill = async (req, res) => {
     const bill = await Billing.findOne(tenantFilter(req, { _id: id }));
     if (!bill) return res.status(404).json({ message: 'Bill not found' });
 
-    const transitionToFinal = status === 'Final' || (bill.status === 'Draft' && req.body.status === 'Final');
+    if (bill.status === 'Final') {
+      const HospitalSettings = require('../models/HospitalSettings');
+      const settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
+      if (!settings?.allowInvoiceEdit) {
+        return res.status(403).json({ message: 'Editing finalized invoices is disabled in Hospital Settings.' });
+      }
+    }
 
-    if (transitionToFinal || status === 'Final') {
+    const transitionToFinal = bill.status !== 'Final' && status === 'Final';
+
+    if (transitionToFinal) {
       if (!paymentMode && !bill.paymentMode) {
         return res.status(400).json({ message: 'Payment mode is required to finalize the bill' });
       }
@@ -1898,7 +1927,7 @@ const updateBill = async (req, res) => {
       bill.items = activeItems;
       bill.removedItems = removedItems;
     }
-    
+
     if (paymentMode !== undefined) bill.paymentMode = paymentMode;
     if (transactionRef !== undefined) bill.transactionRef = transactionRef;
     if (mixedPayments !== undefined) bill.mixedPayments = mixedPayments;
@@ -1922,7 +1951,7 @@ const updateBill = async (req, res) => {
 
     let computedSubtotal = 0;
     let computedGstAmount = 0;
-    
+
     bill.items.forEach(i => {
       const lineGross = parseFloat(i.price) * parseInt(i.quantity || 1);
       const lineDiscount = Math.min(lineGross, parseFloat(i.discountAmount || 0));
@@ -1930,7 +1959,7 @@ const updateBill = async (req, res) => {
       const gstAmt = baseAmount * (parseFloat(i.gstPercentage || 0) / 100);
       i.gstAmount = Number(gstAmt.toFixed(2));
       i.total = Number((baseAmount + gstAmt).toFixed(2));
-      
+
       computedSubtotal += baseAmount;
       computedGstAmount += gstAmt;
     });
@@ -1944,7 +1973,7 @@ const updateBill = async (req, res) => {
     bill.discountAmount = itemDiscountTotal + percentDiscountAmt;
     const discountedSubtotal = Math.max(0, computedSubtotal - percentDiscountAmt);
     const invoiceGstAmt = discountedSubtotal * (finalGstPercentage / 100);
-    
+
     bill.gstAmount = computedGstAmount + invoiceGstAmt;
     bill.grandTotal = discountedSubtotal + bill.gstAmount;
     bill.updatedBy = req.user._id;
@@ -1957,7 +1986,9 @@ const updateBill = async (req, res) => {
 
     // Add audit log
     const auditAction = transitionToFinal ? 'Finalized' : 'Updated';
-    let auditRemarks = transitionToFinal ? `Invoice finalized. Invoice No: ${invoiceNo}. Payment Mode: ${paymentMode}` : 'Draft invoice updated';
+    let auditRemarks = transitionToFinal
+      ? `Invoice finalized. Invoice No: ${invoiceNo}. Payment Mode: ${paymentMode}`
+      : (bill.status === 'Final' ? `Finalized invoice edited (${bill.invoiceNo || bill._id})` : 'Draft invoice updated');
     if (logs.length > 0) {
       auditRemarks += ` | Changes: ${logs.join(', ')}`;
     }
@@ -2060,7 +2091,7 @@ const getBillById = async (req, res) => {
 const getAllBills = async (req, res) => {
   try {
     const { billType, status, fromDate, toDate, searchQuery, search, invoiceNo, paymentMode, page = 1, limit = 20 } = req.query;
-    
+
     let query = {};
     if (req.user.hospitalId) {
       query.hospitalId = req.user.hospitalId;
@@ -2073,7 +2104,7 @@ const getAllBills = async (req, res) => {
         ...(clinicPatientIds?.length ? [{ patientId: { $in: clinicPatientIds } }] : [])
       ];
     }
-    
+
     if (billType) query.billType = billType;
     if (status) {
       if (status === 'Pending' || status === 'Unpaid') {
@@ -2239,7 +2270,7 @@ const cancelBill = async (req, res) => {
     bill.dueAmount = 0;
     bill.amountPaid = 0;
     bill.advanceAdjusted = 0;
-    
+
     // Add audit log
     bill.auditTrail.push({
       action: 'Cancelled',
@@ -2271,30 +2302,30 @@ const getDashboardStats = async (req, res) => {
     const { startDate, endDate } = req.query;
 
     let startOfDate = new Date();
-    startOfDate.setHours(0,0,0,0);
+    startOfDate.setHours(0, 0, 0, 0);
     let endOfDate = new Date();
-    endOfDate.setHours(23,59,59,999);
+    endOfDate.setHours(23, 59, 59, 999);
 
     if (startDate) {
       startOfDate = new Date(startDate);
-      startOfDate.setHours(0,0,0,0);
+      startOfDate.setHours(0, 0, 0, 0);
     }
     if (endDate) {
       endOfDate = new Date(endDate);
-      endOfDate.setHours(23,59,59,999);
+      endOfDate.setHours(23, 59, 59, 999);
     } else if (startDate) {
       endOfDate = new Date(startDate);
-      endOfDate.setHours(23,59,59,999);
+      endOfDate.setHours(23, 59, 59, 999);
     }
 
     const startOfToday = new Date();
-    startOfToday.setHours(0,0,0,0);
+    startOfToday.setHours(0, 0, 0, 0);
     const endOfToday = new Date();
-    endOfToday.setHours(23,59,59,999);
+    endOfToday.setHours(23, 59, 59, 999);
 
     const startOfMonth = new Date();
     startOfMonth.setDate(1);
-    startOfMonth.setHours(0,0,0,0);
+    startOfMonth.setHours(0, 0, 0, 0);
 
     const tf = tenantFilter(req);
 
@@ -2356,7 +2387,7 @@ const getDashboardStats = async (req, res) => {
     let billsCompletedToday = 0;
     let paymentReceivedToday = 0;
     let outstandingToday = 0;
-    
+
     let paymentReceivedMonth = 0;
     let paymentPendingMonth = 0;
 
@@ -3235,7 +3266,7 @@ const validateCashlessSplit = async (req, res) => {
 
     // Balance consistency check: patientPayable + tpaReceivable must equal effectiveNetBill
     if (Math.abs((numPatientPayable + numTpaReceivable) - effectiveNetBill) > 0.05 &&
-        (numTotalHospitalBill > 0 && Math.abs((numAdvanceApplied + numPatientPayable + numTpaReceivable) - numTotalHospitalBill) > 0.05)) {
+      (numTotalHospitalBill > 0 && Math.abs((numAdvanceApplied + numPatientPayable + numTpaReceivable) - numTotalHospitalBill) > 0.05)) {
       return res.status(400).json({
         valid: false,
         message: `Split mismatch: Patient Payable (₹${numPatientPayable}) + TPA Receivable (₹${numTpaReceivable}) must equal Net Bill (₹${effectiveNetBill}).`
@@ -3295,4 +3326,4 @@ module.exports = {
   getDiscountRequests, approveDiscountRequest, rejectDiscountRequest,
   getPatientDues, getDuesList, recordDuePayment, addDueItem, removeDueItem,
   validateCashlessSplit
-};
+};

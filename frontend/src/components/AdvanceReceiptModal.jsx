@@ -5,6 +5,7 @@ import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
 import client from '../api/client';
 import { formatUhid } from '../utils/uhid';
+import { sanitizeClonedDocumentForPdf } from '../utils/pdfUtils';
 
 // Convert numbers into standard Indian Currency words (e.g. "Rupees Two Hundred Only")
 const amountInWords = (num) => {
@@ -35,21 +36,34 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
   const printAreaRef = useRef(null);
 
   useEffect(() => {
-    if (!hospital) {
-      client.get('/admin/hospital-settings')
-        .then((res) => {
-          if (res?.data?.data || res?.data) {
-            setHospital(res.data.data || res.data);
-          }
-        })
-        .catch(() => {
-          // Fallback to OT hospital-info if admin endpoint blocked
-          client.get('/ipd/ot/hospital-info')
-            .then(({ data }) => setHospital(data))
-            .catch(() => {});
-        });
+    if (initialHospital?.hospitalName) {
+      setHospital(initialHospital);
+      return;
     }
-  }, [hospital, initialHospital]);
+    let isMounted = true;
+    const loadHospital = async () => {
+      try {
+        const res = await client.get('/admin/hospital-settings');
+        const settingsData = res?.data?.data || (res?.data?.hospitalName ? res.data : null);
+        if (settingsData?.hospitalName) {
+          if (isMounted) setHospital(settingsData);
+          return;
+        }
+      } catch (e) {
+        // Fallback below
+      }
+      try {
+        const { data } = await client.get('/ipd/ot/hospital-info');
+        if (data?.hospitalName && isMounted) {
+          setHospital(data);
+        }
+      } catch (e) {
+        // Ignore
+      }
+    };
+    loadHospital();
+    return () => { isMounted = false; };
+  }, [initialHospital, isOpen]);
 
   if (!isOpen || !advanceData) return null;
 
@@ -60,7 +74,9 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
   const amount = Number(advance.amount || 0);
   const paymentMode = advance.paymentMode || 'Cash';
   const remarks = advance.remarks || '';
-  const dateStr = advance.date || (advance.createdAt ? new Date(advance.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }));
+  const rawDate = advance.date || (advance.createdAt ? new Date(advance.createdAt).toLocaleDateString('sv-SE') : new Date().toLocaleDateString('sv-SE'));
+  const isoDateMatch = String(rawDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dateStr = isoDateMatch ? `${isoDateMatch[3]}-${isoDateMatch[2]}-${isoDateMatch[1]}` : rawDate;
   const timeStr = advance.time || (advance.createdAt ? new Date(advance.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }));
   const collectedBy = advance.collectedByName || advance.collectedBy?.username || 'Billing Desk';
 
@@ -92,7 +108,8 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
         scale: 2.5,
         useCORS: true,
         logging: false,
-        backgroundColor: '#ffffff'
+        backgroundColor: '#ffffff',
+        onclone: (clonedDoc) => sanitizeClonedDocumentForPdf(clonedDoc)
       });
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
@@ -128,7 +145,7 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
         @media print {
           @page {
             size: A4 portrait;
-            margin: 10mm;
+            margin: 0 !important;
           }
           body * {
             visibility: hidden !important;
@@ -140,13 +157,14 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
           .advance-receipt-print-area {
             display: block !important;
             visibility: visible !important;
-            position: absolute !important;
+            position: fixed !important;
             left: 0 !important;
             top: 0 !important;
             width: 100% !important;
             max-width: 100% !important;
             margin: 0 !important;
-            padding: 0 !important;
+            padding: 12mm 14mm !important;
+            box-sizing: border-box !important;
             border: none !important;
             box-shadow: none !important;
             background: #ffffff !important;
@@ -232,7 +250,7 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
           <div
             ref={printAreaRef}
             id="advance-receipt-print-area"
-            className="advance-receipt-print-area bg-white w-full max-w-[210mm] min-h-[148mm] p-6 sm:p-8 border border-gray-300 shadow-md text-gray-900 font-sans relative text-left leading-normal print:w-full print:max-w-none print:shadow-none print:border-none print:p-2 print:m-0"
+            className="advance-receipt-print-area bg-white w-full max-w-[210mm] min-h-[148mm] p-8 sm:p-10 border border-gray-300 shadow-md text-gray-900 font-sans relative text-left leading-normal print:w-full print:max-w-none print:shadow-none print:border-none print:m-0"
             style={{
               fontFamily: "'Inter', Arial, sans-serif"
             }}
