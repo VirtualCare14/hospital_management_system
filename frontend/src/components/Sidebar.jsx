@@ -108,8 +108,6 @@ const Sidebar = () => {
     { to: '/reception/patients', label: 'Patient List', icon: Users },
     { to: '/reception/follow-ups', label: 'Patient Follow-Ups Tracking', icon: CalendarCheck },
     { to: '/reception/abha', label: 'ABHA Services', icon: Fingerprint },
-    { to: '/tpa/pre-auth', label: 'Pre-Authorizations', icon: FileCheck },
-    { to: '/tpa/claims', label: 'TPA Claims', icon: ClipboardCheck },
   ];
 
   const doctorLinks = [
@@ -608,6 +606,15 @@ const Sidebar = () => {
               >
                 <BadgeIndianRupee className="h-5 w-5 shrink-0 text-orange-500" />
                 {isExpanded && <span className="truncate">Due Amount Recovery</span>}
+              </NavLink>
+              <NavLink
+                to="/module/8?tab=discharged-patients"
+                onClick={handleOptionClick}
+                title="Discharge Patient"
+                className={() => getLinkClass(window.location.search.includes('tab=discharged-patients'))}
+              >
+                <DoorOpen className="h-5 w-5 shrink-0 text-emerald-600" />
+                {isExpanded && <span className="truncate">Discharge Patient</span>}
               </NavLink>
               <NavLink
                 to="/tpa/pre-auth"

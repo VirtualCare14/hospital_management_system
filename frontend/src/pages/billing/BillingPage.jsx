@@ -20,6 +20,7 @@ import PaginationFooter from '../../components/PaginationFooter';
 import AdvanceReceiptModal from '../../components/AdvanceReceiptModal';
 import { sanitizeClonedDocumentForPdf } from '../../utils/pdfUtils';
 import ConsumableServiceSettings from '../admin/ConsumableServiceSettings';
+import IpdDischargedPatients from '../ipd/IpdDischargedPatients';
 
 const BILL_TYPES = [
   { id: 'All', label: 'All Connected Modules', icon: FileText },
@@ -333,6 +334,14 @@ const BillingPage = () => {
   const [customQty, setCustomQty] = useState('1');
   const [customDate, setCustomDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const [customTime, setCustomTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  const [labTestsCatalog, setLabTestsCatalog] = useState([]);
+  const [loadingLabTestsCatalog, setLoadingLabTestsCatalog] = useState(false);
+  const [labTestSearchQuery, setLabTestSearchQuery] = useState('');
+  const [showLabTestDropdown, setShowLabTestDropdown] = useState(false);
+  const [bedsCatalog, setBedsCatalog] = useState([]);
+  const [loadingBedsCatalog, setLoadingBedsCatalog] = useState(false);
+  const [bedSearchQuery, setBedSearchQuery] = useState('');
+  const [showBedDropdown, setShowBedDropdown] = useState(false);
 
   // Edit Line Item Modal State
   const [activePatientMenuId, setActivePatientMenuId] = useState(null);
@@ -964,6 +973,10 @@ const BillingPage = () => {
 
     setCategorySelectOption('Procedure');
     setCustomCategory('Procedure');
+    setLabTestSearchQuery('');
+    setShowLabTestDropdown(false);
+    setBedSearchQuery('');
+    setShowBedDropdown(false);
     setCustomItemName('');
     setCustomPrice('');
     setCustomDiscount('0');
@@ -978,7 +991,7 @@ const BillingPage = () => {
   const handleRemoveCustomItem = (idxToRemove) => {
     setItems(prev => prev.filter((_, i) => i !== idxToRemove));
     setSelectedItemIndexes(prev => prev.filter(i => i !== idxToRemove).map(i => (i > idxToRemove ? i - 1 : i)));
-    toast.success('Custom charge item removed');
+    toast.success('Item removed from invoice');
   };
 
   // Open Consumable Services Modal
@@ -1448,18 +1461,12 @@ const BillingPage = () => {
       };
 
       if (editingInvoiceId) {
-        await client.put(`/billing/${editingInvoiceId}`, {
+        const { data } = await client.put(`/billing/${editingInvoiceId}`, {
           ...payload,
           status: editingInvoiceObj?.status || 'Final'
         });
         toast.success('Invoice updated successfully');
-        setEditingInvoiceId(null);
-        setEditingInvoiceObj(null);
-        setView('list');
-        setSelectedPatient(null);
-        setItems([]);
-        setSelectedItemIndexes([]);
-        setActiveTab('registry');
+        if (data?.bill) setEditingInvoiceObj(data.bill);
         loadInvoicesRegistry();
       } else {
         const { data } = await client.post('/billing', payload);
@@ -1472,7 +1479,8 @@ const BillingPage = () => {
           setShowPrintModal(true);
           handleBackToList();
         } else {
-          handleBackToList();
+          // Stay in Invoice Builder after saving charges/draft
+          loadEligiblePatients();
         }
       }
     } catch (err) {
@@ -1813,7 +1821,19 @@ const BillingPage = () => {
 
   // ===================== RENDER VIEWS =====================
 
-  useHeader({ onRefresh: loadEligiblePatients });
+  const handleHeaderRefresh = useCallback(() => {
+    if (activeTab === 'dashboard') {
+      loadDashboardStats(dashStartDate, dashEndDate);
+    } else if (activeTab === 'registry') {
+      loadInvoicesRegistry();
+    } else if (activeTab === 'due-recovery') {
+      loadDuesList();
+    } else {
+      loadEligiblePatients();
+    }
+  }, [activeTab, dashStartDate, dashEndDate, loadInvoicesRegistry, loadEligiblePatients]);
+
+  useHeader({ onRefresh: handleHeaderRefresh });
 
   return (
     <div className="space-y-6">
@@ -1878,7 +1898,6 @@ const BillingPage = () => {
                           <th className="p-4">Contact</th>
                           <th className="p-4">Pending Modules</th>
                           <th className="p-4 text-right">Total Hospital Bill</th>
-                          <th className="p-4 text-right">Sum Unbilled</th>
                           <th className="p-4 pr-6 text-center">Actions</th>
                         </tr>
                       </thead>
@@ -1938,9 +1957,6 @@ const BillingPage = () => {
                             </td>
                             <td className="p-4 text-right">
                               <span className="font-black text-gray-900">₹{(p.totalHospitalBill ?? p.totalPendingAmount ?? 0).toFixed(2)}</span>
-                            </td>
-                            <td className="p-4 text-right">
-                              <span className="font-black text-orange-600">₹{(p.totalPendingAmount || 0).toFixed(2)}</span>
                             </td>
                             <td className="p-4 pr-6 text-center relative action-menu-container" onClick={(e) => e.stopPropagation()}>
                               <div className="relative inline-block">
@@ -2500,7 +2516,7 @@ const BillingPage = () => {
                                           </button>
 
                                           {activeRowMenuIdx === idx && (
-                                            <div className={`absolute right-0 ${idx >= items.length - 2 && items.length > 2 ? 'bottom-full mb-1' : 'top-9'} z-50 w-32 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
+                                            <div className={`absolute right-0 ${idx >= items.length - 2 && items.length > 2 ? 'bottom-full mb-1' : 'top-9'} z-50 w-36 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
                                               <button
                                                 type="button"
                                                 onClick={(e) => {
@@ -2511,6 +2527,17 @@ const BillingPage = () => {
                                                 className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
                                               >
                                                 <Pencil className="h-3.5 w-3.5 text-blue-600" /> Edit Item
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setActiveRowMenuIdx(null);
+                                                  handleRemoveCustomItem(idx);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5 text-red-600" /> Delete
                                               </button>
                                             </div>
                                           )}
@@ -3359,6 +3386,13 @@ const BillingPage = () => {
         </div>
       )}
 
+      {/* ===================== VIEW 4B: DISCHARGED PATIENTS ===================== */}
+      {activeTab === 'discharged-patients' && (
+        <div className="animate-fadeIn">
+          <IpdDischargedPatients />
+        </div>
+      )}
+
       {/* ===================== VIEW 5: DUE AMOUNT RECOVERY WORKSPACE ===================== */}
       {activeTab === 'due-recovery' && (
         <div className="space-y-6 animate-fadeIn">
@@ -4034,10 +4068,39 @@ const BillingPage = () => {
                 <select
                   className="input py-2 text-xs font-bold border-orange-200 focus:ring-orange-500 mb-2 cursor-pointer"
                   value={categorySelectOption}
-                  onChange={(e) => {
-                    setCategorySelectOption(e.target.value);
-                    if (e.target.value !== 'Other / Custom') {
-                      setCustomCategory(e.target.value);
+                  onChange={async (e) => {
+                    const nextCat = e.target.value;
+                    setCategorySelectOption(nextCat);
+                    setLabTestSearchQuery('');
+                    setShowLabTestDropdown(false);
+                    setBedSearchQuery('');
+                    setShowBedDropdown(false);
+                    if (nextCat !== 'Other / Custom') {
+                      setCustomCategory(nextCat);
+                    }
+                    if (nextCat === 'Lab' && labTestsCatalog.length === 0) {
+                      setLoadingLabTestsCatalog(true);
+                      try {
+                        const { data } = await client.get('/lab/tests');
+                        const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+                        setLabTestsCatalog(list);
+                      } catch (err) {
+                        console.warn('Could not load lab tests catalog:', err.message);
+                      } finally {
+                        setLoadingLabTestsCatalog(false);
+                      }
+                    }
+                    if (nextCat === 'BedCharge' && bedsCatalog.length === 0) {
+                      setLoadingBedsCatalog(true);
+                      try {
+                        const { data } = await client.get('/rooms/all-beds');
+                        const list = Array.isArray(data) ? data : (Array.isArray(data?.beds) ? data.beds : []);
+                        setBedsCatalog(list);
+                      } catch (err) {
+                        console.warn('Could not load beds catalog:', err.message);
+                      } finally {
+                        setLoadingBedsCatalog(false);
+                      }
                     }
                   }}
                 >
@@ -4065,6 +4128,172 @@ const BillingPage = () => {
                     value={customCategory}
                     onChange={(e) => setCustomCategory(e.target.value)}
                   />
+                )}
+
+                {categorySelectOption === 'Lab' && (
+                  <div className="mt-2 animate-fadeIn relative">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
+                      Search Lab Test {loadingLabTestsCatalog ? '(Loading...)' : `(${labTestsCatalog.length} available)`}
+                    </label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="Search lab test by name or category..."
+                        className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
+                        value={labTestSearchQuery}
+                        onFocus={() => setShowLabTestDropdown(true)}
+                        onChange={(e) => {
+                          setLabTestSearchQuery(e.target.value);
+                          setShowLabTestDropdown(true);
+                        }}
+                      />
+                      {labTestSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLabTestSearchQuery('');
+                            setShowLabTestDropdown(false);
+                          }}
+                          className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {showLabTestDropdown && (() => {
+                      const q = labTestSearchQuery.trim().toLowerCase();
+                      const matches = labTestsCatalog.filter(t => {
+                        if (!q) return true;
+                        const name = (t.test || t.title || t.name || '').toLowerCase();
+                        const cat = (t.category || '').toLowerCase();
+                        return name.includes(q) || cat.includes(q);
+                      }).slice(0, 50);
+
+                      return (
+                        <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {matches.length > 0 ? (
+                            matches.map((t, i) => {
+                              const tName = t.test || t.title || t.name || 'Lab Test';
+                              const tPrice = Number(t.basePrice ?? t.totalAmount ?? t.price ?? 0);
+                              const tGst = t.taxPercentage ?? 0;
+                              return (
+                                <button
+                                  key={t._id || i}
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomItemName(tName);
+                                    setCustomPrice(String(tPrice));
+                                    setCustomGst(String(tGst));
+                                    setLabTestSearchQuery(tName);
+                                    setShowLabTestDropdown(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-left text-xs hover:bg-orange-50 flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                  <div>
+                                    <span className="font-bold text-gray-900 block">{tName}</span>
+                                    {t.category && <span className="text-[10px] text-gray-500">{t.category}</span>}
+                                  </div>
+                                  <span className="font-mono font-extrabold text-orange-600 shrink-0">₹{tPrice.toFixed(2)}</span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomItemName(labTestSearchQuery.trim());
+                                setShowLabTestDropdown(false);
+                              }}
+                              className="w-full px-3 py-2.5 text-left text-xs text-orange-700 hover:bg-orange-50 font-bold cursor-pointer"
+                            >
+                              Not found in catalog — click to use &ldquo;{labTestSearchQuery.trim()}&rdquo; as custom test
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {categorySelectOption === 'BedCharge' && (
+                  <div className="mt-2 animate-fadeIn relative">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
+                      Select Bed {loadingBedsCatalog ? '(Loading...)' : `(${bedsCatalog.length} available)`}
+                    </label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="Search bed by number or room type..."
+                        className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
+                        value={bedSearchQuery}
+                        onFocus={() => setShowBedDropdown(true)}
+                        onChange={(e) => {
+                          setBedSearchQuery(e.target.value);
+                          setShowBedDropdown(true);
+                        }}
+                      />
+                      {bedSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBedSearchQuery('');
+                            setShowBedDropdown(false);
+                          }}
+                          className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {showBedDropdown && (() => {
+                      const q = bedSearchQuery.trim().toLowerCase();
+                      const matches = bedsCatalog.filter(b => {
+                        if (!q) return true;
+                        const bedNo = (b.bedNumber || '').toLowerCase();
+                        const roomType = (b.roomId?.roomType || '').toLowerCase();
+                        return bedNo.includes(q) || roomType.includes(q);
+                      });
+
+                      return (
+                        <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {matches.length > 0 ? (
+                            matches.map((b, i) => {
+                              const bedLabel = `Bed Charge: ${b.roomId?.roomType || 'Room'} (Bed: ${b.bedNumber || 'N/A'})`;
+                              const bedPrice = Number(b.pricePerDay || 0);
+                              return (
+                                <button
+                                  key={b._id || i}
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomItemName(bedLabel);
+                                    setCustomPrice(String(bedPrice));
+                                    setCustomGst(bedPrice > 4999 ? '5' : '0');
+                                    setBedSearchQuery(bedLabel);
+                                    setShowBedDropdown(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-left text-xs hover:bg-orange-50 flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                  <div>
+                                    <span className="font-bold text-gray-900 block">
+                                      Bed {b.bedNumber || 'N/A'} {b.roomId?.roomType ? `(${b.roomId.roomType})` : ''}
+                                    </span>
+                                    <span className="text-[10px] text-gray-500">Status: {b.status || 'Available'}</span>
+                                  </div>
+                                  <span className="font-mono font-extrabold text-orange-600 shrink-0">₹{bedPrice.toFixed(2)}/day</span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="px-3 py-2.5 text-xs text-gray-500 font-semibold">
+                              No matching beds found — enter custom description and price below.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
                 )}
               </div>
 
@@ -4097,7 +4326,14 @@ const BillingPage = () => {
                     placeholder="0.00"
                     className="input py-1.5 px-2.5 text-xs font-mono font-bold border-orange-200 text-right"
                     value={customPrice}
-                    onChange={(e) => setCustomPrice(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomPrice(val);
+                      if (categorySelectOption === 'BedCharge') {
+                        const num = parseFloat(val) || 0;
+                        setCustomGst(num > 4999 ? '5' : '0');
+                      }
+                    }}
                   />
                 </div>
 

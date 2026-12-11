@@ -1143,15 +1143,21 @@ const PatientList = () => {
                               setActiveMenuId(null);
                               const fName = reg.patientName?.split(' ')[0] || '';
                               const lName = reg.patientName?.split(' ').slice(1).join(' ') || '';
+                              let resolvedAge = reg.age ?? reg.patientAge ?? reg.ageYears ?? '';
+                              if (!resolvedAge && reg.dob) {
+                                const bYear = new Date(reg.dob).getFullYear();
+                                const cAge = new Date().getFullYear() - bYear;
+                                if (cAge >= 0 && cAge <= 150) resolvedAge = String(cAge);
+                              }
                               const params = new URLSearchParams({
-                                patientId: reg.patientId || reg._id,
+                                patientId: reg.patientId || reg._id || '',
                                 uhid: reg.uhid || '',
                                 firstName: fName,
                                 lastName: lName,
-                                mobile: reg.phone || reg.contactNumber || '',
+                                mobile: reg.mobile || reg.phone || reg.contactNumber || '',
                                 gender: reg.gender || '',
-                                age: reg.age ? String(reg.age) : '',
-                                ref: reg.doctorName ? `Dr. ${reg.doctorName}` : ''
+                                age: resolvedAge ? String(resolvedAge) : '',
+                                ref: reg.doctorName ? (String(reg.doctorName).trim().toLowerCase().startsWith('dr.') ? reg.doctorName : `Dr. ${reg.doctorName}`) : ''
                               });
                               navigate(`/reception/lab-billing?${params.toString()}`);
                             }}
