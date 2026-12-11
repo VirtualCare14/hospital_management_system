@@ -367,9 +367,11 @@ const checkBillableItems = async (patientId) => {
   const pendingVisits = visits.filter(v => !billedSourceIds.has(v._id.toString()));
   if (pendingVisits.length > 0) {
     if (!categories.includes('OPD')) categories.push('OPD');
-    const unpaidVisits = pendingVisits.filter(v => v.paymentStatus === 'Not Paid');
+    const unpaidVisits = pendingVisits.filter(v => (v.paymentStatus || 'Paid') !== 'Paid');
     totalPendingAmount += unpaidVisits.reduce((sum, v) => {
-      const fee = v.netOpdFee !== undefined && v.netOpdFee !== null ? v.netOpdFee : (v.opdFee || v.doctorId?.opdFees || 0);
+      const grossFee = v.opdFee !== undefined && v.opdFee !== null ? v.opdFee : (v.doctorId?.opdFees || 0);
+      const discountAmt = v.discountAmount || 0;
+      const fee = v.netOpdFee !== undefined && v.netOpdFee !== null ? v.netOpdFee : Math.max(0, grossFee - discountAmt);
       return sum + fee;
     }, 0);
   }
@@ -572,6 +574,19 @@ const checkBillableItems = async (patientId) => {
     totalPendingAmount += pendingOtCharges;
   }
 
+  // Include custom / extra / consumable items saved in any active Draft bill for this patient
+  const latestDraftBill = await Billing.findOne({ patientId, status: 'Draft' }).sort({ updatedAt: -1 });
+  if (latestDraftBill && Array.isArray(latestDraftBill.items)) {
+    latestDraftBill.items.forEach(dItem => {
+      if (!dItem.isRemoved && !dItem.sourceId) {
+        const itemCat = dItem.category || 'Other';
+        if (!categories.includes(itemCat)) categories.push(itemCat);
+        totalPendingAmount += Number(dItem.total || 0);
+      }
+    });
+  }
+
+  totalPendingAmount = Number(totalPendingAmount.toFixed(2));
   const finalizedBillsTotal = finalizedBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
   const totalHospitalBill = Number((finalizedBillsTotal + totalPendingAmount).toFixed(2));
 

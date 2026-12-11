@@ -129,7 +129,7 @@ function App() {
             <Route path="/module/8" element={<BillingPage />} />
           </Route>
           <Route path="/lab" element={<LabRedirect />} />
-          <Route element={<ProtectedRoute allowedRoles={['admin', 'reception', 'ipd', 'doctor', 'nursing']} />}>
+          <Route element={<ProtectedRoute allowedRoles={['admin', 'reception', 'ipd', 'doctor', 'nursing', 'billing']} />}>
             <Route path="/ipd/patient/:id" element={<IpdPatientDetails />} />
             <Route path="/ipd/discharge/:id" element={<IpdDischargeForm />} />
             <Route path="/ipd/chart/:id" element={<IpdMedicationChart />} />

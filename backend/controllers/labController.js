@@ -1851,14 +1851,15 @@ const createDirectLabRequest = async (req, res) => {
       mappedPaymentMethod = paymentMode;
     }
 
+    const discPct = Number(discountPercent) || 0;
+    const discountAmount = (baseTotal * discPct) / 100;
+    const netTotal = Math.max(0, baseTotal - discountAmount);
+    const paid = Number(amountReceived) || 0;
+    const due = Math.max(0, netTotal - paid);
+    const paymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
+
     let bill;
     try {
-      const discPct = Number(discountPercent) || 0;
-      const discountAmount = (baseTotal * discPct) / 100;
-      const netTotal = Math.max(0, baseTotal - discountAmount);
-      const paid = Number(amountReceived) || 0;
-      const due = Math.max(0, netTotal - paid);
-      const paymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
 
       bill = await LabBill.create({
         hospitalId: req.user.hospitalId || patient.hospitalId,

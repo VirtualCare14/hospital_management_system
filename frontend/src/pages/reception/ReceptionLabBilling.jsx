@@ -586,6 +586,26 @@ export default function ReceptionLabBilling() {
         }));
         setSelectedServices(testArray);
       }
+      if (uhid && (!mobile || !age)) {
+        client.get(`/patients/uhid/${encodeURIComponent(uhid)}`).then(({ data }) => {
+          const p = data?.patient || data;
+          if (!p) return;
+          let calcAge = p.age ?? p.patientAge ?? p.ageYears ?? '';
+          if (!calcAge && p.dob) {
+            const cAge = new Date().getFullYear() - new Date(p.dob).getFullYear();
+            if (cAge >= 0 && cAge <= 150) calcAge = String(cAge);
+          }
+          setPatientData(prev => ({
+            ...prev,
+            mobileNumber: prev.mobileNumber || p.mobile || p.phone || '',
+            ageYears: prev.ageYears || (calcAge ? String(calcAge) : ''),
+            gender: prev.gender || p.gender || 'Male',
+            address: prev.address || p.address || '',
+            aadhaar: prev.aadhaar || p.aadhaar || '',
+            email: prev.email || p.email || ''
+          }));
+        }).catch(() => {});
+      }
     }
   }, [searchParams]);
 
@@ -1188,29 +1208,45 @@ export default function ReceptionLabBilling() {
       )}
 
       {/* SECTION 1 — PATIENT DETAILS */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
-            <User className="w-4 h-4 text-orange-500" />
-            <span>Patient Details</span>
-          </h2>
-          {patientData.uhid && (
-            <span className="px-2.5 py-0.5 bg-orange-50 text-orange-700 rounded-md text-xs font-semibold border border-orange-200">
-              UHID: {patientData.uhid}
+      <div className="bg-white border border-orange-100 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-orange-100/80 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-orange-500 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
+              1
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <span>Patient Registration &amp; Details</span>
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Enter mobile number to auto-fill an existing patient, or fill in details for a new patient
+              </p>
+            </div>
+          </div>
+          {patientData.uhid ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-200 self-start sm:self-auto">
+              <CheckCircle className="w-3.5 h-3.5" />
+              Existing Patient • UHID: {patientData.uhid}
+            </span>
+          ) : (
+            <span className="inline-flex items-center px-3 py-1 bg-orange-50 text-orange-700 rounded-full text-[11px] font-bold border border-orange-200/80 self-start sm:self-auto">
+              New Lab Registration
             </span>
           )}
         </div>
 
-        {/* Row 1: Mobile Search, Title, First Name, Last Name */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+        {/* Row 1: Mobile Lookup + Name */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
           {/* Mobile Number */}
-          <div className="md:col-span-4">
-            <label className="lab-label">Mobile Number</label>
+          <div className="lg:col-span-4">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Mobile Number <span className="text-[10px] font-medium text-slate-400">(10 digits)</span>
+            </label>
             <div className="flex items-center">
-              <span className={`h-9 px-2.5 border border-r-0 rounded-l-lg text-xs font-semibold flex items-center transition-colors ${
+              <span className={`h-10 px-3 border border-r-0 rounded-l-xl text-xs font-bold flex items-center transition-colors ${
                 isPhoneValid
                   ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
-                  : 'bg-slate-100 border-slate-200 text-slate-600'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}>
                 +91
               </span>
@@ -1222,24 +1258,25 @@ export default function ReceptionLabBilling() {
                   value={patientData.mobileNumber || ''}
                   onChange={handlePatientChange}
                   onBlur={() => handlePhoneSearch()}
-                  placeholder="Enter mobile no."
-                  className={`w-full h-9 pl-3 pr-8 bg-white rounded-r-lg text-xs transition-colors focus:outline-none ${
+                  placeholder="Enter 10-digit mobile..."
+                  className={`w-full h-10 pl-3 pr-10 bg-white rounded-r-xl text-sm transition-colors focus:outline-none ${
                     isPhoneValid
-                      ? 'border border-emerald-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-slate-900 font-medium'
-                      : 'border border-slate-200 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-slate-800'
+                      ? 'border border-emerald-500 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 text-slate-900 font-semibold'
+                      : 'border border-slate-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-slate-800'
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => handlePhoneSearch()}
-                  className={`absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer transition-colors ${
-                    isPhoneValid ? 'text-emerald-500 hover:text-emerald-600' : 'text-slate-400 hover:text-orange-500'
+                  title="Search patient by mobile number"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg cursor-pointer transition-colors ${
+                    isPhoneValid ? 'text-emerald-600 hover:bg-emerald-50' : 'text-slate-400 hover:text-orange-600 hover:bg-orange-50'
                   }`}
                 >
                   {isPhoneValid && !searchingPhone ? (
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />
+                    <CheckCircle className="w-4 h-4 text-emerald-500" />
                   ) : (
-                    <Search className={`w-3.5 h-3.5 ${searchingPhone ? 'animate-spin text-orange-500' : ''}`} />
+                    <Search className={`w-4 h-4 ${searchingPhone ? 'animate-spin text-orange-500' : ''}`} />
                   )}
                 </button>
               </div>
@@ -1247,13 +1284,15 @@ export default function ReceptionLabBilling() {
           </div>
 
           {/* Title */}
-          <div className="md:col-span-2">
-            <label className="lab-label">Title*</label>
+          <div className="lg:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Title <span className="text-red-500">*</span>
+            </label>
             <select
               name="title"
               value={patientData.title || 'Mr.'}
               onChange={handlePatientChange}
-              className="lab-input text-xs"
+              className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 cursor-pointer"
             >
               <option value="Mr.">Mr.</option>
               <option value="Mrs.">Mrs.</option>
@@ -1275,46 +1314,52 @@ export default function ReceptionLabBilling() {
           </div>
 
           {/* First Name */}
-          <div className="md:col-span-3">
-            <label className="lab-label lab-label-required">First Name</label>
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              First Name <span className="text-red-500">*</span>
+            </label>
             <input
               type="text"
               name="firstName"
               required
               value={patientData.firstName || ''}
               onChange={handlePatientChange}
-              placeholder="First name"
-              className="lab-input"
+              placeholder="Enter first name"
+              className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
             />
           </div>
 
           {/* Last Name */}
-          <div className="md:col-span-3">
-            <label className="lab-label">Last Name</label>
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Last Name
+            </label>
             <input
               type="text"
               name="lastName"
               value={patientData.lastName || ''}
               onChange={handlePatientChange}
-              placeholder="Last name"
-              className="lab-input"
+              placeholder="Enter last name"
+              className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
             />
           </div>
         </div>
 
-        {/* Row 2: Sex & Age */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
+        {/* Row 2: Gender & Age */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
           {/* Sex */}
-          <div className="md:col-span-5">
-            <label className="lab-label lab-label-required">Sex</label>
-            <div className="flex items-center gap-2 h-9">
+          <div className="lg:col-span-5">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Gender <span className="text-red-500">*</span>
+            </label>
+            <div className="grid grid-cols-3 gap-2 h-10 p-1 bg-slate-50 border border-slate-200 rounded-xl">
               {['Male', 'Female', 'Other'].map((g) => (
                 <label
                   key={g}
-                  className={`flex-1 h-full flex items-center justify-center rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                  className={`flex items-center justify-center rounded-lg text-xs font-bold cursor-pointer transition-all ${
                     patientData.gender === g
-                      ? 'border-orange-500 bg-orange-50 text-orange-700 font-semibold'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <input
@@ -1332,9 +1377,11 @@ export default function ReceptionLabBilling() {
           </div>
 
           {/* Age (Years, Months, Days) */}
-          <div className="md:col-span-7">
-            <label className="lab-label lab-label-required">Age</label>
-            <div className="grid grid-cols-3 gap-2">
+          <div className="lg:col-span-7">
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              Age <span className="text-red-500">*</span>
+            </label>
+            <div className="grid grid-cols-3 gap-2.5">
               <div className="relative">
                 <input
                   type="number"
@@ -1343,11 +1390,11 @@ export default function ReceptionLabBilling() {
                   max="120"
                   value={patientData.ageYears || ''}
                   onChange={handlePatientChange}
-                  placeholder="Yrs"
-                  className="lab-input pr-9"
+                  placeholder="0"
+                  className="w-full h-10 pl-3 pr-12 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-medium pointer-events-none">
-                  Yrs
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">
+                  Years
                 </span>
               </div>
               <div className="relative">
@@ -1358,11 +1405,11 @@ export default function ReceptionLabBilling() {
                   max="11"
                   value={patientData.ageMonths || ''}
                   onChange={handlePatientChange}
-                  placeholder="M"
-                  className="lab-input pr-8"
+                  placeholder="0"
+                  className="w-full h-10 pl-3 pr-14 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-medium pointer-events-none">
-                  M
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">
+                  Months
                 </span>
               </div>
               <div className="relative">
@@ -1373,27 +1420,30 @@ export default function ReceptionLabBilling() {
                   max="31"
                   value={patientData.ageDays || ''}
                   onChange={handlePatientChange}
-                  placeholder="D"
-                  className="lab-input pr-8"
+                  placeholder="0"
+                  className="w-full h-10 pl-3 pr-11 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-medium pointer-events-none">
-                  D
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">
+                  Days
                 </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Expandable chips for additional details */}
-        <div className="pt-2 border-t border-slate-100">
+        {/* Optional Details Chips */}
+        <div className="pt-3 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+              Optional Info:
+            </span>
             {!showFields.email && (
               <button
                 type="button"
                 onClick={() => toggleField('email')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-semibold border border-slate-200 hover:border-orange-200 transition-colors cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Email</span>
               </button>
             )}
@@ -1401,9 +1451,9 @@ export default function ReceptionLabBilling() {
               <button
                 type="button"
                 onClick={() => toggleField('address')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-semibold border border-slate-200 hover:border-orange-200 transition-colors cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Address</span>
               </button>
             )}
@@ -1411,9 +1461,9 @@ export default function ReceptionLabBilling() {
               <button
                 type="button"
                 onClick={() => toggleField('aadhaar')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-semibold border border-slate-200 hover:border-orange-200 transition-colors cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Aadhaar</span>
               </button>
             )}
@@ -1421,92 +1471,94 @@ export default function ReceptionLabBilling() {
               <button
                 type="button"
                 onClick={() => toggleField('history')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 text-xs font-semibold border border-slate-200 hover:border-orange-200 transition-colors cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Patient History</span>
               </button>
             )}
           </div>
 
           {/* Dynamic Expanded Input Fields */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
-            {showFields.email && (
-              <div className="relative">
-                <label className="lab-label flex items-center justify-between">
-                  <span>Email Address</span>
-                  <button type="button" onClick={() => toggleField('email')} className="text-slate-400 hover:text-red-500">
-                    <X className="w-3 h-3" />
-                  </button>
-                </label>
-                <input
-                  type="email"
-                  name="email"
-                  value={patientData.email || ''}
-                  onChange={handlePatientChange}
-                  placeholder="patient@example.com"
-                  className="lab-input"
-                />
-              </div>
-            )}
+          {(showFields.email || showFields.address || showFields.aadhaar || showFields.history) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 mt-3.5 p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
+              {showFields.email && (
+                <div className="relative">
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Email Address</span>
+                    <button type="button" onClick={() => toggleField('email')} className="text-slate-400 hover:text-red-500 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </label>
+                  <input
+                    type="email"
+                    name="email"
+                    value={patientData.email || ''}
+                    onChange={handlePatientChange}
+                    placeholder="patient@example.com"
+                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+              )}
 
-            {showFields.address && (
-              <div className="relative">
-                <label className="lab-label flex items-center justify-between">
-                  <span>Residential Address</span>
-                  <button type="button" onClick={() => toggleField('address')} className="text-slate-400 hover:text-red-500">
-                    <X className="w-3 h-3" />
-                  </button>
-                </label>
-                <input
-                  type="text"
-                  name="address"
-                  value={patientData.address || ''}
-                  onChange={handlePatientChange}
-                  placeholder="Street address, city, pin code"
-                  className="lab-input"
-                />
-              </div>
-            )}
+              {showFields.address && (
+                <div className="relative">
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Residential Address</span>
+                    <button type="button" onClick={() => toggleField('address')} className="text-slate-400 hover:text-red-500 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </label>
+                  <input
+                    type="text"
+                    name="address"
+                    value={patientData.address || ''}
+                    onChange={handlePatientChange}
+                    placeholder="Street address, city, pin code"
+                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+              )}
 
-            {showFields.aadhaar && (
-              <div className="relative">
-                <label className="lab-label flex items-center justify-between">
-                  <span>Aadhaar Number</span>
-                  <button type="button" onClick={() => toggleField('aadhaar')} className="text-slate-400 hover:text-red-500">
-                    <X className="w-3 h-3" />
-                  </button>
-                </label>
-                <input
-                  type="text"
-                  name="aadhaar"
-                  value={patientData.aadhaar || ''}
-                  onChange={handlePatientChange}
-                  placeholder="12-digit Aadhaar number"
-                  className="lab-input"
-                />
-              </div>
-            )}
+              {showFields.aadhaar && (
+                <div className="relative">
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Aadhaar Number</span>
+                    <button type="button" onClick={() => toggleField('aadhaar')} className="text-slate-400 hover:text-red-500 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </label>
+                  <input
+                    type="text"
+                    name="aadhaar"
+                    value={patientData.aadhaar || ''}
+                    onChange={handlePatientChange}
+                    placeholder="12-digit Aadhaar number"
+                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+              )}
 
-            {showFields.history && (
-              <div className="relative md:col-span-2">
-                <label className="lab-label flex items-center justify-between">
-                  <span>Clinical Notes & Patient History</span>
-                  <button type="button" onClick={() => toggleField('history')} className="text-slate-400 hover:text-red-500">
-                    <X className="w-3 h-3" />
-                  </button>
-                </label>
-                <textarea
-                  name="history"
-                  rows="2"
-                  value={patientData.history || ''}
-                  onChange={handlePatientChange}
-                  placeholder="Fasting status, ongoing medications, medical conditions..."
-                  className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
-                />
-              </div>
-            )}
-          </div>
+              {showFields.history && (
+                <div className="relative md:col-span-2">
+                  <label className="text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Clinical Notes &amp; Patient History</span>
+                    <button type="button" onClick={() => toggleField('history')} className="text-slate-400 hover:text-red-500 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </label>
+                  <textarea
+                    name="history"
+                    rows="2"
+                    value={patientData.history || ''}
+                    onChange={handlePatientChange}
+                    placeholder="Fasting status, ongoing medications, medical conditions..."
+                    className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1720,47 +1772,6 @@ export default function ReceptionLabBilling() {
                     className="w-full h-9 pl-9 pr-4 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500"
                   />
                 </div>
-
-                {/* Popular Packages in Category */}
-                {categoryPackages.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                      Popular Profiles & Packages
-                    </p>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {categoryPackages.map(pkg => {
-                        const isPkgChecked = selectedServices.some(s => s.id === pkg.id || s.title === pkg.title);
-                        return (
-                          <div
-                            key={pkg.id}
-                            onClick={() => handleToggleService(pkg)}
-                            className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                              isPkgChecked
-                                ? 'bg-orange-50 border-orange-500 shadow-xs'
-                                : 'bg-white hover:bg-slate-50 border-slate-200'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span className="inline-block px-1.5 py-0.5 bg-orange-100 text-orange-700 text-[9px] font-bold rounded">
-                                  PACKAGE
-                                </span>
-                                <h4 className="font-bold text-xs text-slate-800 mt-1">{pkg.title}</h4>
-                              </div>
-                              <span className="font-bold text-xs text-slate-900">₹{pkg.price}</span>
-                            </div>
-                            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                              <span>{pkg.tests?.length || 4} Tests included</span>
-                              <span className={`text-xs font-bold ${isPkgChecked ? 'text-orange-600' : 'text-slate-400'}`}>
-                                {isPkgChecked ? '✓ Added' : '+ Add'}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
 
                 {/* Standard Individual Tests Grid */}
                 <div className="space-y-2">

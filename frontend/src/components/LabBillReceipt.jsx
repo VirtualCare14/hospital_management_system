@@ -281,23 +281,6 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
           <h3 className="text-base font-bold text-slate-800">Lab Bill Receipt</h3>
           <div className="flex items-center gap-2">
             <button
-              onClick={handlePrint}
-              disabled={isPrintingPdf}
-              className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 transition-colors disabled:opacity-60"
-            >
-              {isPrintingPdf ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Preparing...</span>
-                </>
-              ) : (
-                <>
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print Receipt</span>
-                </>
-              )}
-            </button>
-            <button
               onClick={() => window.print()}
               className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
               title="Direct Browser Print (Ctrl+P)"
