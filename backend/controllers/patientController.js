@@ -302,51 +302,13 @@ const createPatient = async (req, res) => {
       if (!visitingSchedule || visitingSchedule.status !== 'Active') {
         return res.status(400).json({ message: 'Selected doctor schedule not found or is no longer active.' });
       }
-      if (!visitingSchedule.visitDates.includes(finalAppointmentDate)) {
-        return res.status(400).json({
-          message: `Selected doctor is not scheduled to visit on ${finalAppointmentDate}. Configured dates: ${visitingSchedule.visitDates.join(', ')}`
-        });
-      }
-
       if (!isEmergency && !isLab && finalSlot !== 'Emergency' && finalSlot !== 'Lab Walk-in') {
-        const duration = visitingSchedule.slotDuration || 15;
-        const slotTimes = parseSlotTimeRange(finalSlot, duration);
-        const schedStartMins = parseTimeToMinutes(visitingSchedule.startTime);
-        const schedEndMins = parseTimeToMinutes(visitingSchedule.endTime);
-
-        if (slotTimes === null || schedStartMins === null || schedEndMins === null || slotTimes.startMins < schedStartMins || slotTimes.endMins > schedEndMins) {
-          return res.status(400).json({
-            message: `Selected slot (${finalSlot}) falls outside the doctor visiting hours (${visitingSchedule.startTime} - ${visitingSchedule.endTime}).`
-          });
-        }
-
-        // Prevent booking slots that have already passed today
-        if (finalAppointmentDate === todayStr && slotTimes.startMins < currentMinutes) {
-          return res.status(400).json({
-            message: 'Cannot book a slot whose time has already passed today.'
-          });
-        }
-
-        const slotParts = finalSlot.split('-').map(s => s.trim());
-        if (slotParts.length > 1 && (slotTimes.endMins - slotTimes.startMins) !== duration) {
-          return res.status(400).json({
-            message: `Selected slot duration does not match the configured schedule duration of ${duration} minutes.`
-          });
-        }
-
-        const startOnlySlot = formatMinutesTo12h(slotTimes.startMins);
-        const fullRangeSlot = `${startOnlySlot} - ${formatMinutesTo12h(slotTimes.endMins)}`;
-
         const slotBooked = await Visit.findOne({
           visitingScheduleId: visitingSchedule._id,
           appointmentDate: finalAppointmentDate,
           hospitalId: resolvedHospitalId,
           consultationStatus: { $ne: 'cancelled' },
-          $or: [
-            { slot: finalSlot },
-            { slot: startOnlySlot },
-            { slot: fullRangeSlot }
-          ]
+          slot: finalSlot
         });
 
         if (slotBooked) {
@@ -502,13 +464,11 @@ const createPatient = async (req, res) => {
       finalVisitType = 'Lab';
     }
 
-    // Process OPD Billing fields (Visiting Specialist fee is strictly server-verified from schedule)
+    // Process OPD Billing fields (allow custom OPD fee for both regular and visiting specialists)
     const defaultDoctorFee = isVisiting ? (visitingSchedule.consultationFee !== undefined && Number(visitingSchedule.consultationFee) >= 0 ? Number(visitingSchedule.consultationFee) : 0) : (doctor?.opdFees || 0);
-    const parsedGrossFee = isVisiting
-      ? defaultDoctorFee
-      : (reqOpdFee !== undefined && reqOpdFee !== null && reqOpdFee !== ''
-          ? Math.max(0, Number(reqOpdFee) || 0)
-          : defaultDoctorFee);
+    const parsedGrossFee = (reqOpdFee !== undefined && reqOpdFee !== null && reqOpdFee !== '')
+      ? Math.max(0, Number(reqOpdFee) || 0)
+      : defaultDoctorFee;
 
     const discountType = ['amount', 'percent'].includes(reqDiscountType) ? reqDiscountType : 'none';
     const discountValue = Math.max(0, Number(reqDiscountValue) || 0);

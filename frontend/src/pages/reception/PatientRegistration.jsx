@@ -404,6 +404,10 @@ const PatientRegistration = () => {
       const { data } = await client.get('/admin/departments');
       const activeDepts = (data || []).filter((dept) => dept.isActive);
       setDepartments(activeDepts);
+      const opdDept = activeDepts.find((d) => d.departmentName?.trim().toLowerCase() === 'opd');
+      if (opdDept && !watch('department')) {
+        setValue('department', opdDept.departmentName);
+      }
       return activeDepts;
     } catch (err) {
       console.warn('Failed to load departments:', err.message);
@@ -517,14 +521,12 @@ const PatientRegistration = () => {
       if (selectedVisitingSchedule.department && (!department || department !== selectedVisitingSchedule.department)) {
         setValue('department', selectedVisitingSchedule.department);
       }
-      if (Array.isArray(selectedVisitingSchedule.visitDates) && selectedVisitingSchedule.visitDates.length > 0) {
-        if (!selectedVisitingSchedule.visitDates.includes(appointmentDate)) {
-          setValue('appointmentDate', selectedVisitingSchedule.visitDates[0]);
-        }
+      if (!watch('slot')) {
+        const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+        setValue('slot', currentHHmm, { shouldValidate: true });
       }
-      setValue('slot', '');
     }
-  }, [doctorType, selectedVisitingSchedule, department, appointmentDate, setValue]);
+  }, [doctorType, selectedVisitingSchedule, department, setValue, watch]);
 
   // Fetch available slots from backend (server authoritative date and time)
   useEffect(() => {
@@ -543,34 +545,11 @@ const PatientRegistration = () => {
     setIsPastDateSelected(false);
 
     if (doctorType === 'visiting') {
-      if (selectedVisitingId && appointmentDate) {
-        setSlotsLoading(true);
-        setVisitingSlotError('');
-        client
-          .get(`/reception/visiting-schedules/${selectedVisitingId}/available-slots?date=${appointmentDate}`)
-          .then(({ data }) => {
-            setVisitingAvailableSlots(data.availableSlots || []);
-            setBookedSlots(data.bookedSlots || []);
-            setVisitingSlotMessage(data.message || '');
-            setVisitingSlotError('');
-          })
-          .catch((err) => {
-            setVisitingAvailableSlots([]);
-            setBookedSlots([]);
-            const errMsg = err.response?.data?.message || 'Failed to load available time slots.';
-            setVisitingSlotMessage(errMsg);
-            setVisitingSlotError(errMsg);
-          })
-          .finally(() => {
-            setSlotsLoading(false);
-          });
-      } else {
-        setVisitingAvailableSlots([]);
-        setBookedSlots([]);
-        setVisitingSlotMessage('');
-        setVisitingSlotError('');
-        setSlotsLoading(false);
-      }
+      setVisitingAvailableSlots([]);
+      setBookedSlots([]);
+      setVisitingSlotMessage('');
+      setVisitingSlotError('');
+      setSlotsLoading(false);
     } else {
       if (doctorId && appointmentDate) {
         setSlotsLoading(true);
@@ -1149,9 +1128,8 @@ const PatientRegistration = () => {
                       </div>
                       <div className="text-right">
                         <span className="text-xs font-bold text-gray-500 block">Bill Type: {b.billType}</span>
-                        <span className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
-                          b.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-800 border border-red-300'
-                        }`}>
+                        <span className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-md ${b.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-800 border border-red-300'
+                          }`}>
                           {b.paymentStatus}
                         </span>
                       </div>
@@ -1404,11 +1382,10 @@ const PatientRegistration = () => {
                     setValue('slot', '');
                     setBookedSlots([]);
                   }}
-                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center ${
-                    doctorType === 'regular'
+                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center ${doctorType === 'regular'
                       ? 'bg-white text-indigo-950 shadow-xs font-bold'
                       : 'text-gray-600 hover:text-gray-900'
-                  }`}
+                    }`}
                 >
                   Standard OPD
                 </button>
@@ -1420,11 +1397,10 @@ const PatientRegistration = () => {
                     setValue('slot', '');
                     setBookedSlots([]);
                   }}
-                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${
-                    doctorType === 'visiting'
+                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${doctorType === 'visiting'
                       ? 'bg-orange-600 text-white shadow-xs font-bold'
                       : 'text-gray-600 hover:text-gray-900'
-                  }`}
+                    }`}
                 >
                   <Stethoscope className="w-3.5 h-3.5" />
                   <span>Super Speciality OPD</span>
@@ -1562,7 +1538,7 @@ const PatientRegistration = () => {
                       )}
                       {visitingSchedules.map((sched) => (
                         <option key={sched._id} value={sched._id}>
-                          Dr. {sched.doctorName} — {sched.speciality ? `${sched.speciality} (${sched.department})` : sched.department} • {sched.startTime}-{sched.endTime} ({sched.slotDuration || 15}m) • ₹{sched.consultationFee}
+                          {/^(dr\.?\s)/i.test(sched.doctorName?.trim() || '') ? sched.doctorName.trim() : `Dr. ${sched.doctorName}`}
                         </option>
                       ))}
                     </select>
@@ -1596,7 +1572,7 @@ const PatientRegistration = () => {
                       Dr. {selectedVisitingSchedule.doctorName}
                     </span>
                     <span className="font-bold text-orange-800 bg-orange-100 border border-orange-200 px-2 py-0.5 rounded-md">
-                      Doctor Fee: ₹{selectedVisitingSchedule.consultationFee}
+                      {selectedVisitingSchedule.consultationFee > 0 ? `Default Fee: ₹${selectedVisitingSchedule.consultationFee}` : 'Custom OPD Fee'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 text-[11px]">
@@ -1604,11 +1580,7 @@ const PatientRegistration = () => {
                     {selectedVisitingSchedule.speciality && (
                       <span><strong>Speciality:</strong> {selectedVisitingSchedule.speciality}</span>
                     )}
-                    <span><strong>Visiting Hours:</strong> {selectedVisitingSchedule.startTime} - {selectedVisitingSchedule.endTime}</span>
-                    <span><strong>Slot:</strong> {selectedVisitingSchedule.slotDuration || 15} mins</span>
-                  </div>
-                  <div className="text-[11px] text-gray-600 pt-1 border-t border-orange-200/60">
-                    <strong>Configured Schedule Dates:</strong> {selectedVisitingSchedule.visitDates?.join(', ')}
+                    <span><strong>Slot:</strong> Custom / Random Time</span>
                   </div>
                 </div>
               )}
@@ -1622,45 +1594,23 @@ const PatientRegistration = () => {
                     {...register('appointmentDate', {
                       required: 'Appointment date is required',
                       onChange: () => {
-                        setValue('slot', '');
+                        if (doctorType !== 'visiting') {
+                          setValue('slot', '');
+                        }
                         setVisitingAvailableSlots([]);
                         setVisitingSlotError('');
                       }
                     })}
                   />
-                  {doctorType === 'visiting' && selectedVisitingSchedule?.visitDates?.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="text-[11px] font-semibold text-gray-500">Scheduled:</span>
-                      {selectedVisitingSchedule.visitDates.map((dateStr) => (
-                        <button
-                          key={dateStr}
-                          type="button"
-                          onClick={() => {
-                            setValue('appointmentDate', dateStr);
-                            setValue('slot', '');
-                            setVisitingAvailableSlots([]);
-                            setVisitingSlotError('');
-                          }}
-                          className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium border transition-colors ${
-                            appointmentDate === dateStr
-                              ? 'bg-orange-600 text-white border-orange-600 shadow-2xs'
-                              : 'bg-white text-orange-900 border-orange-200 hover:bg-orange-50'
-                          }`}
-                        >
-                          {dateStr}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </Field>
 
-              {/* Free Available Slots */}
+              {/* Booking Time Slot (Current / Custom Time for Visiting Specialist) */}
               <Field
-                label="Free Available Slots"
+                label={doctorType === 'visiting' ? 'Booking Time Slot' : 'Free Available Slots'}
                 required
                 icon={Clock}
-                error={errors.slot?.message || visitingSlotError}
+                error={errors.slot?.message || (doctorType !== 'visiting' ? visitingSlotError : '')}
                 hint={
                   slotsLoading && (
                     <span className="text-[11px] text-indigo-600 font-semibold animate-pulse flex items-center gap-1">
@@ -1670,39 +1620,47 @@ const PatientRegistration = () => {
                   )
                 }
               >
-                <select 
-                  className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`} 
-                  {...register('slot', { required: 'Slot selection is required' })}
-                >
-                  <option value="">
-                    {slotsLoading
-                      ? 'Loading available time slots...'
-                      : visitingSlotError
-                        ? visitingSlotError
-                        : doctorType === 'visiting'
-                          ? !selectedVisitingId || !appointmentDate
-                            ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                            : isPastDateSelected
-                              ? 'Cannot book appointments for past dates'
-                              : doctorAvailabilityStatus
-                                ? doctorAvailabilityStatus
-                                : freeSlots.length === 0
-                                  ? 'No available time slots for this date.'
-                                  : `Select free slot (${freeSlots.length} available)`
-                          : !doctorId || !appointmentDate
-                            ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                            : isPastDateSelected
-                              ? 'Cannot book appointments for past dates'
-                              : doctorAvailabilityStatus
-                                ? doctorAvailabilityStatus
-                                : freeSlots.length === 0
-                                  ? 'No available time slots for this date.'
-                                  : `Select free slot (${freeSlots.length} available)`}
-                  </option>
-                  {freeSlots.map((slot) => (
-                    <option key={slot} value={slot}>{slot}</option>
-                  ))}
-                </select>
+                {doctorType === 'visiting' ? (
+                  <input
+                    type="time"
+                    className="input h-11 pl-9 pr-3 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500 shadow-2xs w-full cursor-pointer"
+                    {...register('slot', { required: 'Time slot is required' })}
+                  />
+                ) : (
+                  <select
+                    className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`}
+                    {...register('slot', { required: 'Slot selection is required' })}
+                  >
+                    <option value="">
+                      {slotsLoading
+                        ? 'Loading available time slots...'
+                        : visitingSlotError
+                          ? visitingSlotError
+                          : doctorType === 'visiting'
+                            ? !selectedVisitingId || !appointmentDate
+                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
+                              : isPastDateSelected
+                                ? 'Cannot book appointments for past dates'
+                                : doctorAvailabilityStatus
+                                  ? doctorAvailabilityStatus
+                                  : freeSlots.length === 0
+                                    ? 'No available time slots for this date.'
+                                    : `Select free slot (${freeSlots.length} available)`
+                            : !doctorId || !appointmentDate
+                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
+                              : isPastDateSelected
+                                ? 'Cannot book appointments for past dates'
+                                : doctorAvailabilityStatus
+                                  ? doctorAvailabilityStatus
+                                  : freeSlots.length === 0
+                                    ? 'No available time slots for this date.'
+                                    : `Select free slot (${freeSlots.length} available)`}
+                    </option>
+                    {freeSlots.map((slot) => (
+                      <option key={slot} value={slot}>{slot}</option>
+                    ))}
+                  </select>
+                )}
               </Field>
               {(visitingSlotError || doctorAvailabilityStatus) && (
                 <p className="text-xs font-black text-red-600 mt-1">{visitingSlotError || doctorAvailabilityStatus}</p>
@@ -1811,11 +1769,10 @@ const PatientRegistration = () => {
                     <span className="font-black text-indigo-950 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                       <IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Split Payment
                     </span>
-                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                      Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                         : 'bg-amber-100 text-amber-800 border border-amber-300'
-                    }`}>
+                      }`}>
                       {Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
                         ? '✓ Split Matches Net Fee'
                         : `Diff: ₹${Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee).toFixed(2)}`}
@@ -2043,7 +2000,7 @@ const PatientRegistration = () => {
                   />
                 </Field>
               </div>
-)
+              )
             </div>
           )}
         </div>
@@ -2079,7 +2036,7 @@ const PatientRegistration = () => {
                 UHID: <strong className="text-indigo-600">{formatUhid(registeredPatient.uhid)}</strong> | Reg#: {registeredPatient.registrationNumber || 'N/A'} {registeredPatient.billNumber ? `| Bill #: ${registeredPatient.billNumber}` : ''}
               </p>
             </div>
-            
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -2111,18 +2068,16 @@ const PatientRegistration = () => {
               <button
                 type="button"
                 onClick={() => setPrintMode('patient_slip')}
-                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
-                  printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                }`}
+                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
               >
                 📄 Prescription Preview
               </button>
               <button
                 type="button"
                 onClick={() => setPrintMode('bill_receipt')}
-                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
-                  printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                }`}
+                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
               >
                 🧾 Bill Receipt Preview
               </button>
@@ -2153,12 +2108,12 @@ const PatientRegistration = () => {
 
           <div className="overflow-auto border border-gray-200 rounded-xl bg-gray-100 p-3 flex justify-center print:p-0 print:m-0 print:border-none print:bg-transparent" style={{ maxHeight: '650px' }}>
             <div className="bg-white shadow-xl rounded-none border-none overflow-hidden w-[210mm] min-w-[210mm] shrink-0 print:shadow-none print:border-none print:rounded-none print:w-full print:max-w-[210mm]">
-              <PatientReceipt 
-                ref={receiptRef} 
-                patient={registeredPatient} 
-                mode={printMode} 
-                letterheadMode={letterheadOption} 
-                hospitalSettings={hospitalSettings} 
+              <PatientReceipt
+                ref={receiptRef}
+                patient={registeredPatient}
+                mode={printMode}
+                letterheadMode={letterheadOption}
+                hospitalSettings={hospitalSettings}
               />
             </div>
           </div>
