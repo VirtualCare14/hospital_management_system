@@ -1122,15 +1122,6 @@ const PatientList = () => {
                           <button
                             onClick={() => {
                               setActiveMenuId(null);
-                              navigate(`/reception/patients/${reg.patientId || reg._id}`);
-                            }}
-                            className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5 text-orange-600" /> Insurance & Profile
-                          </button>
-                          <button
-                            onClick={() => {
-                              setActiveMenuId(null);
                               openPrintModal(reg);
                             }}
                             className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"

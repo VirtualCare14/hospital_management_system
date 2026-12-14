@@ -301,8 +301,17 @@ const updateRoom = async (req, res) => {
     // Sync each configuration
     for (const config of bedConfigurations) {
       const { bedType, numberOfBeds, pricePerDay, applySamePrice, individualPrices, bedCodes } = config;
-      const currentBeds = existingBeds.filter(b => b.bedType === bedType);
+      const currentBeds = existingBeds
+        .filter(b => b.bedType === bedType)
+        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
       const customBedCodes = bedCodes && bedCodes.filter(c => c && c.trim());
+
+      const getConfiguredCode = (idx, fallback) => {
+        if (Array.isArray(bedCodes) && bedCodes[idx] && bedCodes[idx].trim()) {
+          return { code: bedCodes[idx].trim(), isCustom: true };
+        }
+        return { code: fallback, isCustom: false };
+      };
 
       if (numberOfBeds > currentBeds.length) {
         // Increment bed count: keep existing, add new ones
@@ -310,15 +319,17 @@ const updateRoom = async (req, res) => {
         // Determine how many new beds to add
         const diff = Number(numberOfBeds) - currentBeds.length;
 
-        // Update existing beds prices first
+        // Update existing beds prices & configured bed codes first
         currentBeds.forEach((bed, index) => {
           const price = applySamePrice 
             ? pricePerDay 
             : (individualPrices && individualPrices[index] !== undefined ? individualPrices[index] : pricePerDay);
-          
+          const { code, isCustom } = getConfiguredCode(index, bed.bedNumber);
+
           bedsToUpdate.push({
             _id: bed._id,
-            bedNumber: bed.bedNumber,
+            bedNumber: code,
+            isCustomCode: isCustom,
             pricePerDay: price
           });
         });
@@ -396,24 +407,28 @@ const updateRoom = async (req, res) => {
           const price = applySamePrice 
             ? pricePerDay 
             : (individualPrices && individualPrices[index] !== undefined ? individualPrices[index] : pricePerDay);
+          const { code, isCustom } = getConfiguredCode(index, bed.bedNumber);
 
           bedsToUpdate.push({
             _id: bed._id,
-            bedNumber: bed.bedNumber,
+            bedNumber: code,
+            isCustomCode: isCustom,
             pricePerDay: price
           });
         });
 
       } else {
-        // Bed count is unchanged: just update prices of existing beds
+        // Bed count is unchanged: update prices and configured bed codes of existing beds
         currentBeds.forEach((bed, index) => {
           const price = applySamePrice 
             ? pricePerDay 
             : (individualPrices && individualPrices[index] !== undefined ? individualPrices[index] : pricePerDay);
+          const { code, isCustom } = getConfiguredCode(index, bed.bedNumber);
 
           bedsToUpdate.push({
             _id: bed._id,
-            bedNumber: bed.bedNumber,
+            bedNumber: code,
+            isCustomCode: isCustom,
             pricePerDay: price
           });
         });
@@ -439,12 +454,12 @@ const updateRoom = async (req, res) => {
       await Bed.insertMany(bedsToCreate);
     }
 
-    // 3. Update remaining beds (including adjusting prefix if room type changed)
+    // 3. Update remaining beds (including adjusting prefix if room type changed and no custom code was set)
     for (const updateItem of bedsToUpdate) {
       let updatedBedNumber = updateItem.bedNumber;
       
-      // If room type name changed, adjust the room prefix part in the bed number
-      if (room.roomType.toLowerCase() !== roomType.toLowerCase()) {
+      // If room type name changed and not using an explicit custom bed code, adjust the room prefix
+      if (!updateItem.isCustomCode && room.roomType.toLowerCase() !== roomType.toLowerCase()) {
         const oldRoomPrefix = getRoomPrefix(room.roomType);
         if (updatedBedNumber.startsWith(`${oldRoomPrefix}-`)) {
           updatedBedNumber = updatedBedNumber.replace(`${oldRoomPrefix}-`, `${roomPrefix}-`);
@@ -500,6 +515,43 @@ const deleteRoom = async (req, res) => {
   }
 };
 
+// Helper: overlay configured bedCodes from Room.bedConfigurations onto Bed objects
+const applyConfiguredBedCodes = (beds, rooms) => {
+  const roomMap = new Map();
+  (rooms || []).forEach(r => roomMap.set(String(r._id), r));
+
+  // Group beds by roomId + bedType sorted by createdAt so index aligns with bedCodes
+  const groupCounters = new Map();
+  const sortedByCreation = [...beds].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const resolvedCodeByBedId = new Map();
+
+  sortedByCreation.forEach(bed => {
+    const rId = String(bed.roomId?._id || bed.roomId);
+    const key = `${rId}::${bed.bedType}`;
+    const idx = groupCounters.get(key) || 0;
+    groupCounters.set(key, idx + 1);
+
+    const room = roomMap.get(rId);
+    const config = room?.bedConfigurations?.find(c => c.bedType === bed.bedType);
+    const customCode = config?.bedCodes?.[idx]?.trim();
+    if (customCode) {
+      resolvedCodeByBedId.set(String(bed._id), customCode);
+    }
+  });
+
+  return beds.map(bed => {
+    const obj = typeof bed.toObject === 'function' ? bed.toObject() : { ...bed };
+    const customCode = resolvedCodeByBedId.get(String(bed._id));
+    if (customCode) {
+      obj.bedCode = customCode;
+      obj.bedNumber = customCode;
+    } else {
+      obj.bedCode = obj.bedNumber;
+    }
+    return obj;
+  });
+};
+
 // @desc    Get all beds of a roomType populated with occupancy status & price (used in IPD Admission)
 // @route   GET /api/rooms/beds
 // @access  Private
@@ -523,7 +575,7 @@ const getBedsForAdmission = async (req, res) => {
       .populate('patientId', 'patientName uhid')
       .sort({ bedNumber: 1 });
 
-    res.status(200).json(beds);
+    res.status(200).json(applyConfiguredBedCodes(beds, rooms));
   } catch (error) {
     console.error('Get Beds for Admission Error:', error);
     res.status(500).json({ message: 'Server error' });
@@ -539,12 +591,15 @@ const getAllBeds = async (req, res) => {
       await lazyCleanupReservations(req.user.hospitalId);
     }
 
-    const beds = await Bed.find(tenantFilter(req))
-      .populate('roomId', 'roomType')
-      .populate('patientId', 'patientName uhid')
-      .sort({ bedNumber: 1 });
+    const [beds, rooms] = await Promise.all([
+      Bed.find(tenantFilter(req))
+        .populate('roomId', 'roomType')
+        .populate('patientId', 'patientName uhid')
+        .sort({ bedNumber: 1 }),
+      Room.find(tenantFilter(req)).select('_id roomType bedConfigurations')
+    ]);
 
-    res.status(200).json(beds);
+    res.status(200).json(applyConfiguredBedCodes(beds, rooms));
   } catch (error) {
     console.error('Get All Beds Error:', error);
     res.status(500).json({ message: 'Server error' });

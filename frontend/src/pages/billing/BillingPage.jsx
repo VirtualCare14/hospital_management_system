@@ -338,10 +338,14 @@ const BillingPage = () => {
   const [loadingLabTestsCatalog, setLoadingLabTestsCatalog] = useState(false);
   const [labTestSearchQuery, setLabTestSearchQuery] = useState('');
   const [showLabTestDropdown, setShowLabTestDropdown] = useState(false);
+  const [labTestHighlightIdx, setLabTestHighlightIdx] = useState(0);
+  const labTestListRef = useRef(null);
   const [bedsCatalog, setBedsCatalog] = useState([]);
   const [loadingBedsCatalog, setLoadingBedsCatalog] = useState(false);
   const [bedSearchQuery, setBedSearchQuery] = useState('');
   const [showBedDropdown, setShowBedDropdown] = useState(false);
+  const [bedHighlightIdx, setBedHighlightIdx] = useState(0);
+  const bedListRef = useRef(null);
 
   // Edit Line Item Modal State
   const [activePatientMenuId, setActivePatientMenuId] = useState(null);
@@ -2182,15 +2186,6 @@ const BillingPage = () => {
 
                     <button
                       type="button"
-                      onClick={handleOpenInsuranceModal}
-                      className="w-full bg-blue-50/80 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200/80 hover:border-blue-600 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      title="Add insurance or cashless pre-auth split for this admission"
-                    >
-                      <ShieldCheck className="h-4 w-4" /> Add Insurance / Cashless
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => (selectedItems.length > 0 ? handlePrintOverviewDraft() : handlePrintLedgerDirectly(selectedPatient))}
                       className="w-full bg-slate-50/90 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 hover:border-slate-700 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
                       title="Print complete billing & advance ledger for this patient"
@@ -2731,23 +2726,6 @@ const BillingPage = () => {
                             )}
                           </div>
 
-                          {/* Less: Insurance / TPA Amount Applied */}
-                          <div className={`p-2.5 rounded-xl border flex justify-between items-center text-xs ${
-                            tpaAllocation > 0 ? 'bg-blue-50/60 border-blue-200 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-600'
-                          }`}>
-                            <div>
-                              <span className="font-semibold block">Less: Insurance / TPA Amount Applied</span>
-                              {tpaAllocation > 0 && activePreAuth?.claimNumber && (
-                                <span className="text-[10px] text-blue-700 font-mono">
-                                  Claim #{activePreAuth.claimNumber}
-                                </span>
-                              )}
-                            </div>
-                            <span className={`font-mono font-bold text-xs ${tpaAllocation > 0 ? 'text-blue-800 font-extrabold' : 'text-gray-400'}`}>
-                              - ₹{tpaAllocation.toFixed(2)}
-                            </span>
-                          </div>
-
                           {/* Patient Counter Collection Input (if applicable) */}
                           <div className="bg-amber-50/50 border border-amber-200/70 p-2.5 rounded-xl space-y-1">
                             <div className="flex items-center justify-between gap-2 text-xs">
@@ -2778,7 +2756,7 @@ const BillingPage = () => {
                                 Final Amount Patient Must Pay
                               </span>
                               <span className="text-[9px] text-amber-800 font-medium">
-                                Net Bill − Adv − Insurance − Paid
+                                Net Bill − Adv − Paid
                               </span>
                             </div>
                             <span className="font-mono font-black text-amber-950 text-xl">
@@ -2787,25 +2765,16 @@ const BillingPage = () => {
                           </div>
 
                           {/* Quick Actions */}
-                          <div className="grid grid-cols-2 gap-2 pt-1">
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={() => {
                                 setSelectedAdvancePatient(selectedPatient);
                                 setShowAdvanceModal(true);
                               }}
-                              className="btn-secondary py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="w-full btn-secondary py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Plus className="h-3.5 w-3.5 text-emerald-600" /> Advance
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleOpenInsuranceModal}
-                              className={`py-2 px-3 text-xs font-bold rounded-lg border flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                                tpaAllocation > 0 ? 'bg-blue-50 border-blue-300 text-blue-700 font-extrabold' : 'btn-secondary text-gray-700'
-                              }`}
-                            >
-                              <Shield className="h-3.5 w-3.5 text-blue-600" /> {tpaAllocation > 0 ? 'Edit Insurance' : 'Add Insurance'}
                             </button>
                           </div>
 
@@ -2823,86 +2792,6 @@ const BillingPage = () => {
                           </div>
                         </div>
                       </div>
-                    </div>
-
-                    {/* Concise Payment & Insurance Status Card */}
-                    <div className="card p-4 space-y-3 border border-slate-200 bg-white">
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <div className="flex items-center gap-2">
-                          <div className={`p-1.5 rounded-lg ${tpaAllocation > 0 ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
-                            <Shield className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <h4 className="font-extrabold text-gray-900 text-xs">Payment & Insurance Status</h4>
-                            <p className="text-[10px] text-gray-500 font-medium">
-                              {tpaAllocation > 0 ? 'Cashless Split Active' : 'Cash / Self-Pay Billing'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
-                          tpaAllocation > 0 ? 'bg-blue-100 text-blue-800 border border-blue-200' : 'bg-gray-100 text-gray-600'
-                        }`}>
-                          {tpaAllocation > 0 ? 'Insurance Active' : 'Self-Pay'}
-                        </span>
-                      </div>
-
-                      {tpaAllocation > 0 ? (
-                        <div className="space-y-2 text-xs">
-                          <div className="bg-blue-50/60 p-2.5 rounded-xl border border-blue-100 space-y-1">
-                            <div className="flex justify-between items-center text-[11px]">
-                              <span className="text-gray-500 font-medium">Insurer / TPA:</span>
-                              <span className="font-bold text-gray-900">{activePreAuth?.insuranceCompanyId?.name || 'Insurance'}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-[11px]">
-                              <span className="text-gray-500 font-medium">Claim Reference:</span>
-                              <span className="font-mono font-bold text-blue-700">{activePreAuth?.claimNumber || 'N/A'}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-[11px] pt-1 border-t border-blue-100">
-                              <span className="text-blue-900 font-semibold">TPA Amount Applied:</span>
-                              <span className="font-mono font-extrabold text-blue-800 text-xs">₹{tpaAllocation.toFixed(2)}</span>
-                            </div>
-                          </div>
-                          <div className="flex gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={handleOpenInsuranceModal}
-                              className="flex-1 btn-secondary text-xs py-1.5 font-bold cursor-pointer text-center"
-                            >
-                              Edit Allocation
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleRemoveInsurance}
-                              className="text-xs py-1.5 px-3 font-semibold text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200 transition cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleOpenConsumableModal}
-                            className="w-full mt-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg py-2 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                            title="Add non-payable consumable services after TPA claim"
-                          >
-                            <Package className="h-3.5 w-3.5 text-amber-600" /> + Add Consumables (Post-TPA)
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-2 text-xs">
-                          <p className="text-[11px] text-gray-500 leading-relaxed">
-                            {patientPreAuthList.length > 0 
-                              ? `Patient has ${patientPreAuthList.length} linked claim(s) available for cashless settlement.`
-                              : 'Standard cash / self-pay billing. No insurance deduction is applied to the bill balance.'}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={handleOpenInsuranceModal}
-                            className="w-full btn-secondary text-xs py-2 font-bold flex items-center justify-center gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50 cursor-pointer"
-                          >
-                            <Plus className="h-3.5 w-3.5" /> {patientPreAuthList.length > 0 ? 'Apply Existing Insurance Claim' : 'Add / Link Insurance'}
-                          </button>
-                        </div>
-                      )}
                     </div>
 
 
@@ -4130,7 +4019,27 @@ const BillingPage = () => {
                   />
                 )}
 
-                {categorySelectOption === 'Lab' && (
+                {categorySelectOption === 'Lab' && (() => {
+                  const q = labTestSearchQuery.trim().toLowerCase();
+                  const labMatches = labTestsCatalog.filter(t => {
+                    if (!q) return true;
+                    const name = (t.test || t.title || t.name || '').toLowerCase();
+                    const cat = (t.category || '').toLowerCase();
+                    return name.includes(q) || cat.includes(q);
+                  }).slice(0, 50);
+
+                  const selectLabMatch = (t) => {
+                    const tName = t.test || t.title || t.name || 'Lab Test';
+                    const tPrice = Number(t.basePrice ?? t.totalAmount ?? t.price ?? 0);
+                    const tGst = t.taxPercentage ?? 0;
+                    setCustomItemName(tName);
+                    setCustomPrice(String(tPrice));
+                    setCustomGst(String(tGst));
+                    setLabTestSearchQuery(tName);
+                    setShowLabTestDropdown(false);
+                  };
+
+                  return (
                   <div className="mt-2 animate-fadeIn relative">
                     <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
                       Search Lab Test {loadingLabTestsCatalog ? '(Loading...)' : `(${labTestsCatalog.length} available)`}
@@ -4142,10 +4051,43 @@ const BillingPage = () => {
                         placeholder="Search lab test by name or category..."
                         className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
                         value={labTestSearchQuery}
-                        onFocus={() => setShowLabTestDropdown(true)}
+                        onFocus={() => {
+                          setShowLabTestDropdown(true);
+                          setLabTestHighlightIdx(0);
+                        }}
                         onChange={(e) => {
                           setLabTestSearchQuery(e.target.value);
                           setShowLabTestDropdown(true);
+                          setLabTestHighlightIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showLabTestDropdown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                            e.preventDefault();
+                            setShowLabTestDropdown(true);
+                            return;
+                          }
+                          if (!showLabTestDropdown) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            const nextIdx = Math.min(Math.max(0, labMatches.length - 1), labTestHighlightIdx + 1);
+                            setLabTestHighlightIdx(nextIdx);
+                            labTestListRef.current?.children[nextIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const prevIdx = Math.max(0, labTestHighlightIdx - 1);
+                            setLabTestHighlightIdx(prevIdx);
+                            labTestListRef.current?.children[prevIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (labMatches[labTestHighlightIdx]) {
+                              selectLabMatch(labMatches[labTestHighlightIdx]);
+                            } else if (labTestSearchQuery.trim()) {
+                              setCustomItemName(labTestSearchQuery.trim());
+                              setShowLabTestDropdown(false);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowLabTestDropdown(false);
+                          }
                         }}
                       />
                       {labTestSearchQuery && (
@@ -4161,34 +4103,20 @@ const BillingPage = () => {
                         </button>
                       )}
                     </div>
-                    {showLabTestDropdown && (() => {
-                      const q = labTestSearchQuery.trim().toLowerCase();
-                      const matches = labTestsCatalog.filter(t => {
-                        if (!q) return true;
-                        const name = (t.test || t.title || t.name || '').toLowerCase();
-                        const cat = (t.category || '').toLowerCase();
-                        return name.includes(q) || cat.includes(q);
-                      }).slice(0, 50);
-
-                      return (
-                        <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
-                          {matches.length > 0 ? (
-                            matches.map((t, i) => {
+                    {showLabTestDropdown && (
+                        <div ref={labTestListRef} className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {labMatches.length > 0 ? (
+                            labMatches.map((t, i) => {
                               const tName = t.test || t.title || t.name || 'Lab Test';
                               const tPrice = Number(t.basePrice ?? t.totalAmount ?? t.price ?? 0);
-                              const tGst = t.taxPercentage ?? 0;
+                              const isHighlighted = i === labTestHighlightIdx;
                               return (
                                 <button
                                   key={t._id || i}
                                   type="button"
-                                  onClick={() => {
-                                    setCustomItemName(tName);
-                                    setCustomPrice(String(tPrice));
-                                    setCustomGst(String(tGst));
-                                    setLabTestSearchQuery(tName);
-                                    setShowLabTestDropdown(false);
-                                  }}
-                                  className="w-full px-3 py-2 text-left text-xs hover:bg-orange-50 flex items-center justify-between gap-2 cursor-pointer"
+                                  onMouseEnter={() => setLabTestHighlightIdx(i)}
+                                  onClick={() => selectLabMatch(t)}
+                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${isHighlighted ? 'bg-orange-100' : 'hover:bg-orange-50'}`}
                                 >
                                   <div>
                                     <span className="font-bold text-gray-900 block">{tName}</span>
@@ -4211,12 +4139,31 @@ const BillingPage = () => {
                             </button>
                           )}
                         </div>
-                      );
-                    })()}
+                    )}
                   </div>
-                )}
+                  );
+                })()}
 
-                {categorySelectOption === 'BedCharge' && (
+                {categorySelectOption === 'BedCharge' && (() => {
+                  const q = bedSearchQuery.trim().toLowerCase();
+                  const bedMatches = bedsCatalog.filter(b => {
+                    if (!q) return true;
+                    const bedNo = (b.bedNumber || '').toLowerCase();
+                    const roomType = (b.roomId?.roomType || '').toLowerCase();
+                    return bedNo.includes(q) || roomType.includes(q);
+                  });
+
+                  const selectBedMatch = (b) => {
+                    const bedLabel = `Bed Charge: ${b.roomId?.roomType || 'Room'} (Bed: ${b.bedNumber || 'N/A'})`;
+                    const bedPrice = Number(b.pricePerDay || 0);
+                    setCustomItemName(bedLabel);
+                    setCustomPrice(String(bedPrice));
+                    setCustomGst(bedPrice > 4999 ? '5' : '0');
+                    setBedSearchQuery(bedLabel);
+                    setShowBedDropdown(false);
+                  };
+
+                  return (
                   <div className="mt-2 animate-fadeIn relative">
                     <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
                       Select Bed {loadingBedsCatalog ? '(Loading...)' : `(${bedsCatalog.length} available)`}
@@ -4228,10 +4175,40 @@ const BillingPage = () => {
                         placeholder="Search bed by number or room type..."
                         className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
                         value={bedSearchQuery}
-                        onFocus={() => setShowBedDropdown(true)}
+                        onFocus={() => {
+                          setShowBedDropdown(true);
+                          setBedHighlightIdx(0);
+                        }}
                         onChange={(e) => {
                           setBedSearchQuery(e.target.value);
                           setShowBedDropdown(true);
+                          setBedHighlightIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showBedDropdown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                            e.preventDefault();
+                            setShowBedDropdown(true);
+                            return;
+                          }
+                          if (!showBedDropdown) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            const nextIdx = Math.min(Math.max(0, bedMatches.length - 1), bedHighlightIdx + 1);
+                            setBedHighlightIdx(nextIdx);
+                            bedListRef.current?.children[nextIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const prevIdx = Math.max(0, bedHighlightIdx - 1);
+                            setBedHighlightIdx(prevIdx);
+                            bedListRef.current?.children[prevIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (bedMatches[bedHighlightIdx]) {
+                              selectBedMatch(bedMatches[bedHighlightIdx]);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowBedDropdown(false);
+                          }
                         }}
                       />
                       {bedSearchQuery && (
@@ -4247,33 +4224,19 @@ const BillingPage = () => {
                         </button>
                       )}
                     </div>
-                    {showBedDropdown && (() => {
-                      const q = bedSearchQuery.trim().toLowerCase();
-                      const matches = bedsCatalog.filter(b => {
-                        if (!q) return true;
-                        const bedNo = (b.bedNumber || '').toLowerCase();
-                        const roomType = (b.roomId?.roomType || '').toLowerCase();
-                        return bedNo.includes(q) || roomType.includes(q);
-                      });
-
-                      return (
-                        <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
-                          {matches.length > 0 ? (
-                            matches.map((b, i) => {
-                              const bedLabel = `Bed Charge: ${b.roomId?.roomType || 'Room'} (Bed: ${b.bedNumber || 'N/A'})`;
+                    {showBedDropdown && (
+                        <div ref={bedListRef} className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {bedMatches.length > 0 ? (
+                            bedMatches.map((b, i) => {
                               const bedPrice = Number(b.pricePerDay || 0);
+                              const isHighlighted = i === bedHighlightIdx;
                               return (
                                 <button
                                   key={b._id || i}
                                   type="button"
-                                  onClick={() => {
-                                    setCustomItemName(bedLabel);
-                                    setCustomPrice(String(bedPrice));
-                                    setCustomGst(bedPrice > 4999 ? '5' : '0');
-                                    setBedSearchQuery(bedLabel);
-                                    setShowBedDropdown(false);
-                                  }}
-                                  className="w-full px-3 py-2 text-left text-xs hover:bg-orange-50 flex items-center justify-between gap-2 cursor-pointer"
+                                  onMouseEnter={() => setBedHighlightIdx(i)}
+                                  onClick={() => selectBedMatch(b)}
+                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${isHighlighted ? 'bg-orange-100' : 'hover:bg-orange-50'}`}
                                 >
                                   <div>
                                     <span className="font-bold text-gray-900 block">
@@ -4291,10 +4254,10 @@ const BillingPage = () => {
                             </div>
                           )}
                         </div>
-                      );
-                    })()}
+                    )}
                   </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Description / Item Name */}

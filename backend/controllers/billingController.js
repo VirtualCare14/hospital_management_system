@@ -1430,7 +1430,7 @@ const generateUniqueInvoiceNo = async (hospitalId) => {
   let isUnique = false;
   let attempts = 0;
 
-  while (!isUnique && attempts < 30) {
+  while (!isUnique && attempts < 200) {
     attempts++;
     const settings = await HospitalSettings.findOneAndUpdate(
       { hospitalId },

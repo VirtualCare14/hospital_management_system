@@ -64,6 +64,8 @@ const IpdDischargeForm = () => {
     pidNumber: '',
     ipdNumber: '',
     patientName: '',
+    patientAge: '',
+    treatingDoctor: '',
     admissionDate: '',
     reason: '',
     diagnosisAtInternment: '',
@@ -91,13 +93,28 @@ const IpdDischargeForm = () => {
         setAdmission(admissionData);
 
         try {
-          const { data: hospitalData } = await client.get('/ipd/ot/hospital-info');
-          setHospitalInfo(hospitalData);
+          let loadedHospital = null;
+          try {
+            const settingsRes = await client.get('/admin/hospital-settings');
+            loadedHospital = settingsRes?.data?.data || (settingsRes?.data?.hospitalName ? settingsRes.data : null);
+          } catch {
+            // fallback below
+          }
+          if (!loadedHospital) {
+            const { data: hospitalData } = await client.get('/ipd/ot/hospital-info');
+            loadedHospital = hospitalData;
+          }
+          if (loadedHospital) setHospitalInfo(loadedHospital);
         } catch (err) {
           console.warn('Could not load hospital info:', err);
         }
 
         const patient = admissionData.patientId || {};
+        const computedAge = patient.patientAge ?? patient.age ?? (
+          patient.dob
+            ? Math.max(0, Math.floor((new Date() - new Date(patient.dob)) / (365.25 * 24 * 60 * 60 * 1000)))
+            : ''
+        );
 
         // Build doctor name parts
         const doctorName = admissionData.doctorInCharge?.doctorName || admissionData.doctorInCharge?.username || '';
@@ -129,6 +146,8 @@ const IpdDischargeForm = () => {
             pidNumber: disData.pidNumber || admissionData.pidNumber || '',
             ipdNumber: disData.ipdNumber || admissionData.ipdNumber || '',
             patientName: disData.patientName || patient.patientName || '',
+            patientAge: disData.patientAge ?? (computedAge !== '' ? String(computedAge) : ''),
+            treatingDoctor: disData.treatingDoctor || doctorName || '',
             admissionDate: disData.admissionDate
               ? new Date(disData.admissionDate).toISOString().split('T')[0]
               : (admissionData.admissionDate ? new Date(admissionData.admissionDate).toISOString().split('T')[0] : ''),
@@ -160,6 +179,8 @@ const IpdDischargeForm = () => {
             pidNumber: admissionData.pidNumber || '',
             ipdNumber: admissionData.ipdNumber || '',
             patientName: patient.patientName || '',
+            patientAge: computedAge !== '' ? String(computedAge) : '',
+            treatingDoctor: doctorName || '',
             admissionDate: admissionData.admissionDate ? new Date(admissionData.admissionDate).toISOString().split('T')[0] : '',
             diagnosisAtInternment: admissionData.provisionalDiagnosis || '',
             dischargingPhysicianTitle: 'Dr.',
@@ -521,6 +542,26 @@ const IpdDischargeForm = () => {
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">
+                Treating Doctor <span className="text-gray-400 font-normal">(Select or Type Custom)</span>
+              </label>
+              <input
+                type="text"
+                list="hospital-treating-doctors-list"
+                className={inputClass('treatingDoctor')}
+                value={form.treatingDoctor || ''}
+                readOnly={viewMode}
+                onChange={(e) => handleChange('treatingDoctor', e.target.value)}
+                placeholder="Select hospital doctor or type custom name..."
+              />
+              <datalist id="hospital-treating-doctors-list">
+                {reviewers.map((rev) => {
+                  const docLabel = rev.doctorName || rev.username || '';
+                  return docLabel ? <option key={rev._id} value={docLabel} /> : null;
+                })}
+              </datalist>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">
                 Physician Approval <span className="text-red-500">*</span>
               </label>
               <select className={inputClass('physicianApproval')} value={form.physicianApproval}
@@ -725,22 +766,33 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
 
   return (
     <div className="p-0 text-gray-900">
-      {/* Hospital Header */}
-      <div className="border-b-2 border-gray-800 pb-3 mb-3">
-        <div className="flex items-center gap-4">
-          {hospitalInfo?.logoUrl && (
-            <img src={hospitalInfo.logoUrl} alt="Hospital Logo" className="h-14 w-14 object-contain"
-              onError={(e) => { e.target.style.display = 'none'; }} />
-          )}
-          <div>
-            <h1 className="text-xl font-black text-gray-900">{hospitalInfo?.hospitalName || 'Hospital Name'}</h1>
-            <p className="text-xs text-gray-600">{hospitalInfo?.address || ''}</p>
-            <p className="text-xs text-gray-600">
-              {hospitalInfo?.phoneNumbers?.length > 0 ? `Phone: ${hospitalInfo.phoneNumbers.join(', ')}` : ''}
-            </p>
+      {/* Hospital Header / Letterhead Image */}
+      {hospitalInfo?.letterheadImageUrl ? (
+        <div className="border-b-2 border-gray-800 pb-2 mb-3">
+          <img
+            src={hospitalInfo.letterheadImageUrl}
+            alt="Hospital Letterhead"
+            className="w-full object-contain block"
+            style={{ maxHeight: '110px' }}
+          />
+        </div>
+      ) : (
+        <div className="border-b-2 border-gray-800 pb-3 mb-3">
+          <div className="flex items-center gap-4">
+            {hospitalInfo?.logoUrl && (
+              <img src={hospitalInfo.logoUrl} alt="Hospital Logo" className="h-14 w-14 object-contain"
+                onError={(e) => { e.target.style.display = 'none'; }} />
+            )}
+            <div>
+              <h1 className="text-xl font-black text-gray-900">{hospitalInfo?.hospitalName || 'Hospital Name'}</h1>
+              <p className="text-xs text-gray-600">{hospitalInfo?.address || ''}</p>
+              <p className="text-xs text-gray-600">
+                {hospitalInfo?.phoneNumbers?.length > 0 ? `Phone: ${hospitalInfo.phoneNumbers.join(', ')}` : ''}
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Report Title */}
       <div className="text-center mb-3">
@@ -755,6 +807,8 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
         <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 p-2.5 text-xs">
           <div className="flex"><span className="font-bold text-gray-600 w-32">Patient Name:</span><span className="text-gray-900">{form.patientName || '_________________________'}</span></div>
           <div className="flex"><span className="font-bold text-gray-600 w-28">UHID:</span><span className="text-gray-900 font-mono">{formatUhid(form.uhid) || '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-32">Patient Age:</span><span className="text-gray-900">{form.patientAge ? `${form.patientAge} Yrs` : '_________________________'}</span></div>
+          <div className="flex"><span className="font-bold text-gray-600 w-28">Treating Doctor:</span><span className="text-gray-900">{form.treatingDoctor ? (/^dr\.?/i.test(form.treatingDoctor.trim()) ? form.treatingDoctor.trim() : `Dr. ${form.treatingDoctor.trim()}`) : (physicianDisplay || '_________________________')}</span></div>
           <div className="flex"><span className="font-bold text-gray-600 w-32">PID Number:</span><span className="text-gray-900 font-mono">{form.pidNumber || '_________________________'}</span></div>
           <div className="flex"><span className="font-bold text-gray-600 w-28">IPD Number:</span><span className="text-gray-900 font-mono">{form.ipdNumber || '_________________________'}</span></div>
           <div className="flex"><span className="font-bold text-gray-600 w-32">Date Admitted:</span><span className="text-gray-900">{form.admissionDate ? new Date(form.admissionDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '_________________________'}</span></div>
