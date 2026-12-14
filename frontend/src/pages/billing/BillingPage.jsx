@@ -307,6 +307,8 @@ const BillingPage = () => {
   const [sdtPricingInBilling, setSdtPricingInBilling] = useState(true);
   const [accessDiscount, setAccessDiscount] = useState(false);
   const [directDiscountPercent, setDirectDiscountPercent] = useState(0);
+  const [directDiscountAmount, setDirectDiscountAmount] = useState(0);
+  const [directDiscountMode, setDirectDiscountMode] = useState('percent');
 
   // Discount Configuration & Auto Calculations
   const [applyDiscount, setApplyDiscount] = useState(true);
@@ -1160,10 +1162,18 @@ const BillingPage = () => {
   const itemDiscountTotal = selectedItems.reduce((sum, i) => sum + Math.min((i.price * i.quantity), (i.discountAmount || 0)), 0);
 
   // Automated/Dynamic Discount Calculation (computed during render to avoid useEffect state cycles and TDZ)
-  let discountPercentage = accessDiscount ? parseFloat(directDiscountPercent || 0) : 0;
-  let discountReason = requestAdminDiscount ? 'Admin Discount Requested' : (accessDiscount && directDiscountPercent > 0 ? 'Direct Percentage Discount' : '');
+  const parsedDirectPct = accessDiscount ? parseFloat(directDiscountPercent || 0) : 0;
+  const parsedDirectAmt = accessDiscount ? Math.min(baseSubtotal, Math.max(0, parseFloat(directDiscountAmount || 0))) : 0;
+  const percentDiscountAmount = directDiscountMode === 'amount'
+    ? parsedDirectAmt
+    : baseSubtotal * (parsedDirectPct / 100);
+  let discountPercentage = directDiscountMode === 'amount'
+    ? (baseSubtotal > 0 ? Number(((percentDiscountAmount / baseSubtotal) * 100).toFixed(6)) : 0)
+    : parsedDirectPct;
+  let discountReason = requestAdminDiscount
+    ? 'Admin Discount Requested'
+    : (accessDiscount && percentDiscountAmount > 0 ? (directDiscountMode === 'amount' ? 'Direct Amount Discount' : 'Direct Percentage Discount') : '');
 
-  const percentDiscountAmount = baseSubtotal * (discountPercentage / 100);
   const discountedSubtotal = Math.max(0, baseSubtotal - percentDiscountAmount);
 
   const invoiceGstAmount = gstEnabled ? discountedSubtotal * (gstPercentage / 100) : 0;
@@ -2637,15 +2647,41 @@ const BillingPage = () => {
                                   min="0"
                                   max="100"
                                   step="0.1"
-                                  className="input text-xs py-1 px-1.5 font-mono font-bold w-20 text-green-700 bg-white border border-orange-200 rounded-lg text-right"
+                                  className="input text-xs py-1 px-1.5 font-mono font-bold w-24 text-green-700 bg-white border border-orange-200 rounded-lg text-right"
                                   placeholder="0"
                                   value={directDiscountPercent || ''}
-                                  onChange={(e) => setDirectDiscountPercent(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                                  onChange={(e) => {
+                                    const pct = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                    setDirectDiscountMode('percent');
+                                    setDirectDiscountPercent(pct);
+                                    setDirectDiscountAmount(Number(((baseSubtotal * pct) / 100).toFixed(2)));
+                                  }}
                                 />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-gray-700">Discount Amount (₹):</span>
+                                <div className="relative w-24">
+                                  <span className="absolute left-2 top-1 text-gray-400 text-[10px] font-bold">₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={baseSubtotal}
+                                    step="0.01"
+                                    className="input text-xs py-1 pl-5 pr-1.5 font-mono font-bold w-full text-green-700 bg-white border border-orange-200 rounded-lg text-right"
+                                    placeholder="0.00"
+                                    value={directDiscountAmount || ''}
+                                    onChange={(e) => {
+                                      const amt = Math.min(baseSubtotal, Math.max(0, parseFloat(e.target.value) || 0));
+                                      setDirectDiscountMode('amount');
+                                      setDirectDiscountAmount(amt);
+                                      setDirectDiscountPercent(baseSubtotal > 0 ? Number(((amt / baseSubtotal) * 100).toFixed(2)) : 0);
+                                    }}
+                                  />
+                                </div>
                               </div>
                               <div className="text-[10px] space-y-1 text-gray-500 border-t border-orange-100/50 pt-1">
                                 <div className="flex justify-between"><span>Item discounts:</span><span className="font-bold text-gray-700">₹{itemDiscountTotal.toFixed(2)}</span></div>
-                                <div className="flex justify-between"><span>Percent discount:</span><span className="font-bold text-gray-700">₹{percentDiscountAmount.toFixed(2)}</span></div>
+                                <div className="flex justify-between"><span>{directDiscountMode === 'amount' ? 'Amount discount:' : 'Percent discount:'}</span><span className="font-bold text-gray-700">₹{percentDiscountAmount.toFixed(2)}</span></div>
                               </div>
                             </div>
                           </div>

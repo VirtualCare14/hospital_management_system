@@ -257,8 +257,13 @@ const getEligiblePatients = async (req, res) => {
       candidatePatientIds = Array.from(set);
     }
 
+    const finalizedPatientIds = await Billing.distinct('patientId', tenantFilter(req, { status: 'Final' }));
+    const finalizedSet = new Set(finalizedPatientIds.map(id => id?.toString()).filter(Boolean));
+
     if (candidatePatientIds.length > 0) {
-      patientFilter._id = { $in: candidatePatientIds };
+      patientFilter._id = { $in: candidatePatientIds.filter(id => !finalizedSet.has(String(id))) };
+    } else if (finalizedPatientIds.length > 0) {
+      patientFilter._id = { $nin: finalizedPatientIds };
     }
 
     // DB Level Count & Pagination
@@ -1577,9 +1582,13 @@ const createBill = async (req, res) => {
 
     const subtotal = computedSubtotal;
 
+    const existingFinalBill = status === 'Final'
+      ? await Billing.findOne(tenantFilter(req, { patientId, status: 'Final' })).sort({ createdAt: -1 })
+      : null;
+
     let invoiceNo = undefined;
     if (status === 'Final') {
-      invoiceNo = await generateUniqueInvoiceNo(req.user.hospitalId);
+      invoiceNo = existingFinalBill?.invoiceNo || await generateUniqueInvoiceNo(req.user.hospitalId);
     }
 
     const finalAmountPaid = status === 'Final' ? parseFloat(amountPaid || 0) : 0;
@@ -1789,7 +1798,64 @@ const createBill = async (req, res) => {
     }];
 
     let bill;
-    if (status === 'Draft') {
+    if (status === 'Final' && existingFinalBill) {
+      existingFinalBill.items = [...(existingFinalBill.items || []), ...activeItems];
+      existingFinalBill.removedItems = [...(existingFinalBill.removedItems || []), ...removedItems];
+
+      let mergedSubtotal = 0;
+      let mergedRowGst = 0;
+      let mergedItemDiscounts = 0;
+      existingFinalBill.items.forEach(i => {
+        const lineGross = parseFloat(i.price || 0) * parseInt(i.quantity || 1, 10);
+        const lineDisc = Math.min(lineGross, parseFloat(i.discountAmount || 0));
+        const baseAmt = Math.max(0, lineGross - lineDisc);
+        const rowGst = baseAmt * (parseFloat(i.gstPercentage || 0) / 100);
+        i.gstAmount = Number(rowGst.toFixed(2));
+        i.total = Number((baseAmt + rowGst).toFixed(2));
+        mergedSubtotal += baseAmt;
+        mergedRowGst += rowGst;
+        mergedItemDiscounts += lineDisc;
+      });
+
+      const pctDiscRate = parseFloat(discountPercentage || existingFinalBill.discountPercentage || 0);
+      const invGstRate = parseFloat(gstPercentage || existingFinalBill.gstPercentage || 0);
+      const mergedPctDiscAmt = mergedSubtotal * (pctDiscRate / 100);
+      const mergedDiscountedSub = Math.max(0, mergedSubtotal - mergedPctDiscAmt);
+      const mergedInvGstAmt = mergedDiscountedSub * (invGstRate / 100);
+
+      existingFinalBill.subtotal = Number(mergedSubtotal.toFixed(2));
+      existingFinalBill.discountPercentage = pctDiscRate;
+      existingFinalBill.discountAmount = Number((mergedItemDiscounts + mergedPctDiscAmt).toFixed(2));
+      existingFinalBill.gstPercentage = invGstRate;
+      existingFinalBill.gstAmount = Number((mergedRowGst + mergedInvGstAmt).toFixed(2));
+      existingFinalBill.grandTotal = Number((mergedDiscountedSub + existingFinalBill.gstAmount).toFixed(2));
+
+      existingFinalBill.advanceAdjusted = Number(((existingFinalBill.advanceAdjusted || 0) + finalAdvanceAdjusted).toFixed(2));
+      existingFinalBill.amountPaid = Number(((existingFinalBill.amountPaid || 0) + finalAmountPaid).toFixed(2));
+      existingFinalBill.dueAmount = Math.max(0, Number((existingFinalBill.grandTotal - existingFinalBill.advanceAdjusted - (existingFinalBill.insuranceAllocation || 0) - existingFinalBill.amountPaid).toFixed(2)));
+      existingFinalBill.patientDue = existingFinalBill.dueAmount;
+      existingFinalBill.paymentStatus = existingFinalBill.dueAmount <= 0 ? 'Paid' : (existingFinalBill.amountPaid > 0 ? 'Partially Paid' : 'Unpaid');
+      if (paymentMode) existingFinalBill.paymentMode = paymentMode;
+      if (remarks) existingFinalBill.remarks = existingFinalBill.remarks ? `${existingFinalBill.remarks} | ${remarks}` : remarks;
+      if (initialPayments.length > 0) {
+        existingFinalBill.payments = [...(existingFinalBill.payments || []), ...initialPayments.map((p, idx) => ({
+          ...p,
+          paymentNo: `PMT-${(existingFinalBill.payments?.length || 0) + idx + 1}`
+        }))];
+      }
+      existingFinalBill.updatedBy = req.user._id;
+      existingFinalBill.auditTrail.push({
+        action: 'Updated',
+        performedBy: req.user._id,
+        performedByName: req.user.username || req.user.name || 'Staff',
+        timestamp: new Date(),
+        remarks: `Additional charges merged into existing invoice ${existingFinalBill.invoiceNo}`
+      });
+      await existingFinalBill.save();
+      bill = existingFinalBill;
+    }
+
+    if (!bill && status === 'Draft') {
       const existingDraft = await Billing.findOne(tenantFilter(req, { patientId, status: 'Draft' })).sort({ updatedAt: -1 });
       if (existingDraft) {
         existingDraft.billType = billType;
@@ -1860,6 +1926,11 @@ const createBill = async (req, res) => {
       });
 
       await bill.save();
+    }
+
+    // Remove any leftover Draft bills for this patient once a Final invoice is saved
+    if (status === 'Final') {
+      await Billing.deleteMany(tenantFilter(req, { patientId, status: 'Draft' }));
     }
 
     // Sync SameDayTreatment price, LabBill, Consultation, Visit, Prescription payment status on finalization
