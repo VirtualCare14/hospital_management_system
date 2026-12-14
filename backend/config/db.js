@@ -41,6 +41,9 @@ const ensureTenantIndexes = async (db) => {
   await dropIndexIfExists('billings', 'billNo_1');
   await dropIndexIfExists('billings', 'hospitalId_1_billNo_1');
   await dropIndexIfExists('billings', 'hospital_billing_billNo_unique');
+  await dropIndexIfExists('billings', 'invoiceNo_1');
+  await dropIndexIfExists('billings', 'hospitalId_1_invoiceNo_1');
+  await dropIndexIfExists('billings', 'hospital_invoiceNo_unique');
 
   // Create compound tenant-isolated indexes
   await db.collection('users').createIndex(
@@ -81,6 +84,10 @@ const ensureTenantIndexes = async (db) => {
   await db.collection('billings').createIndex(
     { hospitalId: 1, billNo: 1 },
     { unique: true, sparse: true, name: 'hospital_billing_billNo_unique' }
+  );
+  await db.collection('billings').createIndex(
+    { hospitalId: 1, invoiceNo: 1 },
+    { unique: true, partialFilterExpression: { invoiceNo: { $type: 'string' } }, name: 'hospital_invoiceNo_unique' }
   );
 };
 

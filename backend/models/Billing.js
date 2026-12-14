@@ -179,12 +179,15 @@ billingSchema.index({ uhid: 1 });
 billingSchema.index({ patientId: 1 });
 billingSchema.index({ hospitalId: 1 });
 billingSchema.index({ hospitalId: 1, billNo: 1 }, { unique: true, sparse: true });
-billingSchema.index({ hospitalId: 1, invoiceNo: 1 }, { unique: true, sparse: true, name: 'hospital_invoiceNo_unique' });
+billingSchema.index({ hospitalId: 1, invoiceNo: 1 }, { unique: true, partialFilterExpression: { invoiceNo: { $type: 'string' } }, name: 'hospital_invoiceNo_unique' });
 
 
 const generateBillNo = () => `INV${Math.floor(100000 + Math.random() * 900000)}`;
 
 billingSchema.pre('validate', async function() {
+  if (this.invoiceNo === null || this.invoiceNo === '') {
+    this.invoiceNo = undefined;
+  }
   if (this.billNo) return;
   let billNo = generateBillNo();
   while (await mongoose.models.Billing.exists({ billNo })) {
