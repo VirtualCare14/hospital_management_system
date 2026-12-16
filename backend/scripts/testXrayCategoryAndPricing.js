@@ -23,8 +23,8 @@ async function runTests() {
     $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }]
   }).lean();
 
-  if (tests.length !== 39) {
-    throw new Error(`Expected 39 global X-ray tests, found ${tests.length}`);
+  if (tests.length !== XRAY_TESTS.length) {
+    throw new Error(`Expected ${XRAY_TESTS.length} global X-ray tests, found ${tests.length}`);
   }
 
   for (const expected of XRAY_TESTS) {
@@ -90,8 +90,8 @@ async function runTests() {
     status: () => mockResList
   };
   await labController.listTests(mockReqList, mockResList);
-  if (!Array.isArray(listOutput) || listOutput.length < 39) {
-    throw new Error(`Expected at least 39 tests returned by listTests, got ${listOutput?.length}`);
+  if (!Array.isArray(listOutput) || listOutput.length < XRAY_TESTS.length) {
+    throw new Error(`Expected at least ${XRAY_TESTS.length} tests returned by listTests, got ${listOutput?.length}`);
   }
   console.log(`[PASS] Test 3: listTests successfully returned ${listOutput.length} X-ray tests.\n`);
 
@@ -100,7 +100,7 @@ async function runTests() {
   const dummyHospitalIdA = new mongoose.Types.ObjectId();
   const dummyHospitalIdB = new mongoose.Types.ObjectId();
 
-  const targetTestTitle = 'Chest X-ray (PA)';
+  const targetTestTitle = 'Chest PA';
   const globalTest = tests.find(t => t.title === targetTestTitle);
   const originalGlobalPrice = globalTest.basePrice;
   const newPriceForHospitalA = originalGlobalPrice + 250;
