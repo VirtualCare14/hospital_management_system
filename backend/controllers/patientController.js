@@ -1063,9 +1063,29 @@ const getRegistrations = async (req, res) => {
     if (query.$or) statsBaseQuery.$or = query.$or;
     if (query.$and) statsBaseQuery.$and = query.$and;
 
-    const [totalToday, totalMonth, totalCount] = await Promise.all([
-      Visit.countDocuments({ ...statsBaseQuery, registrationDate: { $gte: today, $lt: tomorrow } }),
-      Visit.countDocuments({ ...statsBaseQuery, registrationDate: { $gte: monthStart } }),
+    const countDistinctUhid = async (matchQuery) => {
+      const resAgg = await Visit.aggregate([
+        { $match: matchQuery },
+        {
+          $group: {
+            _id: {
+              $cond: [
+                { $and: [{ $ne: ['$uhid', null] }, { $ne: ['$uhid', ''] }] },
+                '$uhid',
+                '$_id'
+              ]
+            }
+          }
+        },
+        { $count: 'count' }
+      ]);
+      return resAgg[0]?.count || 0;
+    };
+
+    const [totalToday, totalMonth, totalUniqueFiltered, totalCount] = await Promise.all([
+      countDistinctUhid({ ...statsBaseQuery, registrationDate: { $gte: today, $lt: tomorrow } }),
+      countDistinctUhid({ ...statsBaseQuery, registrationDate: { $gte: monthStart } }),
+      countDistinctUhid(query),
       Visit.countDocuments(query)
     ]);
 
@@ -1342,7 +1362,7 @@ const getRegistrations = async (req, res) => {
       stats: {
         totalToday,
         totalMonth,
-        totalFiltered: totalCount
+        totalFiltered: totalUniqueFiltered
       },
       page: currentPage,
       pageSize: limitVal,

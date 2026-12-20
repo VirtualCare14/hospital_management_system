@@ -134,6 +134,7 @@ const BillingPage = () => {
       if (data?.exists && data?.data) {
         setDueModificationEnabled(Boolean(data.data.dueModificationEnabled));
         setAllowInvoiceEdit(Boolean(data.data.allowInvoiceEdit));
+        setHospitalSettingsData(data.data);
       }
     } catch (err) {
       console.error('Error loading settings in BillingPage:', err);
@@ -285,8 +286,11 @@ const BillingPage = () => {
 
   const [view, setView] = useState('list'); // 'list' = search patient, 'bill' = invoice generation
 
-  // Patient search state
+  // Patient search & filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [deskModuleFilter, setDeskModuleFilter] = useState('All');
+  const [deskFromDate, setDeskFromDate] = useState('');
+  const [deskToDate, setDeskToDate] = useState('');
   const [eligiblePatients, setEligiblePatients] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
 
@@ -483,6 +487,8 @@ const BillingPage = () => {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printBillObj, setPrintBillObj] = useState(null);
   const [printLayoutTab, setPrintLayoutTab] = useState('invoice'); // 'invoice' or 'summary'
+  const [hospitalSettingsData, setHospitalSettingsData] = useState(null);
+  const [invoiceLetterheadMode, setInvoiceLetterheadMode] = useState('system'); // 'system' or 'photo'
   const printAreaRef = useRef(null);
 
   // Cancellation Modal Dialog
@@ -588,10 +594,10 @@ const BillingPage = () => {
     }
   }, [activeTab, loadInvoicesRegistry]);
 
-  // Reset desk page on search query change
+  // Reset desk page on search query or filter change
   useEffect(() => {
     setDeskPage(1);
-  }, [searchQuery]);
+  }, [searchQuery, deskModuleFilter, deskFromDate, deskToDate]);
 
   // Load eligible patients (debounced)
   const loadEligiblePatients = useCallback(async (search = '') => {
@@ -602,8 +608,12 @@ const BillingPage = () => {
         limit: deskPageSize
       };
       if (search) params.search = search;
+      if (deskFromDate) params.fromDate = deskFromDate;
+      if (deskToDate) params.toDate = deskToDate;
       if (isSameDayCare) {
         params.module = 'SameDayCare';
+      } else if (deskModuleFilter && deskModuleFilter !== 'All' && deskModuleFilter !== 'Procedure') {
+        params.module = deskModuleFilter === 'Medicine' ? 'Pharmacy' : deskModuleFilter;
       }
       const { data } = await client.get('/billing/eligible-patients', { params });
       let rawList = [];
@@ -625,7 +635,11 @@ const BillingPage = () => {
         : rawList.filter(p => {
             if (!p.categories || p.categories.length === 0) return false;
             const isPureSameDay = p.categories.length === 1 && p.categories[0] === 'SameDayTreatment';
-            return !isPureSameDay;
+            if (isPureSameDay) return false;
+            if (deskModuleFilter && deskModuleFilter !== 'All') {
+              return p.categories.includes(deskModuleFilter);
+            }
+            return true;
           });
 
       setEligiblePatients(filtered);
@@ -640,7 +654,7 @@ const BillingPage = () => {
     } finally {
       setLoadingList(false);
     }
-  }, [isSameDayCare, deskPage, deskPageSize]);
+  }, [isSameDayCare, deskPage, deskPageSize, deskModuleFilter, deskFromDate, deskToDate]);
 
   useEffect(() => {
     if (view !== 'list') return;
@@ -1859,7 +1873,7 @@ const BillingPage = () => {
           {view === 'list' ? (
             <div className="space-y-6">
               {/* Patient Selection Desk */}
-              <div className="card p-5 bg-gradient-to-br from-orange-50/20 to-white">
+              <div className="card p-5 bg-gradient-to-br from-orange-50/20 to-white space-y-3">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -1880,6 +1894,103 @@ const BillingPage = () => {
                     {loadingList ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Search
                   </button>
                 </div>
+
+                {!isSameDayCare && (() => {
+                  const todayStr = new Date().toLocaleDateString('sv-SE');
+                  const isTodayActive = deskFromDate === todayStr && deskToDate === todayStr;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-orange-100/70">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 pr-2 border-r border-orange-100">
+                          <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider mr-0.5">Date:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isTodayActive) {
+                                setDeskFromDate('');
+                                setDeskToDate('');
+                              } else {
+                                setDeskFromDate(todayStr);
+                                setDeskToDate(todayStr);
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                              isTodayActive
+                                ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                : 'bg-white text-gray-700 border-orange-200/80 hover:bg-orange-50 hover:text-orange-700'
+                            }`}
+                          >
+                            Today
+                          </button>
+                          <div className="flex items-center gap-1 text-xs font-bold text-gray-600">
+                            <span>From:</span>
+                            <input
+                              type="date"
+                              value={deskFromDate}
+                              onChange={(e) => setDeskFromDate(e.target.value)}
+                              className="input py-1 px-2 text-xs w-auto bg-white"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1 text-xs font-bold text-gray-600">
+                            <span>To:</span>
+                            <input
+                              type="date"
+                              value={deskToDate}
+                              onChange={(e) => setDeskToDate(e.target.value)}
+                              className="input py-1 px-2 text-xs w-auto bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider mr-0.5">Filter:</span>
+                          {['All', 'OPD', 'IPD', 'OT', 'Lab', 'Medicine', 'Procedure'].map((cat) => {
+                            const count = cat === 'All'
+                              ? (deskModuleFilter === 'All' ? deskTotalRecords : eligiblePatients.length)
+                              : eligiblePatients.filter(p => (p.categories || []).includes(cat)).length;
+                            const isActive = deskModuleFilter === cat;
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setDeskModuleFilter(cat)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                                  isActive
+                                    ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                    : 'bg-white text-gray-700 border-orange-200/80 hover:bg-orange-50 hover:text-orange-700'
+                                }`}
+                              >
+                                <span>{cat}</span>
+                                {(cat === 'All' || isActive || count > 0) && (
+                                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                    isActive ? 'bg-white/25 text-white' : 'bg-orange-100 text-orange-800'
+                                  }`}>
+                                    {count}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {(deskModuleFilter !== 'All' || searchQuery || deskFromDate || deskToDate) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeskModuleFilter('All');
+                            setSearchQuery('');
+                            setDeskFromDate('');
+                            setDeskToDate('');
+                          }}
+                          className="text-xs font-bold text-orange-700 hover:text-orange-900 bg-orange-50 hover:bg-orange-100 px-2.5 py-1 rounded-lg border border-orange-200 flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" /> Clear Filters
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {loadingList ? (
@@ -1898,16 +2009,26 @@ const BillingPage = () => {
                 </div>
               ) : (
                 <div className="card overflow-hidden">
-                  <div className="p-4 border-b border-orange-100 bg-orange-50/20 flex items-center justify-between">
+                  <div className="p-4 border-b border-orange-100 bg-orange-50/20 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-extrabold text-gray-900 text-sm flex items-center gap-2">
-                      <User className="h-5 w-5 text-orange-500" /> Patients with Pending Services ({eligiblePatients.length})
+                      <User className="h-5 w-5 text-orange-500" />
+                      <span>Patients with Pending Services</span>
+                      <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-black">
+                        {eligiblePatients.length}{deskTotalRecords > eligiblePatients.length ? ` / ${deskTotalRecords}` : ''}
+                      </span>
                     </h3>
+                    {deskModuleFilter !== 'All' && (
+                      <span className="text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-lg">
+                        Filtered by: {deskModuleFilter}
+                      </span>
+                    )}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead>
                         <tr className="bg-gray-50/80 text-xs font-bold uppercase text-gray-500 border-b border-orange-100">
-                          <th className="p-4 pl-6">Patient Details</th>
+                          <th className="p-4 pl-6 w-12">#</th>
+                          <th className="p-4">Patient Details</th>
                           <th className="p-4">UHID</th>
                           <th className="p-4">Contact</th>
                           <th className="p-4">Pending Modules</th>
@@ -1916,14 +2037,17 @@ const BillingPage = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-orange-50/60">
-                        {eligiblePatients.map((p) => (
+                        {eligiblePatients.map((p, idx) => (
                           <tr
                             key={p._id}
                             onClick={() => handleCreateBill(p)}
                             className="hover:bg-orange-50/20 transition-colors cursor-pointer"
                             title="Click to open billing details for this patient"
                           >
-                            <td className="p-4 pl-6">
+                            <td className="p-4 pl-6 font-mono font-bold text-xs text-gray-500">
+                              {(deskPage - 1) * deskPageSize + idx + 1}
+                            </td>
+                            <td className="p-4">
                               <div>
                                 <button
                                   type="button"
@@ -2981,9 +3105,12 @@ const BillingPage = () => {
                                     setBillType(fullBill.billType || 'All');
                                     setGstEnabled((fullBill.gstPercentage || 0) > 0);
                                     setGstPercentage(Number(fullBill.gstPercentage || 0));
-                                    setDiscountEnabled((fullBill.discountPercentage || 0) > 0);
-                                    setDiscountPercentage(Number(fullBill.discountPercentage || 0));
-                                    setDiscountReason(fullBill.discountReason || '');
+                                    const invDiscountPct = Number(fullBill.discountPercentage || 0);
+                                    setDiscountEnabled(invDiscountPct > 0 || Boolean(discountEnabled));
+                                    setDirectDiscountMode('percent');
+                                    setDirectDiscountPercent(invDiscountPct);
+                                    setDirectDiscountAmount(0);
+                                    if (invDiscountPct > 0) setAccessDiscount(true);
                                     setRemarks(fullBill.remarks || '');
                                     setPaymentMode(fullBill.paymentMode || 'Cash');
                                     setTransactionRef(fullBill.transactionRef || '');
@@ -2995,7 +3122,9 @@ const BillingPage = () => {
                                     setCardSplit(mixed.find(m => m.method === 'Card')?.amount || 0);
                                     setActiveTab('billing');
                                     setView('bill');
-                                  } catch {
+                                    setSearchParams({ tab: 'billing' });
+                                  } catch (err) {
+                                    console.error('Failed to load invoice into Invoice Builder:', err);
                                     toast.error('Failed to load invoice into Invoice Builder');
                                   }
                                 }}
@@ -5673,24 +5802,36 @@ const BillingPage = () => {
                   </div>
                 </div>
 
-                {/* Layout Switcher tabs */}
-                <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 w-fit text-xs font-bold">
-                  <button
-                    onClick={() => setPrintLayoutTab('invoice')}
-                    className={`px-3 py-1.5 rounded-md transition-all ${
-                      printLayoutTab === 'invoice' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
-                    }`}
+                {/* Layout & Letterhead Switcher */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 w-fit text-xs font-bold">
+                    <button
+                      onClick={() => setPrintLayoutTab('invoice')}
+                      className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+                        printLayoutTab === 'invoice' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
+                      }`}
+                    >
+                      Standard Tax Invoice
+                    </button>
+                    <button
+                      onClick={() => setPrintLayoutTab('summary')}
+                      className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+                        printLayoutTab === 'summary' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
+                      }`}
+                    >
+                      Bill Summary Ledger
+                    </button>
+                  </div>
+
+                  <select
+                    value={invoiceLetterheadMode}
+                    onChange={(e) => setInvoiceLetterheadMode(e.target.value)}
+                    className="text-xs font-bold border border-gray-200 rounded-lg px-2.5 py-1.5 bg-gray-50 text-gray-800 cursor-pointer"
+                    title="Select Header Style for Invoice / Ledger Print"
                   >
-                    Standard Tax Invoice
-                  </button>
-                  <button
-                    onClick={() => setPrintLayoutTab('summary')}
-                    className={`px-3 py-1.5 rounded-md transition-all ${
-                      printLayoutTab === 'summary' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
-                    }`}
-                  >
-                    Bill Summary Ledger
-                  </button>
+                    <option value="system">System Letterhead</option>
+                    <option value="photo">Photo Letterhead</option>
+                  </select>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -5718,7 +5859,7 @@ const BillingPage = () => {
                     @media print {
                       @page {
                         size: A4 portrait;
-                        margin: 8mm;
+                        margin: 5px 8mm 8mm 8mm;
                       }
                       body * {
                         visibility: hidden !important;
@@ -5736,7 +5877,7 @@ const BillingPage = () => {
                         max-width: 100% !important;
                         min-height: auto !important;
                         margin: 0 !important;
-                        padding: 2mm 4mm !important;
+                        padding: 5px 4mm 2mm 4mm !important;
                         border: none !important;
                         box-shadow: none !important;
                         overflow: visible !important;
@@ -5786,29 +5927,48 @@ const BillingPage = () => {
                   `}</style>
 
                   {/* Hospital Header */}
-                  <div className="border-b-2 border-black pb-4 flex justify-between items-start gap-4">
-                    <div className="flex items-center gap-4">
-                      {hospitalInfo?.logoUrl && (
-                        <img
-                          src={hospitalInfo.logoUrl}
-                          alt="Hospital Logo"
-                          className="h-16 w-16 object-contain logo-grayscale"
-                        />
-                      )}
-                      <div>
-                        <h1 className="text-xl font-black uppercase tracking-tight">{hospitalInfo?.hospitalName || 'HOSPITAL NAME'}</h1>
-                        {hospitalInfo?.hospitalHeading && <p className="text-[10px] font-bold text-gray-600 -mt-0.5">{hospitalInfo.hospitalHeading}</p>}
-                        <p className="text-[10px] text-gray-600 mt-1 max-w-sm">{hospitalInfo?.address || ''}</p>
+                  {(() => {
+                    const photoLhUrl = hospitalSettingsData?.letterheadImageUrl || hospitalInfo?.letterheadImageUrl;
+                    const rawH = Number(hospitalSettingsData?.letterheadHeaderHeight || hospitalInfo?.letterheadHeaderHeight || 4.2);
+                    const photoLhHeightPx = rawH <= 20 ? Math.round(rawH * 28) : rawH;
+                    if (invoiceLetterheadMode === 'photo' && photoLhUrl) {
+                      return (
+                        <div className="border-b-2 border-black pb-3 mb-2">
+                          <img
+                            src={photoLhUrl}
+                            alt="Hospital Letterhead"
+                            className="w-full object-contain block"
+                            style={{ width: '100%', maxHeight: `${photoLhHeightPx}px`, height: 'auto' }}
+                          />
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="border-b-2 border-black pb-4 flex justify-between items-start gap-4">
+                        <div className="flex items-center gap-4">
+                          {hospitalInfo?.logoUrl && (
+                            <img
+                              src={hospitalInfo.logoUrl}
+                              alt="Hospital Logo"
+                              className="h-16 w-16 object-contain logo-grayscale"
+                            />
+                          )}
+                          <div>
+                            <h1 className="text-xl font-black uppercase tracking-tight">{hospitalInfo?.hospitalName || 'HOSPITAL NAME'}</h1>
+                            {hospitalInfo?.hospitalHeading && <p className="text-[10px] font-bold text-gray-600 -mt-0.5">{hospitalInfo.hospitalHeading}</p>}
+                            <p className="text-[10px] text-gray-600 mt-1 max-w-sm">{hospitalInfo?.address || ''}</p>
+                          </div>
+                        </div>
+                        <div className="text-right text-[10px] text-gray-700 space-y-0.5 font-semibold">
+                          {hospitalInfo?.phoneNumbers?.length > 0 && <p>Phone: {hospitalInfo.phoneNumbers.join(', ')}</p>}
+                          {hospitalInfo?.emailAddress && <p>Email: {hospitalInfo.emailAddress}</p>}
+                          {hospitalInfo?.dlNumber && <p>DL No: {hospitalInfo.dlNumber}</p>}
+                          {hospitalInfo?.website && <p>Website: {hospitalInfo.website}</p>}
+                          {hospitalInfo?.gstNumber && <p>GSTIN: {hospitalInfo.gstNumber}</p>}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right text-[10px] text-gray-700 space-y-0.5 font-semibold">
-                      {hospitalInfo?.phoneNumbers?.length > 0 && <p>Phone: {hospitalInfo.phoneNumbers.join(', ')}</p>}
-                      {hospitalInfo?.emailAddress && <p>Email: {hospitalInfo.emailAddress}</p>}
-                      {hospitalInfo?.dlNumber && <p>DL No: {hospitalInfo.dlNumber}</p>}
-                      {hospitalInfo?.website && <p>Website: {hospitalInfo.website}</p>}
-                      {hospitalInfo?.gstNumber && <p>GSTIN: {hospitalInfo.gstNumber}</p>}
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Invoice Title */}
                   <div className="text-center my-6">
