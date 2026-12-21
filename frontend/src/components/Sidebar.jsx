@@ -67,12 +67,25 @@ const Sidebar = () => {
 
   const isExpanded = isPinned || isHovered;
 
+  const canHoverExpand = () => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth >= 1024 && window.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches;
+  };
+
   const togglePin = () => {
     setIsPinned(prev => {
       const next = !prev;
       localStorage.setItem('sidebar_pinned', String(next));
+      if (!next) {
+        setIsHovered(false);
+      }
       return next;
     });
+  };
+
+  const handleExpandClick = () => {
+    setIsPinned(true);
+    localStorage.setItem('sidebar_pinned', 'true');
   };
 
   const handleOptionClick = () => {
@@ -176,14 +189,16 @@ const Sidebar = () => {
 
   return (
     <aside
-      onMouseEnter={() => setIsHovered(true)}
+      onMouseEnter={() => {
+        if (canHoverExpand()) setIsHovered(true);
+      }}
       onMouseLeave={() => setIsHovered(false)}
-      className={`bg-white border-r border-orange-100 flex flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none ${
+      className={`bg-white border-r border-orange-100 flex flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none shrink-0 ${
         isExpanded ? 'w-64' : 'w-[76px]'
       }`}
     >
       {/* Brand Header & Toggle Pin Button */}
-      <div className={`p-4 border-b border-orange-100 flex items-center ${isExpanded ? 'justify-between' : 'justify-center'} h-[72px] shrink-0`}>
+      <div className={`p-3 sm:p-4 border-b border-orange-100 flex items-center ${isExpanded ? 'justify-between gap-2' : 'justify-center'} h-[72px] shrink-0`}>
         {isExpanded ? (
           <div className="flex items-center gap-3 min-w-0">
             <img src="/logo.png" alt="Medora360 Logo" className="h-9 w-9 object-contain shrink-0 rounded-full shadow-xs" />
@@ -193,17 +208,29 @@ const Sidebar = () => {
             </div>
           </div>
         ) : (
-          <img src="/logo.png" alt="Medora360 Logo" className="h-8 w-8 object-contain shrink-0 rounded-full shadow-xs" title={user.hospitalName || 'Hospital'} />
+          <button
+            type="button"
+            onClick={handleExpandClick}
+            className="flex flex-col items-center justify-center gap-0.5 p-1 rounded-xl hover:bg-orange-50 transition-colors cursor-pointer"
+            title="Open Sidebar"
+            aria-label="Open Sidebar"
+          >
+            <img src="/logo.png" alt="Medora360 Logo" className="h-7 w-7 object-contain shrink-0 rounded-full shadow-xs" />
+            <PanelLeftOpen className="h-3.5 w-3.5 text-orange-500" />
+          </button>
         )}
 
-        <button
-          type="button"
-          onClick={togglePin}
-          className={`p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer ${!isExpanded ? 'hidden' : ''}`}
-          title={isPinned ? "Unpin Sidebar (Auto-collapse on mouse leave)" : "Pin Sidebar (Keep expanded)"}
-        >
-          {isPinned ? <PanelLeftClose className="h-5 w-5 text-orange-600" /> : <PanelLeftOpen className="h-5 w-5" />}
-        </button>
+        {isExpanded && (
+          <button
+            type="button"
+            onClick={togglePin}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer shrink-0"
+            title={isPinned ? "Collapse Sidebar" : "Pin Sidebar (Keep expanded)"}
+            aria-label={isPinned ? "Collapse Sidebar" : "Pin Sidebar"}
+          >
+            {isPinned ? <PanelLeftClose className="h-5 w-5 text-orange-600" /> : <PanelLeftOpen className="h-5 w-5" />}
+          </button>
+        )}
       </div>
 
       {/* Nav Link List */}

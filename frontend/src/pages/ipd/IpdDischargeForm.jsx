@@ -44,6 +44,7 @@ const IpdDischargeForm = () => {
   const [reviewers, setReviewers] = useState([]);
   const [selectedReviewer, setSelectedReviewer] = useState('');
   const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [letterheadMode, setLetterheadMode] = useState('photo'); // 'photo' | 'system'
 
   useEffect(() => {
     const fetchReviewers = async () => {
@@ -438,7 +439,16 @@ const IpdDischargeForm = () => {
         )}
 
         {form.status === 'Completed' && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={letterheadMode}
+              onChange={(e) => setLetterheadMode(e.target.value)}
+              className="text-xs font-bold border border-gray-200 rounded-xl px-3 py-2 bg-white text-gray-800 cursor-pointer"
+              title="Select Header Style for Discharge Summary Print"
+            >
+              <option value="photo">Photo Letterhead</option>
+              <option value="system">System Letterhead</option>
+            </select>
             <button onClick={handlePrint} className="btn-secondary text-sm py-2 px-4 flex items-center gap-2 cursor-pointer">
               <Printer className="h-4 w-4" /> Print
             </button>
@@ -453,12 +463,23 @@ const IpdDischargeForm = () => {
       {showPreview && (dischargeRecord || form._id) && (
         <div className="no-print mb-6">
           <div className="card p-6 border-2 border-blue-200 bg-blue-50/20">
-            <div className="flex items-center gap-2 text-blue-600 mb-4">
-              <FileText className="h-5 w-5" />
-              <h3 className="font-extrabold">Discharge Summary Preview</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-blue-600 mb-4">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5" />
+                <h3 className="font-extrabold">Discharge Summary Preview</h3>
+              </div>
+              <select
+                value={letterheadMode}
+                onChange={(e) => setLetterheadMode(e.target.value)}
+                className="text-xs font-bold border border-blue-200 rounded-lg px-2.5 py-1.5 bg-white text-gray-800 cursor-pointer"
+                title="Select Header Style"
+              >
+                <option value="photo">Photo Letterhead</option>
+                <option value="system">System Letterhead</option>
+              </select>
             </div>
             <div className="bg-white rounded-xl border border-gray-200 shadow-lg print:shadow-none">
-              {renderDischargeReport(form, hospitalInfo, user, dischargeRecord)}
+              {renderDischargeReport(form, hospitalInfo, user, dischargeRecord, letterheadMode)}
             </div>
           </div>
         </div>
@@ -743,13 +764,13 @@ const IpdDischargeForm = () => {
             }
           }
         `}</style>
-        {renderDischargeReport(form, hospitalInfo, user, dischargeRecord)}
+        {renderDischargeReport(form, hospitalInfo, user, dischargeRecord, letterheadMode)}
       </div>
     </div>
   );
 };
 
-const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
+const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord, letterheadMode = 'photo') => {
   const now = new Date();
   const formattedDate = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
   const formattedTime = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
@@ -767,16 +788,20 @@ const renderDischargeReport = (form, hospitalInfo, user, dischargeRecord) => {
   return (
     <div className="p-0 text-gray-900">
       {/* Hospital Header / Letterhead Image */}
-      {hospitalInfo?.letterheadImageUrl ? (
-        <div className="border-b-2 border-gray-800 pb-2 mb-3">
-          <img
-            src={hospitalInfo.letterheadImageUrl}
-            alt="Hospital Letterhead"
-            className="w-full object-contain block"
-            style={{ maxHeight: '110px' }}
-          />
-        </div>
-      ) : (
+      {letterheadMode === 'photo' && hospitalInfo?.letterheadImageUrl ? (() => {
+        const rawH = Number(hospitalInfo?.letterheadHeaderHeight || 4.2);
+        const photoLhHeightPx = rawH <= 20 ? Math.round(rawH * 28) : rawH;
+        return (
+          <div className="border-b-2 border-gray-800 pb-2 mb-3">
+            <img
+              src={hospitalInfo.letterheadImageUrl}
+              alt="Hospital Letterhead"
+              className="w-full object-contain block"
+              style={{ width: '100%', maxHeight: `${photoLhHeightPx}px`, height: 'auto' }}
+            />
+          </div>
+        );
+      })() : (
         <div className="border-b-2 border-gray-800 pb-3 mb-3">
           <div className="flex items-center gap-4">
             {hospitalInfo?.logoUrl && (

@@ -217,14 +217,11 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     }
   }
 
-  // Footer text resolution: System Generated and Photo Generated prescriptions use invoiceFooterMessage declaration if configured
+  // Footer text resolution: Only show the footer configured in Hospital Settings
   const customFooterDeclaration = (hospital?.invoiceFooterMessage && String(hospital.invoiceFooterMessage).trim().length > 0)
     ? String(hospital.invoiceFooterMessage).trim()
     : null;
-  const defaultPrescriptionFooter = 'This is a computer-generated document. No signature required.';
-  const footerDeclaration = (!isCustomLetterhead && customFooterDeclaration)
-    ? customFooterDeclaration
-    : (customFooterDeclaration || defaultPrescriptionFooter);
+  const footerDeclaration = customFooterDeclaration;
 
   const grossFee = patient.opdFee !== undefined ? patient.opdFee : (patient.doctorId?.opdFees || 0);
   const netFee = patient.netOpdFee !== undefined ? patient.netOpdFee : grossFee;
@@ -260,7 +257,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
         padding: showUploadedLetterhead ? '0 8mm 6mm 8mm' : '6mm 8mm 6mm 8mm',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
+        justifyContent: 'flex-start',
         margin: '0 auto',
         backgroundColor: '#ffffff',
         color: '#000000',
@@ -501,7 +498,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
         padding: showUploadedLetterhead ? '0 8mm 6mm 8mm' : '6mm 8mm 6mm 8mm',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
+        justifyContent: 'flex-start',
         margin: '0 auto',
         backgroundColor: '#ffffff',
         color: '#000000',
@@ -689,20 +686,6 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
 
         <div style={{ marginBottom: '8px', padding: '4px 6px', backgroundColor: '#f9f9f9', border: '1px solid #ccc', fontSize: '10.5px' }}>
           <strong>Amount in Words:</strong> {amountInWords(netFee)}
-        </div>
-
-        <div style={{ 
-          position: 'relative',
-          marginTop: 'auto',
-          textAlign: 'center',
-          fontSize: '9px',
-          color: '#666',
-          borderTop: '1px solid #ccc',
-          paddingTop: '6px',
-          pageBreakInside: 'avoid'
-        }}>
-          <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{customFooterDeclaration || 'This is a computer-generated receipt. Thank you.'}</p>
-          <p style={{ margin: '2px 0 0 0' }}>Printed on: {documentDateTime}</p>
         </div>
       </div>
     );
@@ -1218,7 +1201,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               </div>
             </div>
 
-            {/* Generated Document Information at bottom of Page 2 */}
+            {/* Footer at bottom of Page 2 */}
             <div style={{
               marginTop: 'auto',
               paddingTop: '6px',
@@ -1231,8 +1214,10 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               width: '100%',
               boxSizing: 'border-box'
             }}>
-              <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
-              <p style={{ margin: '2px 0 0 0' }}>Generated on: {documentDateTime} &nbsp;|&nbsp; Page 2 of 2</p>
+              {footerDeclaration && (
+                <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
+              )}
+              <p style={{ margin: footerDeclaration ? '2px 0 0 0' : '0' }}>Page 2 of 2</p>
             </div>
           </div>
         </div>
@@ -1267,7 +1252,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
         minHeight: isCustomLetterhead ? '297mm' : (isPatientSlipOnly || isPrescriptionFormat ? '280mm' : 'auto'),
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
+        justifyContent: 'flex-start',
         boxSizing: 'border-box',
         paddingTop: isCustomLetterhead ? `${customHeaderHeight}mm` : 0,
         paddingBottom: isCustomLetterhead ? '8mm' : 0,
@@ -1764,22 +1749,23 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           )}
         </div>
 
-        {/* Generated Document Information - Always at the Bottom of Printable Area */}
-        <div style={{
-          marginTop: 'auto',
-          paddingTop: '6px',
-          borderTop: '1px solid #d1d5db',
-          textAlign: 'center',
-          fontSize: '8.5px',
-          color: '#4b5563',
-          lineHeight: '1.3',
-          pageBreakInside: 'avoid',
-          width: '100%',
-          boxSizing: 'border-box'
-        }}>
-          <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
-          <p style={{ margin: '2px 0 0 0' }}>Generated on: {documentDateTime}</p>
-        </div>
+        {/* Hospital Settings Footer - Always at the Bottom of Printable Area */}
+        {footerDeclaration && (
+          <div style={{
+            marginTop: 'auto',
+            paddingTop: '6px',
+            borderTop: '1px solid #d1d5db',
+            textAlign: 'center',
+            fontSize: '8.5px',
+            color: '#4b5563',
+            lineHeight: '1.3',
+            pageBreakInside: 'avoid',
+            width: '100%',
+            boxSizing: 'border-box'
+          }}>
+            <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
+          </div>
+        )}
       </div>
     </div>
   );

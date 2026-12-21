@@ -169,9 +169,12 @@ const calculateMedicineQty = (med) => {
 // @access  Private
 const getEligiblePatients = async (req, res) => {
   try {
-    const { search, module, page = 1, limit = 20 } = req.query;
+    const { search, module, fromDate, toDate, page = 1, limit = 20 } = req.query;
     const currentPage = Math.max(1, parseInt(page) || 1);
     const limitVal = Math.max(1, parseInt(limit) || 20);
+
+    const startDateObj = fromDate ? new Date(`${fromDate}T00:00:00.000`) : null;
+    const endDateObj = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
 
     const tf = tenantFilter(req);
 
@@ -197,12 +200,14 @@ const getEligiblePatients = async (req, res) => {
         ? { $or: [{ doctorId: req.user._id }, ...(clinicPatientIds?.length ? [{ patientId: { $in: clinicPatientIds } }] : [])], isBilled: false }
         : tenantFilter(req, { isBilled: false });
 
-      const [consultations, patients] = await Promise.all([
+      const [consultations, opdVisits, patients] = await Promise.all([
         Consultation.find(consultQuery, 'patientId').lean(),
+        Visit.find(tenantFilter(req, { visitType: 'OPD' }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         Patient.find(patientFilter, '_id').sort({ createdAt: -1 }).limit(100).lean()
       ]);
       const set = new Set([
         ...consultations.map(c => c.patientId?.toString()),
+        ...opdVisits.map(v => v.patientId?.toString()),
         ...patients.map(p => p._id.toString())
       ].filter(Boolean));
       candidatePatientIds = Array.from(set);
@@ -210,8 +215,14 @@ const getEligiblePatients = async (req, res) => {
       const admissions = await IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean();
       candidatePatientIds = [...new Set(admissions.map(a => a.patientId?.toString()).filter(Boolean))];
     } else if (module === 'Lab') {
-      const labs = await IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean();
-      candidatePatientIds = [...new Set(labs.map(l => l.patientId?.toString()).filter(Boolean))];
+      const [labs, labBills] = await Promise.all([
+        IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
+        LabBill.find(tenantFilter(req, { status: { $ne: 'Cancelled' } }), 'patientId').sort({ createdAt: -1 }).limit(300).lean()
+      ]);
+      candidatePatientIds = [...new Set([
+        ...labs.map(l => l.patientId?.toString()),
+        ...labBills.map(lb => lb.patientId?.toString())
+      ].filter(Boolean))];
     } else if (module === 'Pharmacy') {
       const meds = await IpdMedicine.find(tenantFilter(req, { billed: false }), 'patientId').lean();
       candidatePatientIds = [...new Set(meds.map(m => m.patientId?.toString()).filter(Boolean))];
@@ -226,18 +237,22 @@ const getEligiblePatients = async (req, res) => {
 
       const [
         consultations,
+        opdVisits,
         consumables,
         medicines,
         labs,
+        labBills,
         ots,
         sdts,
         admissions,
         recentPatients
       ] = await Promise.all([
         Consultation.find(consultQuery, 'patientId').lean(),
+        Visit.find(tenantFilter(req, { visitType: 'OPD' }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         IpdConsumable.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
         IpdMedicine.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
         IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
+        LabBill.find(tenantFilter(req, { status: { $ne: 'Cancelled' } }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         IpdOtRecord.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
         SameDayTreatment.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
         IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean(),
@@ -246,9 +261,11 @@ const getEligiblePatients = async (req, res) => {
 
       const set = new Set([
         ...consultations.map(c => c.patientId?.toString()),
+        ...opdVisits.map(v => v.patientId?.toString()),
         ...consumables.map(c => c.patientId?.toString()),
         ...medicines.map(m => m.patientId?.toString()),
         ...labs.map(l => l.patientId?.toString()),
+        ...labBills.map(lb => lb.patientId?.toString()),
         ...ots.map(o => o.patientId?.toString()),
         ...sdts.map(s => s.patientId?.toString()),
         ...admissions.map(a => a.patientId?.toString()),
@@ -257,33 +274,57 @@ const getEligiblePatients = async (req, res) => {
       candidatePatientIds = Array.from(set);
     }
 
-    const finalizedPatientIds = await Billing.distinct('patientId', tenantFilter(req, { status: 'Final' }));
-    const finalizedSet = new Set(finalizedPatientIds.map(id => id?.toString()).filter(Boolean));
-
-    if (candidatePatientIds.length > 0) {
-      patientFilter._id = { $in: candidatePatientIds.filter(id => !finalizedSet.has(String(id))) };
-    } else if (finalizedPatientIds.length > 0) {
-      patientFilter._id = { $nin: finalizedPatientIds };
+    if (!(search && search.trim()) && candidatePatientIds.length > 0) {
+      patientFilter._id = { $in: candidatePatientIds };
     }
 
-    // DB Level Count & Pagination
-    const totalRecords = await Patient.countDocuments(patientFilter);
-    const paginatedPatients = await Patient.find(patientFilter)
+    // Fetch matching patients (sorted newest first) and deduplicate by UHID
+    const matchingPatients = await Patient.find(patientFilter)
       .sort({ createdAt: -1 })
-      .skip((currentPage - 1) * limitVal)
-      .limit(limitVal)
       .lean();
 
-    // Check billable items ONLY for the 20 paginated patients
-    const results = await Promise.all(
-      paginatedPatients.map(async (patient) => {
-        const [hasBillableItems, advances, ipdAdmission, otRecord, visit] = await Promise.all([
-          checkBillableItems(patient._id),
+    const seenUhids = new Set();
+    const uniquePatients = [];
+    for (const p of matchingPatients) {
+      const uhidKey = p.uhid ? String(p.uhid).trim().toUpperCase() : String(p._id);
+      if (seenUhids.has(uhidKey)) continue;
+      seenUhids.add(uhidKey);
+      uniquePatients.push(p);
+    }
+
+    // Check billable items and exclude patients who already have a Final invoice with no remaining unbilled services
+    const evaluated = await Promise.all(
+      uniquePatients.map(async (patient) => {
+        const [hasBillableItems, advances, ipdAdmission, otRecord, visit, latestLabBill] = await Promise.all([
+          checkBillableItems(patient._id, patient.uhid, patient.hospitalId),
           AdvancePayment.find({ patientId: patient._id, isAdjusted: false }).lean(),
           IpdAdmission.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
           IpdOtRecord.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
-          Visit.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean()
+          Visit.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
+          LabBill.findOne({ patientId: patient._id, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).lean()
         ]);
+
+        if (hasBillableItems.hasFinalBill && hasBillableItems.categories.length === 0) {
+          return null;
+        }
+
+        if (startDateObj || endDateObj) {
+          const candidateDates = [
+            visit?.registrationDate,
+            visit?.createdAt,
+            latestLabBill?.createdAt,
+            ipdAdmission?.admissionDate,
+            otRecord?.createdAt,
+            patient.createdAt
+          ].filter(Boolean).map(d => new Date(d));
+          const hasActivityInRange = candidateDates.some(d => {
+            if (Number.isNaN(d.getTime())) return false;
+            if (startDateObj && d < startDateObj) return false;
+            if (endDateObj && d > endDateObj) return false;
+            return true;
+          });
+          if (!hasActivityInRange) return null;
+        }
 
         const totalAdvance = advances.reduce((sum, a) => sum + a.amount, 0);
         const adjustedPendingAmount = Math.max(0, hasBillableItems.totalPendingAmount - totalAdvance);
@@ -308,7 +349,10 @@ const getEligiblePatients = async (req, res) => {
       })
     );
 
+    const eligibleList = evaluated.filter(Boolean);
+    const totalRecords = eligibleList.length;
     const totalPages = Math.ceil(totalRecords / limitVal) || 1;
+    const results = eligibleList.slice((currentPage - 1) * limitVal, currentPage * limitVal);
 
     if (req.query.page || req.query.limit) {
       return res.json({
@@ -330,18 +374,35 @@ const getEligiblePatients = async (req, res) => {
 };
 
 // Helper: Check if a patient has any billable items
-const checkBillableItems = async (patientId) => {
+const checkBillableItems = async (patientId, uhid = null, hospitalId = null) => {
   const categories = [];
   let totalPendingAmount = 0;
+  let paidServicesTotal = 0;
+
+  let patientIds = [patientId];
+  if (uhid) {
+    const pQuery = { uhid };
+    if (hospitalId) pQuery.hospitalId = hospitalId;
+    const sameUhidIds = await Patient.find(pQuery).distinct('_id');
+    if (sameUhidIds.length > 0) patientIds = sameUhidIds;
+  }
 
   // Find all finalized items to avoid duplicate billing
-  const finalizedBills = await Billing.find({ patientId, status: 'Final' });
+  const finalizedBills = await Billing.find({ patientId: { $in: patientIds }, status: 'Final' });
   const billedSourceIds = new Set();
+  const nonLabBilledSourceIds = new Set();
+  const directLabBilledSourceIds = new Set();
   finalizedBills.forEach(b => {
     if (b.items) {
       b.items.forEach(item => {
         if (item.sourceId) {
-          billedSourceIds.add(item.sourceId.toString());
+          const sid = item.sourceId.toString();
+          billedSourceIds.add(sid);
+          if (b.billType === 'Lab') {
+            directLabBilledSourceIds.add(sid);
+          } else {
+            nonLabBilledSourceIds.add(sid);
+          }
         }
       });
     }
@@ -368,17 +429,20 @@ const checkBillableItems = async (patientId) => {
   });
 
   // Check OPD Visits (Registrations)
-  const visits = await Visit.find({ patientId, visitType: 'OPD' }).populate('doctorId', 'opdFees');
+  const visits = await Visit.find({ patientId: { $in: patientIds }, visitType: 'OPD' }).populate('doctorId', 'opdFees');
   const pendingVisits = visits.filter(v => !billedSourceIds.has(v._id.toString()));
   if (pendingVisits.length > 0) {
     if (!categories.includes('OPD')) categories.push('OPD');
-    const unpaidVisits = pendingVisits.filter(v => (v.paymentStatus || 'Paid') !== 'Paid');
-    totalPendingAmount += unpaidVisits.reduce((sum, v) => {
+    pendingVisits.forEach(v => {
       const grossFee = v.opdFee !== undefined && v.opdFee !== null ? v.opdFee : (v.doctorId?.opdFees || 0);
       const discountAmt = v.discountAmount || 0;
       const fee = v.netOpdFee !== undefined && v.netOpdFee !== null ? v.netOpdFee : Math.max(0, grossFee - discountAmt);
-      return sum + fee;
-    }, 0);
+      if ((v.paymentStatus || 'Paid') !== 'Paid') {
+        totalPendingAmount += fee;
+      } else {
+        paidServicesTotal += fee;
+      }
+    });
   }
 
   // Check Consultations (completed / unbilled)
@@ -435,11 +499,24 @@ const checkBillableItems = async (patientId) => {
   }
 
   // Check Lab Bills
-  const labBills = await LabBill.find({ patientId });
-  const pendingLabBills = labBills.filter(lb => !billedSourceIds.has(lb._id.toString()));
+  const labBills = await LabBill.find({ patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } });
+  const pendingLabBills = labBills.filter(lb => !nonLabBilledSourceIds.has(lb._id.toString()));
   if (pendingLabBills.length > 0) {
     if (!categories.includes('Lab')) categories.push('Lab');
-    totalPendingAmount += pendingLabBills.reduce((sum, lb) => sum + (lb.totalAmount || 0), 0);
+    pendingLabBills.forEach(lb => {
+      const totalAmt = Number(lb.totalAmount || 0);
+      const paidAmt = Number(lb.paidAmount || 0);
+      const isPaid = lb.paymentStatus === 'Paid' || (totalAmt > 0 && paidAmt >= totalAmt);
+      const alreadyInFinalizedBills = directLabBilledSourceIds.has(lb._id.toString());
+      if (isPaid) {
+        if (!alreadyInFinalizedBills) paidServicesTotal += totalAmt;
+      } else {
+        if (!alreadyInFinalizedBills) {
+          totalPendingAmount += Math.max(0, totalAmt - paidAmt);
+          paidServicesTotal += paidAmt;
+        }
+      }
+    });
   }
 
   // Check IPD Admissions (Bed Charges, Consumables, Medicines)
@@ -593,7 +670,7 @@ const checkBillableItems = async (patientId) => {
 
   totalPendingAmount = Number(totalPendingAmount.toFixed(2));
   const finalizedBillsTotal = finalizedBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
-  const totalHospitalBill = Number((finalizedBillsTotal + totalPendingAmount).toFixed(2));
+  const totalHospitalBill = Number((finalizedBillsTotal + totalPendingAmount + paidServicesTotal).toFixed(2));
 
   return {
     hasItems: categories.length > 0,
@@ -711,6 +788,11 @@ const generateBillItems = async (req, res) => {
     const patient = await getPatientByUhid(req, uhid);
     if (!patient) return res.status(404).json({ message: 'Patient not found' });
 
+    const patientIds = patient.uhid
+      ? await Patient.find(tenantFilter(req, { uhid: patient.uhid })).distinct('_id')
+      : [patient._id];
+    if (patientIds.length === 0) patientIds.push(patient._id);
+
     // Fetch hospital configurations
     const settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
     const adminSettings = await IpdAdminSettings.findOne({ hospitalId: req.user.hospitalId });
@@ -720,13 +802,20 @@ const generateBillItems = async (req, res) => {
     const discountReasons = settings ? settings.discountReasons : [];
 
     // Find all finalized items to avoid duplicate billing (Final bills only for OPD/IPD/Lab)
-    const finalizedBills = await Billing.find(tenantFilter(req, { patientId: patient._id, status: 'Final' }));
+    const finalizedBills = await Billing.find(tenantFilter(req, { patientId: { $in: patientIds }, status: 'Final' }));
     const billedSourceIds = new Set();
+    const nonLabBilledSourceIds = new Set();
+    const directLabFinalBills = [];
     finalizedBills.forEach(b => {
+      if (b.billType === 'Lab') directLabFinalBills.push(b);
       if (b.items) {
         b.items.forEach(item => {
           if (item.sourceId) {
-            billedSourceIds.add(item.sourceId.toString());
+            const sid = item.sourceId.toString();
+            billedSourceIds.add(sid);
+            if (b.billType !== 'Lab') {
+              nonLabBilledSourceIds.add(sid);
+            }
           }
         });
       }
@@ -797,7 +886,7 @@ const generateBillItems = async (req, res) => {
 
     // 1. OPD Charges
     if (!billType || billType === 'All' || billType === 'OPD' || billType === 'IPD' || billType === 'SameDayTreatment') {
-      const visits = await Visit.find(tenantFilter(req, { patientId: patient._id, visitType: 'OPD' }))
+      const visits = await Visit.find(tenantFilter(req, { patientId: { $in: patientIds }, visitType: 'OPD' }))
         .populate('doctorId', 'doctorName opdFees')
         .sort({ createdAt: -1 });
 
@@ -1031,18 +1120,42 @@ const generateBillItems = async (req, res) => {
         });
       });
 
-      // Lab bills from lab module that are unpaid/partially paid
-      const labBills = await LabBill.find(tenantFilter(req, { patientId: patient._id, paymentStatus: { $ne: 'Paid' } })).sort({ createdAt: -1 });
+      // Lab bills from lab / reception module (both Paid at Reception and Pending/Partial)
+      const labBills = await LabBill.find(tenantFilter(req, { patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } })).sort({ createdAt: -1 });
       labBills.forEach(lb => {
-        if (billedSourceIds.has(lb._id.toString())) return;
-        lb.testDetails.forEach((test, tIdx) => {
+        if (nonLabBilledSourceIds.has(lb._id.toString())) return;
+        const matchedDirectBill = directLabFinalBills.find(b =>
+          b.invoiceNo === lb.billNo ||
+          (Array.isArray(b.items) && b.items.some(i => i.sourceId && i.sourceId.toString() === lb._id.toString()))
+        );
+        const totalAmt = Number(lb.totalAmount || matchedDirectBill?.grandTotal || 0);
+        const paidAmt = Number(lb.paidAmount || matchedDirectBill?.amountPaid || 0);
+        const isPaidAtReception = lb.paymentStatus === 'Paid' || matchedDirectBill?.paymentStatus === 'Paid' || (totalAmt > 0 && paidAmt >= totalAmt);
+        const testsList = Array.isArray(lb.testDetails) && lb.testDetails.length > 0
+          ? lb.testDetails
+          : (Array.isArray(matchedDirectBill?.items) && matchedDirectBill.items.length > 0
+              ? matchedDirectBill.items.map(bi => ({
+                  name: (bi.description || 'Laboratory Test').replace(/^Lab Test:\s*/i, ''),
+                  basePrice: bi.price,
+                  totalAmount: bi.total
+                }))
+              : [{ name: 'Laboratory Tests', basePrice: totalAmt, totalAmount: totalAmt }]);
+        testsList.forEach((test) => {
+          const testGross = Number(test.basePrice ?? test.totalAmount ?? totalAmt ?? 0);
+          const testNet = Number(test.totalAmount ?? test.basePrice ?? totalAmt ?? 0);
           items.push({
             category: 'Lab',
             date: fmtDate(lb.createdAt),
-            description: `Lab Bill ${lb.billNo}: ${test.name}`,
-            price: test.basePrice || 0,
+            description: `Lab Bill ${lb.billNo || lb.labId || ''}: ${test.name}`.trim(),
+            price: testGross,
+            netFee: testNet,
             quantity: 1,
-            total: test.totalAmount || test.basePrice || 0,
+            total: isPaidAtReception ? 0 : testNet,
+            originalTotal: testNet,
+            paymentStatus: lb.paymentStatus || (isPaidAtReception ? 'Paid' : 'Pending'),
+            paymentMode: lb.payments?.[0]?.paymentMethod || matchedDirectBill?.paymentMode || 'Cash',
+            paidAtReception: isPaidAtReception,
+            billNumber: lb.billNo || lb.labId || null,
             sourceId: lb._id,
             sourceModel: 'LabBill'
           });

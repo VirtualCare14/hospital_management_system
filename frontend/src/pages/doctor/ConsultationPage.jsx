@@ -1301,11 +1301,11 @@ const ConsultationPage = () => {
         </button>
       )}
 
-      {/* Master Layout (Dynamic 12-Column or 10-Column Width) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Master Layout (Dynamic 12-Column or 9-Column Width on xl+, stacked on tablet/mobile) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         
-        {/* Left Column (Dynamic: Full 12 Cols if Side Panel Closed, else 10 Cols) */}
-        <fieldset disabled={isReadOnly} className={showRightPanel ? (isReadOnly ? 'lg:col-span-10 space-y-5 border-0 p-0 m-0 transition-all duration-300' : 'lg:col-span-10 space-y-5 border-0 p-0 m-0 transition-all duration-300') : 'lg:col-span-12 space-y-5 border-0 p-0 m-0 transition-all duration-300'}>
+        {/* Left Column (Dynamic: Full 12 Cols if Side Panel Closed, else 9 Cols on xl+) */}
+        <fieldset disabled={isReadOnly} className={showRightPanel ? 'xl:col-span-9 space-y-5 border-0 p-0 m-0 min-w-0 transition-all duration-300' : 'xl:col-span-12 space-y-5 border-0 p-0 m-0 min-w-0 transition-all duration-300'}>
 
           {/* Follow-Up Patient Previous History Banner */}
           {previousConsultation && (
@@ -1534,13 +1534,14 @@ const ConsultationPage = () => {
             {/* Lab Investigations & Reports Box */}
             <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
-                <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex items-center justify-between">
-                  <span className="flex items-center gap-2">
-                    <FlaskConical className="h-5 w-5 text-orange-600" /> Lab Investigations & Reports
+                <h2 className="text-base sm:text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <FlaskConical className="h-5 w-5 text-orange-600 shrink-0" />
+                    <span>Lab Investigations & Reports</span>
                   </span>
-                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-orange-600 cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-orange-600 cursor-pointer whitespace-nowrap shrink-0">
                     <input type="checkbox" {...register('sendToLab')} />
-                    <FlaskConical className="h-4 w-4" /> Send To Lab
+                    <FlaskConical className="h-4 w-4 shrink-0" /> Send To Lab
                   </label>
                 </h2>
 
@@ -2038,22 +2039,22 @@ const ConsultationPage = () => {
 
         </fieldset>
 
-        {/* Right Column (Sticky Sidebar Panel) */}
+        {/* Right Column (Sticky Sidebar Panel on xl+, clean 2-col top grid on tablet) */}
         {showRightPanel && (
-          <div className="lg:col-span-2 space-y-3.5 lg:sticky lg:top-4 transition-all duration-300 animate-in fade-in slide-in-from-right-4">
+          <div className="xl:col-span-3 order-first xl:order-last grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-3.5 xl:sticky xl:top-4 min-w-0 transition-all duration-300 animate-in fade-in slide-in-from-right-4">
             
             {/* Card 0: Patient Info & Full Clinical Track */}
-            <div className="card p-3 bg-gradient-to-b from-orange-50/90 via-white to-orange-50/50 border border-orange-200/80 shadow-xs space-y-2">
-              <div className="flex items-center justify-between border-b border-orange-100 pb-1">
-                <span className="text-[10px] font-extrabold text-orange-600 uppercase tracking-wider">{patient.uhid}</span>
-                <div className="flex items-center gap-1.5">
+            <div className="card p-3 bg-gradient-to-b from-orange-50/90 via-white to-orange-50/50 border border-orange-200/80 shadow-xs space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-orange-100 pb-1">
+                <span className="text-[10px] font-extrabold text-orange-600 uppercase tracking-wider shrink-0">{patient.uhid}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
                   {patient.registeredBy && (
-                    <span className="text-[10px] font-bold text-gray-500">Reg: <span className="capitalize text-gray-800">{patient.registeredBy}</span></span>
+                    <span className="text-[10px] font-bold text-gray-500 truncate max-w-[140px]" title={patient.registeredBy}>Reg: <span className="capitalize text-gray-800">{patient.registeredBy}</span></span>
                   )}
                   <button
                     type="button"
                     onClick={() => setShowRightPanel(false)}
-                    className="p-0.5 text-gray-400 hover:text-orange-600 hover:bg-orange-100/60 rounded transition-colors cursor-pointer"
+                    className="p-0.5 text-gray-400 hover:text-orange-600 hover:bg-orange-100/60 rounded transition-colors cursor-pointer shrink-0"
                     title="Close Side Panel (Full Wide View)"
                   >
                     <PanelRightClose className="h-4 w-4 text-orange-600" />
@@ -2205,11 +2206,11 @@ const ConsultationPage = () => {
                 </span>
               </div>
               {symptoms.filter(s => s.symptom && s.symptom.trim()).length > 0 ? (
-                <div className="space-y-1.5">
+                  <div className="space-y-1.5">
                   {symptoms.filter(s => s.symptom && s.symptom.trim()).map((s, idx) => (
-                    <div key={idx} className="p-2 bg-orange-50/90 border border-orange-200/80 rounded-lg text-xs sm:text-sm font-black text-orange-950 flex items-center justify-between gap-1">
-                      <span className="truncate max-w-[100px]">{s.symptom}</span>
-                      {s.durationDays && <span className="text-xs bg-orange-200 text-orange-950 px-1.5 py-0.5 rounded-md font-black">{s.durationDays}d</span>}
+                    <div key={idx} className="p-2 bg-orange-50/90 border border-orange-200/80 rounded-lg text-xs sm:text-sm font-black text-orange-950 flex items-center justify-between gap-2">
+                      <span className="truncate min-w-0 flex-1">{s.symptom}</span>
+                      {s.durationDays && <span className="text-xs bg-orange-200 text-orange-950 px-1.5 py-0.5 rounded-md font-black shrink-0">{s.durationDays}d</span>}
                     </div>
                   ))}
                 </div>

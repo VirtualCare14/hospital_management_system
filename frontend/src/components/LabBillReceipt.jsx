@@ -85,8 +85,17 @@ function amountInWords(num) {
 export default function LabBillReceipt({ billData, hospitalSettings: initialHospital, onClose }) {
   const { user } = useAuth();
   const [hospital, setHospital] = useState(initialHospital || null);
+  const [letterheadMode, setLetterheadMode] = useState('system');
   const [isPrintingPdf, setIsPrintingPdf] = useState(false);
   const printAreaRef = useRef(null);
+
+  useEffect(() => {
+    if (hospital) {
+      const hasPhoto = Boolean(hospital.letterheadImageUrl);
+      const preferPhoto = hasPhoto && (hospital.letterheadType === 'photo' || hospital.letterheadType === 'image' || !hospital.useSystemLetterhead);
+      setLetterheadMode(preferPhoto ? 'photo' : 'system');
+    }
+  }, [hospital]);
 
   useEffect(() => {
     if (!hospital) {
@@ -250,10 +259,8 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
             right: 0 !important;
             width: 100% !important;
             max-width: 100% !important;
-            padding: 2mm 8mm 6mm 8mm !important;
-            padding-top: 0 !important;
+            padding: 6mm 10mm 8mm 10mm !important;
             margin: 0 !important;
-            margin-top: 0 !important;
             border: none !important;
             border-top: none !important;
             box-shadow: none !important;
@@ -277,15 +284,25 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
       <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-3xl w-full p-6 space-y-6 animate-in fade-in zoom-in-95 my-8 print:p-0 print:m-0 print:border-none print:shadow-none print:rounded-none print:w-full print:max-w-none print:space-y-0 print:static print:bg-transparent">
         
         {/* ACTION BAR (Hidden when printing) */}
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3 no-print print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 no-print print:hidden">
           <h3 className="text-base font-bold text-slate-800">Lab Bill Receipt</h3>
           <div className="flex items-center gap-2">
+            <select
+              value={letterheadMode}
+              onChange={(e) => setLetterheadMode(e.target.value)}
+              className="text-xs font-bold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-800 cursor-pointer"
+              title="Select Header Style"
+            >
+              <option value="system">System Letterhead</option>
+              <option value="photo">Photo Letterhead</option>
+            </select>
             <button
               onClick={() => window.print()}
-              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-              title="Direct Browser Print (Ctrl+P)"
+              className="px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 shadow-xs"
+              title="Print Receipt"
             >
-              Browser Print
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print</span>
             </button>
             <button
               onClick={onClose}
@@ -302,32 +319,55 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
           className="lab-receipt-print-area print-area bg-white text-slate-900 font-sans px-4 py-2 space-y-3 border-0 rounded-lg print:border-none print:p-0 print:m-0 print:w-full"
         >
           
-          {/* HEADER: Hospital details with logo from Admin module */}
-          <div className="flex items-start justify-between border-b border-slate-300 pb-3">
-            <div className="flex items-center gap-3">
-              {logoUrl && (
-                <img
-                  src={logoUrl}
-                  alt="Hospital Logo"
-                  crossOrigin="anonymous"
-                  className="h-12 w-auto object-contain shrink-0"
-                />
-              )}
-              <div>
-                <h1 className="text-lg font-extrabold text-slate-900 tracking-tight">
-                  {hospitalName}
-                </h1>
-                {hospitalPhone && (
-                  <p className="text-xs text-slate-600 font-medium mt-0.5">
-                    Phone no.: {hospitalPhone}
-                  </p>
-                )}
-                {hospital?.address && (
-                  <p className="text-xs text-slate-500">{hospital.address}</p>
-                )}
+          {/* HEADER: Hospital details / Photo Letterhead from Admin module */}
+          {(() => {
+            const rawH = Number(hospital?.letterheadHeaderHeight || 4.2);
+            const photoLhHeightPx = rawH <= 20 ? Math.round(rawH * 28) : rawH;
+            if (letterheadMode === 'photo' && hospital?.letterheadImageUrl) {
+              return (
+                <div className="border-b-2 border-slate-800 pb-3">
+                  <img
+                    src={hospital.letterheadImageUrl}
+                    alt="Hospital Letterhead"
+                    crossOrigin="anonymous"
+                    className="w-full object-contain block"
+                    style={{ width: '100%', maxHeight: `${photoLhHeightPx}px`, height: 'auto' }}
+                  />
+                </div>
+              );
+            }
+            return (
+              <div className="flex items-start justify-between gap-4 border-b-2 border-slate-800 pb-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {logoUrl && (
+                    <img
+                      src={logoUrl}
+                      alt="Hospital Logo"
+                      crossOrigin="anonymous"
+                      className="h-14 w-14 object-contain shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight leading-tight">
+                      {hospitalName}
+                    </h1>
+                    {hospital?.hospitalHeading && (
+                      <p className="text-[11px] font-bold text-slate-600 mt-0.5">{hospital.hospitalHeading}</p>
+                    )}
+                    {hospital?.address && (
+                      <p className="text-[11px] text-slate-600 mt-0.5 max-w-sm leading-snug">{hospital.address}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right text-[11px] text-slate-700 space-y-0.5 font-semibold shrink-0">
+                  {hospitalPhone && <p>Phone: {hospitalPhone}</p>}
+                  {hospital?.emailAddress && <p>Email: {hospital.emailAddress}</p>}
+                  {hospital?.website && <p>Website: {hospital.website}</p>}
+                  {hospital?.gstNumber && <p>GSTIN: {hospital.gstNumber}</p>}
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* BILL NO */}
           <div className="py-1 flex items-center justify-between">
@@ -425,11 +465,6 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
                 </span>
               </div>
             </div>
-          </div>
-
-          {/* FOOTER */}
-          <div className="pt-4 text-center text-xs font-bold text-slate-700">
-            ~~~ Thank You ~~~
           </div>
 
         </div>
