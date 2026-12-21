@@ -426,6 +426,9 @@ const createPatient = async (req, res) => {
     } else {
       uhid = await generateUhid(cleanAadhaar);
 
+      const mlcFlag = Boolean(req.body?.isMlc);
+      const mlcMarkerName = req.user?.doctorName || req.user?.username || 'Staff';
+
       patient = new Patient({
         hospitalId: resolvedHospitalId,
         uhid,
@@ -437,7 +440,11 @@ const createPatient = async (req, res) => {
         aadhaar: cleanAadhaar,
         category: category || 'General',
         referralSource: referralSource ? String(referralSource).trim() : '',
-        createdBy: req.user._id
+        createdBy: req.user._id,
+        isMlc: mlcFlag,
+        mlcMarkedBy: mlcFlag ? req.user._id : null,
+        mlcMarkedByName: mlcFlag ? mlcMarkerName : '',
+        mlcMarkedAt: mlcFlag ? new Date() : null
       });
 
       await patient.save();
@@ -751,8 +758,30 @@ const getPatients = async (req, res) => {
 
     const patients = await Patient.find(query).sort({ createdAt: -1 });
 
+    const MlcCase = require('../models/MlcCase');
+    const patIds = patients.map(p => p._id);
+    const mlcCases = patIds.length > 0
+      ? await MlcCase.find({ hospitalId: req.user.hospitalId, patientId: { $in: patIds } })
+          .select('patientId status isSigned mlcNumber')
+          .lean()
+      : [];
+    const mlcByPatient = new Map();
+    for (const mc of mlcCases) {
+      if (mc.patientId && !mlcByPatient.has(String(mc.patientId))) {
+        mlcByPatient.set(String(mc.patientId), mc);
+      }
+    }
+
     const patientsWithVisits = await Promise.all(
       patients.map(async (pat) => {
+        const linkedMlc = mlcByPatient.get(String(pat._id)) || null;
+        const isMlcFlagged = Boolean(pat.isMlc || linkedMlc);
+        let mlcDocStatus = null;
+        if (linkedMlc) {
+          mlcDocStatus = (linkedMlc.isSigned || linkedMlc.status === 'Closed') ? 'Completed' : 'In Progress';
+        } else if (isMlcFlagged) {
+          mlcDocStatus = 'Documentation Pending';
+        }
         const latestVisit = await Visit.findOne(tenantQuery(req, { patientId: pat._id }))
           .populate('doctorId', 'doctorName username department opdFees')
           .populate('createdBy', 'username doctorName role')
@@ -774,6 +803,8 @@ const getPatients = async (req, res) => {
 
         return {
           ...pat.toObject(),
+          isMlc: isMlcFlagged,
+          mlcDocStatus,
           department: latestVisit?.department || '',
           doctorId: latestVisit?.doctorId || null,
           appointmentDate: latestVisit?.appointmentDate || '',

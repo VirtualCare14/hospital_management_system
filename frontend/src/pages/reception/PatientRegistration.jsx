@@ -225,6 +225,7 @@ const PatientRegistration = () => {
   const [isAddingDept, setIsAddingDept] = useState(false);
   const [newDeptName, setNewDeptName] = useState('');
   const [creatingDept, setCreatingDept] = useState(false);
+  const [isMlc, setIsMlc] = useState(false);
 
   // Authoritative slot states
   const [visitingAvailableSlots, setVisitingAvailableSlots] = useState([]);
@@ -903,13 +904,15 @@ const PatientRegistration = () => {
         visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
           ? 'Same Day Treatment'
           : 'OPD',
-        temperature: !isNaN(tempVal) ? ((tempVal - 32) * 5 / 9).toFixed(1) : undefined
+        temperature: !isNaN(tempVal) ? ((tempVal - 32) * 5 / 9).toFixed(1) : undefined,
+        isMlc: Boolean(isMlc)
       };
       const { data: res } = await client.post('/patients/create', payload);
       toast.success(res.message);
       setRegisteredPatient(res.patient);
       setShowReceipt(true);
       reset();
+      setIsMlc(false);
       setSplitAmount1('');
       setSplitAmount2('');
       lastBpValueRef.current = '';
@@ -1359,6 +1362,17 @@ const PatientRegistration = () => {
                   <option value="Camp / Health Checkup">Camp / Health Checkup</option>
                 </select>
               </Field>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl border border-red-200 bg-red-50/40 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isMlc}
+                  onChange={(e) => setIsMlc(e.target.checked)}
+                  className="h-4 w-4 rounded border-red-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                />
+                <span className="text-xs font-black text-red-900">MLC Case</span>
+                <span className="text-[11px] text-red-700 font-medium">(Mark for Doctor MLC Documentation)</span>
+              </label>
             </div>
           </div>
 

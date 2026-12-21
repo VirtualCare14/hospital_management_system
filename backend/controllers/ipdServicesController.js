@@ -174,7 +174,7 @@ const getIpdPatientList = async (req, res) => {
     }
 
     const admissions = await IpdAdmission.find(query)
-      .populate('patientId', 'patientName uhid mobile dob gender address')
+      .populate('patientId', 'patientName uhid mobile dob gender address isMlc')
       .populate('roomId', 'roomType')
       .populate('bedId', 'bedNumber bedType pricePerDay')
       .populate('doctorInCharge', 'doctorName username specialization')
@@ -193,12 +193,46 @@ const getIpdPatientList = async (req, res) => {
       );
     }
 
+    const MlcCase = require('../models/MlcCase');
+    const admissionIds = filteredAdmissions.map(a => a._id);
+    const patientIdsForMlc = filteredAdmissions.map(a => a.patientId?._id || a.patientId).filter(Boolean);
+    const mlcCases = (admissionIds.length > 0 || patientIdsForMlc.length > 0)
+      ? await MlcCase.find({
+          hospitalId: req.user.hospitalId,
+          $or: [
+            { admissionId: { $in: admissionIds } },
+            { patientId: { $in: patientIdsForMlc } }
+          ]
+        }).select('_id mlcNumber status isSigned admissionId patientId').lean()
+      : [];
+
+    const mlcByAdmission = new Map();
+    const mlcByPatient = new Map();
+    for (const mc of mlcCases) {
+      if (mc.admissionId) mlcByAdmission.set(String(mc.admissionId), mc);
+      if (mc.patientId && !mlcByPatient.has(String(mc.patientId))) mlcByPatient.set(String(mc.patientId), mc);
+    }
+
+    const userRole = req.user?.role?.toLowerCase?.().trim?.() || '';
+    const canSeeMlcRef = ['admin', 'doctor', 'ipd'].includes(userRole);
+
     const admissionsWithOt = await Promise.all(
       filteredAdmissions.map(async (adm) => {
         const otStatus = await checkAndAutoCompleteIpdOt(adm._id);
+        const linkedMlc = mlcByAdmission.get(String(adm._id)) || mlcByPatient.get(String(adm.patientId?._id || adm.patientId)) || null;
+        const isMlcFlagged = Boolean(adm.isMlc || adm.patientId?.isMlc || linkedMlc);
+        let mlcDocStatus = null;
+        if (linkedMlc) {
+          mlcDocStatus = (linkedMlc.isSigned || linkedMlc.status === 'Closed') ? 'Completed' : 'In Progress';
+        } else if (isMlcFlagged) {
+          mlcDocStatus = 'Documentation Pending';
+        }
         return {
           ...adm.toObject(),
-          otStatus
+          otStatus,
+          isMlc: isMlcFlagged,
+          mlcDocStatus,
+          ...(canSeeMlcRef && linkedMlc ? { mlcCaseId: linkedMlc._id, mlcNumber: linkedMlc.mlcNumber } : {})
         };
       })
     );
@@ -234,7 +268,7 @@ const getIpdPatientList = async (req, res) => {
 const getIpdPatientDetails = async (req, res) => {
   try {
     const admission = await IpdAdmission.findOne(tenantFilter(req, { _id: req.params.id }))
-      .populate('patientId', 'patientName uhid mobile dob gender address aadhaar')
+      .populate('patientId', 'patientName uhid mobile dob gender address aadhaar isMlc')
       .populate('roomId', 'roomType description')
       .populate('bedId', 'bedNumber bedType pricePerDay')
       .populate('doctorInCharge', 'doctorName username specialization')
@@ -252,10 +286,41 @@ const getIpdPatientDetails = async (req, res) => {
       consultationStatus: 'completed'
     }).sort({ createdAt: -1 });
 
+    const MlcCase = require('../models/MlcCase');
+    const linkedMlc = await MlcCase.findOne({
+      hospitalId: req.user.hospitalId,
+      $or: [
+        { admissionId: admission._id },
+        { patientId: admission.patientId?._id || admission.patientId }
+      ]
+    }).select('_id mlcNumber status isSigned mlcDateTime').lean();
+
+    const isMlcFlagged = Boolean(admission.isMlc || admission.patientId?.isMlc || linkedMlc);
+    let mlcDocStatus = null;
+    if (linkedMlc) {
+      mlcDocStatus = (linkedMlc.isSigned || linkedMlc.status === 'Closed') ? 'Completed' : 'In Progress';
+    } else if (isMlcFlagged) {
+      mlcDocStatus = 'Documentation Pending';
+    }
+
+    const userRole = req.user?.role?.toLowerCase?.().trim?.() || '';
+    const canSeeMlcRef = ['admin', 'doctor', 'ipd'].includes(userRole);
+
     const admissionObj = {
       ...admission.toObject(),
       otStatus,
-      allergyDetails: latestConsultation?.vitals?.drugAllergy || 'No known allergies'
+      allergyDetails: latestConsultation?.vitals?.drugAllergy || 'No known allergies',
+      isMlc: isMlcFlagged,
+      mlcDocStatus,
+      ...(canSeeMlcRef && linkedMlc ? {
+        mlcSummary: {
+          _id: linkedMlc._id,
+          mlcNumber: linkedMlc.mlcNumber,
+          status: linkedMlc.status,
+          isSigned: Boolean(linkedMlc.isSigned),
+          mlcDateTime: linkedMlc.mlcDateTime
+        }
+      } : {})
     };
 
     res.status(200).json(admissionObj);

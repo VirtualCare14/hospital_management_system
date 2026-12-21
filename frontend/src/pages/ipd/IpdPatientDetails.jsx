@@ -33,6 +33,7 @@ import {
   List,
   DollarSign,
   Search,
+  ShieldAlert,
   Filter,
   X,
   Scissors,
@@ -44,7 +45,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import client from '../../api/client';
 import { formatUhid } from '../../utils/uhid';
-import { formatDateIST, formatTimeIST } from '../../utils/dateFormat';
+import { formatDate, formatDateIST, formatTimeIST } from '../../utils/dateFormat';
 import IpdMedicationChartContent from './IpdMedicationChartContent.jsx';
 import IpdInsuranceSection from '../../components/ipd/IpdInsuranceSection.jsx';
 
@@ -110,6 +111,7 @@ const TABS = [
   { id: 'pharmacy-requests', label: 'Pharmacy Requests', icon: Pill },
   { id: 'ot-records', label: 'OT Records', icon: Scissors },
   { id: 'discharge-records', label: 'Discharge Records', icon: DoorOpen },
+  { id: 'mlc-management', label: 'MLC Management', icon: ShieldAlert },
   { id: 'timeline', label: 'Timeline', icon: List },
 ];
 
@@ -137,6 +139,20 @@ const IpdPatientDetails = () => {
   const [admission, setAdmission] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'patient-info');
+  const userRole = user?.role?.toLowerCase?.().trim?.() || '';
+  const canAccessMlcTab = ['doctor', 'admin', 'ipd'].includes(userRole);
+  const [mlcIncidentType, setMlcIncidentType] = useState('RTA');
+  const [mlcIncidentPlace, setMlcIncidentPlace] = useState('');
+  const [mlcIncidentDateTime, setMlcIncidentDateTime] = useState('');
+  const [mlcBriefHistory, setMlcBriefHistory] = useState('');
+  const [creatingMlc, setCreatingMlc] = useState(false);
+  const [mlcDoctors, setMlcDoctors] = useState([]);
+  const [selectedMlcDoctorId, setSelectedMlcDoctorId] = useState('');
+  const [mlcIdempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `mlc-det-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
 
   const [serviceCategory, setServiceCategory] = useState('consumables');
   const [dashboard, setDashboard] = useState(null);
@@ -415,6 +431,19 @@ const IpdPatientDetails = () => {
     if (activeTab === 'ot-records') loadOtRecords();
     if (activeTab === 'discharge-records') loadDischargeRecords();
     if (activeTab === 'pharmacy-requests') { loadPharmacyRequests(); loadPharmacyMeds(); }
+    if (activeTab === 'mlc-management' && canAccessMlcTab && userRole !== 'doctor') {
+      client.get('/admin/doctors').then(({ data }) => {
+        const rawList = Array.isArray(data) ? data : (data?.doctors || []);
+        const list = rawList.filter((d) => !d.role || d.role.toLowerCase() === 'doctor');
+        setMlcDoctors(list);
+        const defaultDocId = String(admission?.doctorInCharge?._id || admission?.doctorInCharge || '');
+        if (defaultDocId && list.some(d => String(d._id) === defaultDocId)) {
+          setSelectedMlcDoctorId(defaultDocId);
+        } else {
+          setSelectedMlcDoctorId('');
+        }
+      }).catch(() => {});
+    }
   }, [activeTab, loadConsumables, loadMedicines, loadReceivedMedicines, loadLabTests, loadBilling, loadDashboard, loadTimeline, loadOtRecords, loadDischargeRecords, loadPharmacyRequests, loadPharmacyMeds]);
 
   useEffect(() => {
@@ -738,6 +767,19 @@ const IpdPatientDetails = () => {
               {patientAge && (<><span>•</span><span>{patientAge} years</span></>)}
               <span>•</span>
               <div className="flex items-center gap-1"><Phone className="h-3.5 w-3.5 text-gray-400" />{patient.mobile || 'N/A'}</div>
+              {(admission.isMlc || admission.mlcDocStatus) && (
+                <>
+                  <span>•</span>
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[11px] font-black uppercase">
+                    MLC CASE
+                  </span>
+                  {admission.mlcDocStatus && (
+                    <span className="px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200 text-[11px] font-bold">
+                      {admission.mlcDocStatus}
+                    </span>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -745,7 +787,7 @@ const IpdPatientDetails = () => {
 
       {/* Tab Navigation */}
       <div className="flex border-b border-orange-200 gap-1 overflow-x-auto">
-        {TABS.map(tab => (
+        {TABS.filter((tab) => tab.id !== 'mlc-management' || canAccessMlcTab).map(tab => (
           <button key={tab.id} onClick={() => setActiveTab(tab.id)}
             className={`flex items-center gap-2 px-4 py-3 text-sm font-bold border-b-2 transition-all whitespace-nowrap ${activeTab === tab.id ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
             <tab.icon className="h-4 w-4" /> {tab.label}
@@ -1350,6 +1392,174 @@ const IpdPatientDetails = () => {
       )}
 
       {/* TAB: Timeline */}
+      {/* TAB: MLC Management (Doctor / Authorized Medico-Legal Roles Only) */}
+      {activeTab === 'mlc-management' && canAccessMlcTab && (
+        <div className="card p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="h-5 w-5 text-red-600" />
+              <div>
+                <h3 className="font-extrabold text-gray-900 text-base">Medico-Legal Case (MLC) Management</h3>
+                <p className="text-xs text-gray-500">
+                  Patient UHID ({formatUhid(patient.uhid)}) and IPD Admission ({admission.ipdNumber}) are automatically linked.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {admission.isMlc && (
+                <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 border border-red-300 text-xs font-black">
+                  MLC CASE
+                </span>
+              )}
+              <span className="px-2.5 py-1 rounded-full bg-orange-50 text-orange-800 border border-orange-200 text-xs font-bold">
+                {admission.mlcDocStatus || 'Not Marked'}
+              </span>
+            </div>
+          </div>
+
+          {admission.mlcMarkedByName && (
+            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-700">
+              Marked as MLC by <strong>{admission.mlcMarkedByName}</strong>
+              {admission.mlcMarkedAt ? ` on ${formatDate(admission.mlcMarkedAt)}` : ''}
+            </div>
+          )}
+
+          {admission.mlcSummary ? (
+            <div className="p-5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <span className="text-gray-500 font-semibold">MLC Number</span>
+                  <div className="font-mono font-black text-red-700 text-sm">{admission.mlcSummary.mlcNumber}</div>
+                </div>
+                <div>
+                  <span className="text-gray-500 font-semibold">MLC Status</span>
+                  <div className="font-bold text-gray-900">{admission.mlcSummary.status}</div>
+                </div>
+                <div>
+                  <span className="text-gray-500 font-semibold">MLR Signed</span>
+                  <div className="font-bold text-gray-900">{admission.mlcSummary.isSigned ? 'Yes (Locked)' : 'Pending'}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate(`/ipd/mlc/${admission.mlcSummary._id}`)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs cursor-pointer"
+              >
+                <ShieldAlert className="h-4 w-4" />
+                <span>Open Complete MLC Documentation &amp; MLR</span>
+              </button>
+            </div>
+          ) : (
+            <div className="p-5 rounded-2xl bg-red-50/30 border border-red-200 space-y-4 text-xs">
+              <div className="font-bold text-gray-900">
+                No MLC record created yet for this admission. Create the MLC record below to begin doctor examination, injury documentation, police intimation, evidence custody, and MLR PDF generation.
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block">
+                  <span className="text-gray-700 font-bold">Incident Type *</span>
+                  <select
+                    value={mlcIncidentType}
+                    onChange={(e) => setMlcIncidentType(e.target.value)}
+                    className="mt-1 input h-10 text-xs bg-white border-gray-300"
+                  >
+                    <option value="RTA">RTA</option>
+                    <option value="Assault">Assault</option>
+                    <option value="Poisoning">Poisoning</option>
+                    <option value="Burn">Burn</option>
+                    <option value="Fall">Fall</option>
+                    <option value="Suicide/Self-Harm">Suicide/Self-Harm</option>
+                    <option value="Animal Bite">Animal Bite</option>
+                    <option value="Industrial">Industrial</option>
+                    <option value="Unknown">Unknown</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-gray-700 font-bold">Incident Date &amp; Time</span>
+                  <input
+                    type="datetime-local"
+                    value={mlcIncidentDateTime}
+                    onChange={(e) => setMlcIncidentDateTime(e.target.value)}
+                    className="mt-1 input h-10 text-xs bg-white border-gray-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-gray-700 font-bold">Incident Place</span>
+                  <input
+                    type="text"
+                    placeholder="Location of incident"
+                    value={mlcIncidentPlace}
+                    onChange={(e) => setMlcIncidentPlace(e.target.value)}
+                    className="mt-1 input h-10 text-xs bg-white border-gray-300"
+                  />
+                </label>
+                {userRole !== 'doctor' && (
+                  <label className="block sm:col-span-3">
+                    <span className="text-gray-700 font-bold">Examining Doctor (Optional)</span>
+                    <select
+                      value={selectedMlcDoctorId}
+                      onChange={(e) => setSelectedMlcDoctorId(e.target.value)}
+                      className="mt-1 input h-10 text-xs bg-white border-gray-300"
+                    >
+                      <option value="">Assign later / Unassigned</option>
+                      {mlcDoctors.map((d) => (
+                        <option key={d._id} value={d._id}>
+                          Dr. {d.doctorName || d.username}{d.department ? ` (${d.department})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="block sm:col-span-3">
+                  <span className="text-gray-700 font-bold">Brief Clinical History</span>
+                  <textarea
+                    rows={2}
+                    placeholder="Brief history of incident..."
+                    value={mlcBriefHistory}
+                    onChange={(e) => setMlcBriefHistory(e.target.value)}
+                    className="mt-1 input py-2 text-xs bg-white border-gray-300"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={creatingMlc}
+                  onClick={async () => {
+                    setCreatingMlc(true);
+                    try {
+                      const { data: mlcRes } = await client.post('/mlc/cases', {
+                        patientId: patient._id,
+                        admissionId: admission._id,
+                        incidentType: mlcIncidentType,
+                        ...(mlcIncidentDateTime ? { incidentDateTime: new Date(mlcIncidentDateTime).toISOString() } : {}),
+                        incidentPlace: mlcIncidentPlace.trim(),
+                        briefHistory: mlcBriefHistory.trim(),
+                        ...(userRole === 'doctor' && (user?._id || user?.id)
+                          ? { examiningDoctorId: user._id || user.id }
+                          : (selectedMlcDoctorId ? { examiningDoctorId: selectedMlcDoctorId } : {})),
+                        idempotencyKey: mlcIdempotencyKey
+                      });
+                      toast.success(`MLC Created: ${mlcRes?.mlcCase?.mlcNumber || 'Success'}`);
+                      const { data: refreshed } = await client.get(`/ipd/patients/${id}`);
+                      setAdmission(refreshed);
+                    } catch (err) {
+                      toast.error(err.response?.data?.message || 'Failed to create MLC case.');
+                    } finally {
+                      setCreatingMlc(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
+                >
+                  {creatingMlc ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  <span>{creatingMlc ? 'Creating MLC...' : 'Create MLC'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'timeline' && (
         <div className="card overflow-hidden">
           <div className="p-4 border-b border-orange-100 bg-orange-50/30">

@@ -234,6 +234,24 @@ const DoctorPatientList = () => {
                     <td className="p-3 font-bold text-orange-700">{patient.uhid}</td>
                     <td className="p-3">
                       <span className="font-bold text-gray-950 block">{patient.patientName}</span>
+                      {(patient.isMlc || patient.mlcDocStatus) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-black uppercase">
+                            MLC CASE
+                          </span>
+                          {patient.mlcDocStatus && (
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              patient.mlcDocStatus === 'Completed'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : patient.mlcDocStatus === 'In Progress'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-red-50 text-red-700 border-red-200'
+                            }`}>
+                              {patient.mlcDocStatus}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {patient.registeredBy && patient.registeredBy !== 'N/A' && (
                         <span className="text-[10px] text-gray-500 font-bold block mt-0.5">
                           Registered by: <span className="capitalize text-orange-600">{patient.registeredBy}</span>

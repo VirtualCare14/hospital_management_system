@@ -99,7 +99,24 @@ const patientSchema = new mongoose.Schema({
   abhaAuthMethods: [{
     type: String,
     trim: true
-  }]
+  }],
+  isMlc: {
+    type: Boolean,
+    default: false
+  },
+  mlcMarkedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  mlcMarkedByName: {
+    type: String,
+    default: ''
+  },
+  mlcMarkedAt: {
+    type: Date,
+    default: null
+  }
 }, { timestamps: true });
 
 // Index for efficient Aadhaar and ABHA lookups

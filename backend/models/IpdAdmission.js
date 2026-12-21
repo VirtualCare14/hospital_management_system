@@ -71,6 +71,23 @@ const ipdAdmissionSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  isMlc: {
+    type: Boolean,
+    default: false
+  },
+  mlcMarkedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  mlcMarkedByName: {
+    type: String,
+    default: ''
+  },
+  mlcMarkedAt: {
+    type: Date,
+    default: null
+  },
   bedHistory: [{
     roomId: { type: mongoose.Schema.Types.ObjectId, ref: 'Room' },
     bedId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bed' },

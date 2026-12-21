@@ -55,7 +55,7 @@ const getDoctorAdmissionFilter = async (hospitalId, targetDoctorId) => {
 // @access  Private
 const admitPatient = async (req, res) => {
   try {
-    const { patientId, roomId, bedId, doctorInCharge, referredDoctor, admissionDate, status, isSameDayCare, provisionalDiagnosis } = req.body;
+    const { patientId, roomId, bedId, doctorInCharge, referredDoctor, admissionDate, status, isSameDayCare, provisionalDiagnosis, isMlc } = req.body;
 
     if (!patientId || !doctorInCharge) {
       return res.status(400).json({ message: 'Patient and doctor in charge are required' });
@@ -135,6 +135,10 @@ const admitPatient = async (req, res) => {
     }
 
     // Create IPD Admission record
+    const mlcFlag = Boolean(isMlc);
+    const mlcMarkerName = req.user?.doctorName || req.user?.username || 'Staff';
+    const mlcNow = mlcFlag ? new Date() : null;
+
     const newAdmission = new IpdAdmission({
       hospitalId: req.user.hospitalId,
       patientId,
@@ -148,6 +152,10 @@ const admitPatient = async (req, res) => {
       status: status || (bedId ? 'Admitted' : 'Pending Allocation'),
       isSameDayCare: !!isSameDayCare,
       provisionalDiagnosis: provisionalDiagnosis || '',
+      isMlc: mlcFlag,
+      mlcMarkedBy: mlcFlag ? req.user._id : null,
+      mlcMarkedByName: mlcFlag ? mlcMarkerName : '',
+      mlcMarkedAt: mlcNow,
       bedHistory: (bedId && roomId && bed) ? [{
         roomId: roomId,
         bedId: bedId,
@@ -157,6 +165,20 @@ const admitPatient = async (req, res) => {
     });
 
     const savedAdmission = await newAdmission.save();
+
+    if (mlcFlag) {
+      await Patient.updateOne(
+        { _id: patientId, hospitalId: req.user.hospitalId, isMlc: { $ne: true } },
+        {
+          $set: {
+            isMlc: true,
+            mlcMarkedBy: req.user._id,
+            mlcMarkedByName: mlcMarkerName,
+            mlcMarkedAt: mlcNow
+          }
+        }
+      );
+    }
 
     // Link and update pending referral if any
     if (pendingReferral) {
@@ -472,12 +494,64 @@ const updateAdmissionDate = async (req, res) => {
   }
 };
 
+const updateAdmissionMlcFlag = async (req, res) => {
+  try {
+    const role = req.user?.role?.toLowerCase?.().trim?.() || '';
+    if (!['admin', 'reception', 'ipd', 'doctor'].includes(role)) {
+      return res.status(403).json({ message: 'Access denied: Not authorized to update MLC identification flag.' });
+    }
+
+    const { isMlc } = req.body || {};
+    if (typeof isMlc !== 'boolean') {
+      return res.status(400).json({ message: 'isMlc boolean is required.' });
+    }
+
+    const admission = await IpdAdmission.findOne(tenantFilter(req, { _id: req.params.id }));
+    if (!admission) {
+      return res.status(404).json({ message: 'Admission record not found' });
+    }
+
+    const markerName = req.user?.doctorName || req.user?.username || 'Staff';
+    const now = new Date();
+    admission.isMlc = isMlc;
+    admission.mlcMarkedBy = isMlc ? req.user._id : null;
+    admission.mlcMarkedByName = isMlc ? markerName : '';
+    admission.mlcMarkedAt = isMlc ? now : null;
+    await admission.save();
+
+    if (isMlc) {
+      await Patient.updateOne(
+        { _id: admission.patientId, hospitalId: req.user.hospitalId, isMlc: { $ne: true } },
+        {
+          $set: {
+            isMlc: true,
+            mlcMarkedBy: req.user._id,
+            mlcMarkedByName: markerName,
+            mlcMarkedAt: now
+          }
+        }
+      );
+    }
+
+    return res.status(200).json({
+      message: isMlc ? 'Patient marked as MLC Case.' : 'MLC Case identification removed.',
+      isMlc: admission.isMlc,
+      mlcMarkedByName: admission.mlcMarkedByName,
+      mlcMarkedAt: admission.mlcMarkedAt
+    });
+  } catch (error) {
+    console.error('Update Admission MLC Flag Error:', error);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
 module.exports = {
   admitPatient,
   getAdmissions,
   dischargePatient,
   allocateBed,
   changeBed,
-  updateAdmissionDate
+  updateAdmissionDate,
+  updateAdmissionMlcFlag
 };
 
