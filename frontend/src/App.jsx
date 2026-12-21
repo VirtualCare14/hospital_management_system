@@ -60,6 +60,8 @@ import DialysisRecordForm from './pages/same-day-care/DialysisRecordForm.jsx';
 import BillingPage from './pages/billing/BillingPage.jsx';
 import DoctorIpdPatients from './pages/doctor/DoctorIpdPatients.jsx';
 import IpdMedicationChart from './pages/ipd/IpdMedicationChart.jsx';
+import MlcRegister from './pages/ipd/MlcRegister.jsx';
+import MlcCaseDetails from './pages/ipd/MlcCaseDetails.jsx';
 
 function App() {
   const { loading } = useAuth();
@@ -133,6 +135,10 @@ function App() {
             <Route path="/ipd/patient/:id" element={<IpdPatientDetails />} />
             <Route path="/ipd/discharge/:id" element={<IpdDischargeForm />} />
             <Route path="/ipd/chart/:id" element={<IpdMedicationChart />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['admin', 'ipd', 'doctor', 'nursing']} requiredModule={5} />}>
+            <Route path="/ipd/mlc" element={<MlcRegister />} />
+            <Route path="/ipd/mlc/:id" element={<MlcCaseDetails />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['admin', 'reception', 'ipd']} requiredModule={5} />}>
             <Route path="/ipd/admission" element={<IpdAdmission />} />

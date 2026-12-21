@@ -21,7 +21,8 @@ import {
   ChevronLeft,
   ChevronRight,
   UserCheck,
-  UserPlus
+  UserPlus,
+  ShieldAlert
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useHeader } from '../../context/HeaderContext';
@@ -34,6 +35,8 @@ const IpdAdmission = () => {
   const [admissions, setAdmissions] = useState([]);
   const [loadingAdmissions, setLoadingAdmissions] = useState(false);
   const [activeTab, setActiveTab] = useState('admit-existing'); // 'admit-existing' or 'admit-new'
+  const canRegisterMlc = ['admin', 'ipd', 'reception', 'doctor'].includes(user?.role?.toLowerCase?.().trim?.() || '');
+  const [isMlcCase, setIsMlcCase] = useState(false);
   
   // Popup Admission Modal State
   const [isAdmissionModalOpen, setIsAdmissionModalOpen] = useState(false);
@@ -691,6 +694,7 @@ const IpdAdmission = () => {
     }
 
     let finalPatientId = null;
+    let createdVisitId = null;
 
     if (activeTab === 'admit-existing') {
       if (!selectedPatient) {
@@ -714,12 +718,14 @@ const IpdAdmission = () => {
           gender: newPatientGender,
           address: newPatientAddress || '',
           isEmergency: true,
+          isMlc: Boolean(isMlcCase),
           doctorId: selectedDoctorId,
           department: 'Emergency'
         };
 
         const { data: regRes } = await client.post('/patients/create', regPayload);
         finalPatientId = regRes.patient.patientId || regRes.patient._id;
+        createdVisitId = regRes.patient.patientId ? regRes.patient._id : null;
       } catch (err) {
         toast.error(err.response?.data?.message || 'Failed to register emergency patient.');
         return;
@@ -745,7 +751,8 @@ const IpdAdmission = () => {
         referredDoctor: referredDoctorId || undefined,
         status: selectedStatus,
         admissionDate: finalAdmissionIsoDate,
-        provisionalDiagnosis: provisionalDiagnosis
+        provisionalDiagnosis: provisionalDiagnosis,
+        isMlc: Boolean(isMlcCase)
       };
 
       const { data } = await client.post('/ipd/admit', admitPayload);
@@ -767,6 +774,9 @@ const IpdAdmission = () => {
       } else {
         toast.success(data.message || 'Patient admitted successfully!');
       }
+
+      // Reset MLC flag checkbox
+      setIsMlcCase(false);
 
       // Update referral status if this was from a referral
       if (selectedReferral) {
@@ -1689,6 +1699,23 @@ const IpdAdmission = () => {
                   </label>
                 </div>
               </div>
+
+              {/* Simple MLC Case Identification Checkbox (Reception marks flag; Doctor completes documentation) */}
+              {canRegisterMlc && (
+                <div className="card p-4 bg-red-50/40 rounded-xl border border-red-200">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isMlcCase}
+                      onChange={(e) => setIsMlcCase(e.target.checked)}
+                      className="h-4 w-4 rounded border-red-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                    />
+                    <ShieldAlert className="h-4 w-4 text-red-600 shrink-0" />
+                    <span className="text-xs font-black text-red-900">MLC Case</span>
+                    <span className="text-[11px] text-red-700 font-medium">(Marks patient for Doctor MLC Documentation)</span>
+                  </label>
+                </div>
+              )}
 
               <div className="pt-2">
                 <button 
