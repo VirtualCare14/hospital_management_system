@@ -2000,7 +2000,6 @@ const PatientRegistration = () => {
                   />
                 </Field>
               </div>
-              )
             </div>
           )}
         </div>

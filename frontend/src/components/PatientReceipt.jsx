@@ -176,6 +176,24 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     documentTitle = 'PRESCRIPTION';
   }
 
+  const renderBulletLines = (rawText) => {
+    const lines = String(rawText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return null;
+    return (
+      <div style={{ margin: '2px 0 0 0', paddingLeft: '4px', fontSize: '10px', lineHeight: '1.45', color: '#000000' }}>
+        {lines.map((line, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '5px', marginBottom: '2px', color: '#000000' }}>
+            <span style={{ fontWeight: '900', color: '#000000', flexShrink: 0 }}>•</span>
+            <span style={{ color: '#000000' }}>{line}</span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   // Paper reuse architecture:
   // Only hide the digital header, PRESCRIPTION heading, patient details box, and vitals table
   // when reuseReceptionPaper is explicitly enabled (true).
@@ -894,12 +912,12 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               </div>
 
               {/* TWO-COLUMN PRESCRIPTION ARCHITECTURE: Patient Info, Clinical Details & Vitals */}
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
                 {/* LEFT COLUMN: Clinical Content & Medicines */}
                 <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
                   {/* Patient Info */}
-                  <div style={{ marginBottom: '6px', padding: '5px 7px', border: '1px solid #000', borderRadius: '2px' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 3px 0', fontSize: '10.5px', textDecoration: 'underline' }}>
+                  <div style={{ marginBottom: '6px', padding: '5px 7px', border: '1px solid #000', borderRadius: '2px', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                       {t(activeLang, 'patientInfo')} & Appointment Details
                     </p>
                     <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '1.5px' }}>
@@ -949,50 +967,46 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                   {/* Diagnosis */}
                   {prescription?.diagnosisRemark && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>{t(activeLang, 'diagnosis')}:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                        {translateClinicalText(prescription.diagnosisRemark, activeLang)}
-                      </p>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>{t(activeLang, 'diagnosis')}:</p>
+                      {renderBulletLines(translateClinicalText(prescription.diagnosisRemark, activeLang))}
                     </div>
                   )}
 
                   {/* Advice */}
                   {prescription?.patientAdvice && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>Advice for the Patient:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                        {translateClinicalText(prescription.patientAdvice, activeLang)}
-                      </p>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Advice for the Patient:</p>
+                      {renderBulletLines(translateClinicalText(prescription.patientAdvice, activeLang))}
                     </div>
                   )}
 
                   {/* Tests */}
                   {prescription?.tests && prescription.tests.length > 0 && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>Lab Investigations & Reports:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38' }}>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Lab Investigations & Reports:</p>
+                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.45', color: '#000' }}>
                         {prescription.tests.join(', ')}
                       </p>
                     </div>
                   )}
 
                   {/* Medicines table (first 6 items) */}
-                  <div style={{ marginBottom: '8px', width: '100%', boxSizing: 'border-box' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 3px 0', fontSize: '10.5px', textDecoration: 'underline' }}>
+                  <div style={{ marginBottom: '10px', width: '100%', boxSizing: 'border-box' }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 6px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                       {t(activeLang, 'medicines')}:
                     </p>
-                    <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '9.5px', lineHeight: '1.3', border: '1px solid #000', boxSizing: 'border-box' }}>
+                    <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '10px', lineHeight: '1.45', border: '1px solid #000', color: '#000', boxSizing: 'border-box' }}>
                       <thead>
-                        <tr style={{ backgroundColor: '#e8e8e8' }}>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '4%' }}>#</th>
-                          <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Dose</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '9%' }}>Duration</th>
-                          <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
-                          <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Qty</th>
+                        <tr style={{ backgroundColor: '#e8e8e8', color: '#000' }}>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '4%' }}>#</th>
+                          <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Dose</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '9%' }}>Duration</th>
+                          <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
+                          <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Qty</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1017,18 +1031,18 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
                           return (
-                            <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7' }}>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{index + 1}</td>
-                              <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#4a5568', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{item.dose !== undefined ? item.dose : '1'}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9px' }}>{frequencyStr}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center' }}>
+                            <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7', color: '#000' }}>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{index + 1}</td>
+                              <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{item.dose !== undefined ? item.dose : '1'}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9.5px', color: '#000' }}>{frequencyStr}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center', color: '#000' }}>
                                 {durationStr}
                               </td>
-                              <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
-                              <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold' }}>{displayQty}</td>
+                              <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
+                              <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: '#000' }}>{displayQty}</td>
                             </tr>
                           );
                         })}
@@ -1039,7 +1053,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
 
                 {/* RIGHT COLUMN: Vitals Section Aligned with Clinical Content */}
                 {printOptions.printVitals !== false && (
-                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
+                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
                     {renderVitalsTable(true)}
                     {/* renderVitalsTable(false) */}
                   </div>
@@ -1098,21 +1112,21 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
 
               {/* Remaining Medicines Table */}
               <div style={{ marginBottom: '10px', width: '100%', boxSizing: 'border-box' }}>
-                <p style={{ fontWeight: 'bold', margin: '0 0 3px 0', fontSize: '10.5px', textDecoration: 'underline' }}>
+                <p style={{ fontWeight: 'bold', margin: '0 0 6px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                   {t(activeLang, 'medicines')} (Continued):
                 </p>
-                <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '9.5px', lineHeight: '1.3', border: '1px solid #000', boxSizing: 'border-box' }}>
+                <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '10px', lineHeight: '1.45', border: '1px solid #000', color: '#000', boxSizing: 'border-box' }}>
                   <thead>
-                    <tr style={{ backgroundColor: '#e8e8e8' }}>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '4%' }}>#</th>
-                      <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Dose</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '9%' }}>Duration</th>
-                      <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
-                      <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Qty</th>
+                    <tr style={{ backgroundColor: '#e8e8e8', color: '#000' }}>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '4%' }}>#</th>
+                      <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Dose</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '9%' }}>Duration</th>
+                      <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
+                      <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Qty</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1137,18 +1151,18 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
                       return (
-                        <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7' }}>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{6 + index + 1}</td>
-                          <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#4a5568', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{item.dose !== undefined ? item.dose : '1'}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9px' }}>{frequencyStr}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center' }}>
+                        <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7', color: '#000' }}>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{6 + index + 1}</td>
+                          <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{item.dose !== undefined ? item.dose : '1'}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9.5px', color: '#000' }}>{frequencyStr}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center', color: '#000' }}>
                             {durationStr}
                           </td>
-                          <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
-                          <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold' }}>{displayQty}</td>
+                          <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
+                          <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: '#000' }}>{displayQty}</td>
                         </tr>
                       );
                     })}
@@ -1159,26 +1173,29 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {/* Symptoms */}
               {prescription?.symptoms && prescription.symptoms.length > 0 && (
                 <div style={{ marginBottom: '6px', width: '100%', boxSizing: 'border-box' }}>
-                  <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>{t(activeLang, 'symptoms')}:</p>
-                  <ul style={{ margin: '2px 0 0 0', paddingLeft: '16px', listStyleType: 'disc', fontSize: '10px', lineHeight: '1.38' }}>
+                  <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>{t(activeLang, 'symptoms')}:</p>
+                  <div style={{ margin: '2px 0 0 0', paddingLeft: '4px', fontSize: '10px', lineHeight: '1.45', color: '#000' }}>
                     {prescription.symptoms.map((s, idx) => {
                       let str = translateClinicalText(s.symptom, activeLang);
                       if (s.durationDays) str += ` (${s.durationDays} ${s.durationUnit || 'Days'})`;
                       if (printOptions.printSymptomHistory !== false && s.pastHistory) str += ` [History: ${s.pastHistory}]`;
                       if (printOptions.printSymptomRemarks !== false && s.remarks) str += ` [Remarks: ${s.remarks}]`;
-                      return <li key={idx} style={{ marginBottom: '1.5px' }}>{str}</li>;
+                      return (
+                        <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '5px', marginBottom: '2px', color: '#000' }}>
+                          <span style={{ fontWeight: '900', color: '#000', flexShrink: 0 }}>•</span>
+                          <span style={{ color: '#000' }}>{str}</span>
+                        </div>
+                      );
                     })}
-                  </ul>
+                  </div>
                 </div>
               )}
 
               {/* General Past History */}
               {prescription?.pastHistory && printOptions.printGeneralPastHistory !== false && (
                 <div style={{ marginBottom: '6px', width: '100%', boxSizing: 'border-box' }}>
-                  <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>General Past History:</p>
-                  <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                    {prescription.pastHistory}
-                  </p>
+                  <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>General Past History:</p>
+                  {renderBulletLines(prescription.pastHistory)}
                 </div>
               )}
 
@@ -1379,7 +1396,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
                   {/* 1. Patient Information & Appointment Details */}
                   <div style={{ marginBottom: '6px', padding: '5px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 3px 0', fontSize: '10.5px', textDecoration: 'underline' }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                       {t(activeLang, 'patientInfo')} & Appointment Details
                     </p>
                     <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '1.5px' }}>
@@ -1437,28 +1454,24 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                   {/* 2. Diagnosis & Remarks */}
                   {prescription?.diagnosisRemark && printOptions.printDiagnosisRemarks !== false && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>{t(activeLang, 'diagnosis')}:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                        {translateClinicalText(prescription.diagnosisRemark, activeLang)}
-                      </p>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>{t(activeLang, 'diagnosis')}:</p>
+                      {renderBulletLines(translateClinicalText(prescription.diagnosisRemark, activeLang))}
                     </div>
                   )}
 
                   {/* 3. Advice for the Patient */}
                   {prescription?.patientAdvice && printOptions.printPatientAdvice !== false && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>Advice for the Patient:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                        {translateClinicalText(prescription.patientAdvice, activeLang)}
-                      </p>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Advice for the Patient:</p>
+                      {renderBulletLines(translateClinicalText(prescription.patientAdvice, activeLang))}
                     </div>
                   )}
 
                   {/* 4. Lab Investigations & Reports */}
                   {prescription?.tests && prescription.tests.length > 0 && printOptions.printLabTests !== false && (
                     <div style={{ marginBottom: '6px' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>Lab Investigations & Reports:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38' }}>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Lab Investigations & Reports:</p>
+                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.45', color: '#000' }}>
                         {prescription.tests.join(', ')}
                       </p>
                     </div>
@@ -1476,30 +1489,31 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {/* FULL-WIDTH MEDICINES & ADDITIONAL CLINICAL SECTIONS */}
                   {/* 5. Medicines Table */}
                   {prescription?.medicines && prescription.medicines.filter(m => m && (m.medicine || m.medicineName)).length > 0 && (
-                    <div style={{ marginBottom: '8px', width: '100%', boxSizing: 'border-box' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 3px 0', fontSize: '10.5px', textDecoration: 'underline' }}>
+                    <div style={{ marginBottom: '10px', width: '100%', boxSizing: 'border-box' }}>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 6px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                         {t(activeLang, 'medicines')}:
                       </p>
                       <table style={{
                 width: '100%',
                 tableLayout: 'fixed',
                         borderCollapse: 'collapse',
-                        fontSize: '9.5px',
-                        lineHeight: '1.3',
+                        fontSize: '10px',
+                        lineHeight: '1.45',
                         border: '1px solid #000',
+                        color: '#000',
                         boxSizing: 'border-box'
                       }}>
                         <thead>
-                          <tr style={{ backgroundColor: '#e8e8e8' }}>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '4%' }}>#</th>
-                            <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Dose</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '9%' }}>Duration</th>
-                            <th style={{ padding: '3.5px 4px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
-                            <th style={{ padding: '3.5px 2px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '6%' }}>Qty</th>
+                          <tr style={{ backgroundColor: '#e8e8e8', color: '#000' }}>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '4%' }}>#</th>
+                            <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '26%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{t(activeLang, 'medicine')}</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '11%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Dosage Form</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '10%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Strength</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Dose</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '12%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Frequency</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '9%' }}>Duration</th>
+                            <th style={{ padding: '5px 5px', border: '1px solid #000', textAlign: 'left', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '16%', overflowWrap: 'break-word', wordBreak: 'break-word' }}>Remarks</th>
+                            <th style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: '#000', lineHeight: '1.35', width: '6%' }}>Qty</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1524,18 +1538,18 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                             const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
                             return (
-                              <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7' }}>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{index + 1}</td>
-                                <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#4a5568', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle' }}>{item.dose !== undefined ? item.dose : '1'}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9px' }}>{frequencyStr}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center' }}>
+                              <tr key={index} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f7f7f7', color: '#000' }}>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{index + 1}</td>
+                                <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', fontWeight: '600', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{medName}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: '500', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{dosageForm}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{item.strength || '-'}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', color: '#000' }}>{item.dose !== undefined ? item.dose : '1'}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontFamily: 'monospace', fontSize: '9.5px', color: '#000' }}>{frequencyStr}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', verticalAlign: 'middle', textAlign: 'center', color: '#000' }}>
                                   {durationStr}
                                 </td>
-                                <td style={{ padding: '3px 4px', border: '1px solid #000', verticalAlign: 'middle', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
-                                <td style={{ padding: '3px 2px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold' }}>{displayQty}</td>
+                                <td style={{ padding: '5px 5px', border: '1px solid #000', verticalAlign: 'middle', color: '#000', overflowWrap: 'break-word', wordBreak: 'break-word' }}>{remarksStr}</td>
+                                <td style={{ padding: '5px 3px', border: '1px solid #000', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: '#000' }}>{displayQty}</td>
                               </tr>
                             );
                           })}
@@ -1548,8 +1562,8 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                   {/* 6. Symptoms */}
                   {prescription?.symptoms && prescription.symptoms.length > 0 && (
                     <div style={{ marginBottom: '6px', width: '100%', boxSizing: 'border-box' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>{t(activeLang, 'symptoms')}:</p>
-                      <ul style={{ margin: '2px 0 0 0', paddingLeft: '16px', listStyleType: 'disc', fontSize: '10px', lineHeight: '1.38' }}>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>{t(activeLang, 'symptoms')}:</p>
+                      <div style={{ margin: '2px 0 0 0', paddingLeft: '4px', fontSize: '10px', lineHeight: '1.45', color: '#000' }}>
                         {prescription.symptoms.map((s, idx) => {
                           const sName = translateClinicalText(s.symptom || s.name || '', activeLang);
                           const sDur = s.duration || (s.durationDays ? `${s.durationDays} ${s.durationUnit || 'Days'}` : '');
@@ -1559,19 +1573,22 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           if (sDur) str += ` (${sDur})`;
                           if (printOptions.printSymptomHistory !== false && sHist) str += ` [History: ${sHist}]`;
                           if (printOptions.printSymptomRemarks !== false && sRem) str += ` [Remarks: ${sRem}]`;
-                          return <li key={idx} style={{ marginBottom: '1.5px' }}>{str}</li>;
+                          return (
+                            <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '5px', marginBottom: '2px', color: '#000' }}>
+                              <span style={{ fontWeight: '900', color: '#000', flexShrink: 0 }}>•</span>
+                              <span style={{ color: '#000' }}>{str}</span>
+                            </div>
+                          );
                         })}
-                      </ul>
+                      </div>
                     </div>
                   )}
 
                   {/* 7. General Past History */}
                   {prescription?.pastHistory && printOptions.printGeneralPastHistory !== false && (
                     <div style={{ marginBottom: '6px', width: '100%', boxSizing: 'border-box' }}>
-                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px' }}>General Past History:</p>
-                      <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.38', whiteSpace: 'pre-line' }}>
-                        {prescription.pastHistory}
-                      </p>
+                      <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>General Past History:</p>
+                      {renderBulletLines(prescription.pastHistory)}
                     </div>
                   )}
 
