@@ -405,6 +405,10 @@ const PatientRegistration = () => {
       const { data } = await client.get('/admin/departments');
       const activeDepts = (data || []).filter((dept) => dept.isActive);
       setDepartments(activeDepts);
+      const opdDept = activeDepts.find((d) => d.departmentName?.trim().toLowerCase() === 'opd');
+      if (opdDept && !watch('department')) {
+        setValue('department', opdDept.departmentName);
+      }
       return activeDepts;
     } catch (err) {
       console.warn('Failed to load departments:', err.message);
@@ -518,14 +522,12 @@ const PatientRegistration = () => {
       if (selectedVisitingSchedule.department && (!department || department !== selectedVisitingSchedule.department)) {
         setValue('department', selectedVisitingSchedule.department);
       }
-      if (Array.isArray(selectedVisitingSchedule.visitDates) && selectedVisitingSchedule.visitDates.length > 0) {
-        if (!selectedVisitingSchedule.visitDates.includes(appointmentDate)) {
-          setValue('appointmentDate', selectedVisitingSchedule.visitDates[0]);
-        }
+      if (!watch('slot')) {
+        const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+        setValue('slot', currentHHmm, { shouldValidate: true });
       }
-      setValue('slot', '');
     }
-  }, [doctorType, selectedVisitingSchedule, department, appointmentDate, setValue]);
+  }, [doctorType, selectedVisitingSchedule, department, setValue, watch]);
 
   // Fetch available slots from backend (server authoritative date and time)
   useEffect(() => {
@@ -544,34 +546,11 @@ const PatientRegistration = () => {
     setIsPastDateSelected(false);
 
     if (doctorType === 'visiting') {
-      if (selectedVisitingId && appointmentDate) {
-        setSlotsLoading(true);
-        setVisitingSlotError('');
-        client
-          .get(`/reception/visiting-schedules/${selectedVisitingId}/available-slots?date=${appointmentDate}`)
-          .then(({ data }) => {
-            setVisitingAvailableSlots(data.availableSlots || []);
-            setBookedSlots(data.bookedSlots || []);
-            setVisitingSlotMessage(data.message || '');
-            setVisitingSlotError('');
-          })
-          .catch((err) => {
-            setVisitingAvailableSlots([]);
-            setBookedSlots([]);
-            const errMsg = err.response?.data?.message || 'Failed to load available time slots.';
-            setVisitingSlotMessage(errMsg);
-            setVisitingSlotError(errMsg);
-          })
-          .finally(() => {
-            setSlotsLoading(false);
-          });
-      } else {
-        setVisitingAvailableSlots([]);
-        setBookedSlots([]);
-        setVisitingSlotMessage('');
-        setVisitingSlotError('');
-        setSlotsLoading(false);
-      }
+      setVisitingAvailableSlots([]);
+      setBookedSlots([]);
+      setVisitingSlotMessage('');
+      setVisitingSlotError('');
+      setSlotsLoading(false);
     } else {
       if (doctorId && appointmentDate) {
         setSlotsLoading(true);
@@ -680,6 +659,7 @@ const PatientRegistration = () => {
         }
         if (data.patient.gender) setValue('gender', data.patient.gender);
         if (data.patient.address) setValue('address', data.patient.address);
+        if (data.patient.referralSource) setValue('referralSource', data.patient.referralSource);
 
         if (data.patient.uhid) {
           fetchPatientDues(data.patient.uhid);
@@ -751,6 +731,12 @@ const PatientRegistration = () => {
   const discountTypeVal = watch('discountType') || 'none';
   const discountValueVal = parseFloat(watch('discountValue')) || 0;
   const paymentStatusVal = watch('paymentStatus') || 'Paid';
+  const paymentModeVal = watch('paymentMode') || 'Cash';
+
+  const [splitMode1, setSplitMode1] = useState('Cash');
+  const [splitAmount1, setSplitAmount1] = useState('');
+  const [splitMode2, setSplitMode2] = useState('UPI');
+  const [splitAmount2, setSplitAmount2] = useState('');
 
   let calculatedDiscountAmt = 0;
   if (discountTypeVal === 'percent') {
@@ -759,6 +745,57 @@ const PatientRegistration = () => {
     calculatedDiscountAmt = Math.min(opdFeeVal, discountValueVal);
   }
   const netPayableFee = Math.max(0, opdFeeVal - calculatedDiscountAmt);
+
+  // Synchronize split payments when in Split mode
+  useEffect(() => {
+    if (paymentStatusVal === 'Paid' && paymentModeVal === 'Split') {
+      if (netPayableFee > 0) {
+        const a1 = parseFloat(splitAmount1) || 0;
+        const a2 = parseFloat(splitAmount2) || 0;
+        if (splitAmount1 === '' && splitAmount2 === '') {
+          setSplitAmount1(String(netPayableFee));
+          setSplitAmount2('0');
+        } else if (Math.abs((a1 + a2) - netPayableFee) > 0.01) {
+          const newA1 = Math.min(a1, netPayableFee);
+          setSplitAmount1(String(newA1));
+          setSplitAmount2(String(Math.max(0, Number((netPayableFee - newA1).toFixed(2)))));
+        }
+      } else {
+        setSplitAmount1('0');
+        setSplitAmount2('0');
+      }
+    }
+  }, [paymentStatusVal, paymentModeVal, netPayableFee]);
+
+  const handleSplitAmount1Change = (e) => {
+    const val = e.target.value;
+    setSplitAmount1(val);
+    if (val === '') return;
+    const num = parseFloat(val);
+    if (!isNaN(num)) {
+      if (num >= 0 && num <= netPayableFee) {
+        const remaining = Math.max(0, Number((netPayableFee - num).toFixed(2)));
+        setSplitAmount2(String(remaining));
+      } else if (num > netPayableFee) {
+        setSplitAmount2('0');
+      }
+    }
+  };
+
+  const handleSplitAmount2Change = (e) => {
+    const val = e.target.value;
+    setSplitAmount2(val);
+    if (val === '') return;
+    const num = parseFloat(val);
+    if (!isNaN(num)) {
+      if (num >= 0 && num <= netPayableFee) {
+        const remaining = Math.max(0, Number((netPayableFee - num).toFixed(2)));
+        setSplitAmount1(String(remaining));
+      } else if (num > netPayableFee) {
+        setSplitAmount1('0');
+      }
+    }
+  };
 
   const onSubmit = async (data) => {
     try {
@@ -824,6 +861,18 @@ const PatientRegistration = () => {
       const isVisiting = doctorType === 'visiting';
       const visitingSched = isVisiting ? selectedVisitingSchedule : null;
 
+      const isSplitPayment = (data.paymentStatus || 'Paid') === 'Paid' && data.paymentMode === 'Split';
+      const a1Num = parseFloat(splitAmount1) || 0;
+      const a2Num = parseFloat(splitAmount2) || 0;
+
+      if (isSplitPayment) {
+        const totalSplit = a1Num + a2Num;
+        if (netPayableFee > 0 && Math.abs(totalSplit - netPayableFee) > 0.01) {
+          toast.error(`Split payment total (₹${totalSplit.toFixed(2)}) must equal Net OPD Fee (₹${netPayableFee.toFixed(2)})`);
+          return;
+        }
+      }
+
       const payload = {
         ...data,
         bloodPressure: data.bloodPressure ? String(data.bloodPressure).replace(/[^0-9/]/g, '').trim() : undefined,
@@ -840,6 +889,18 @@ const PatientRegistration = () => {
         discountValue: discVal,
         paymentStatus: data.paymentStatus || 'Paid',
         paymentMode: data.paymentStatus === 'Not Paid' ? 'Pending' : (data.paymentMode || 'Cash'),
+        splitPayments: isSplitPayment ? {
+          mode1: splitMode1,
+          amount1: a1Num,
+          mode2: splitMode2,
+          amount2: a2Num,
+          cash: splitMode1 === 'Cash' ? a1Num : (splitMode2 === 'Cash' ? a2Num : 0),
+          upi: splitMode1 === 'UPI' ? a1Num : (splitMode2 === 'UPI' ? a2Num : 0)
+        } : undefined,
+        mixedPayments: isSplitPayment ? [
+          { method: splitMode1, amount: a1Num },
+          { method: splitMode2, amount: a2Num }
+        ] : undefined,
         visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
           ? 'Same Day Treatment'
           : 'OPD',
@@ -852,6 +913,8 @@ const PatientRegistration = () => {
       setShowReceipt(true);
       reset();
       setIsMlc(false);
+      setSplitAmount1('');
+      setSplitAmount2('');
       lastBpValueRef.current = '';
       const today = new Date().toISOString().split('T')[0];
       setValue('appointmentDate', today);
@@ -898,7 +961,9 @@ const PatientRegistration = () => {
       .then(({ data }) => {
         if (data?.exists && data?.data) {
           setHospitalSettings(data.data);
-          if (data.data.useSystemLetterhead === false && data.data.letterheadImageUrl) {
+          if (data.data.letterheadType === 'custom') {
+            setLetterheadOption('custom');
+          } else if (data.data.letterheadType === 'photo' || (data.data.useSystemLetterhead === false && data.data.letterheadImageUrl)) {
             setLetterheadOption('image');
           } else {
             setLetterheadOption('system');
@@ -924,10 +989,11 @@ const PatientRegistration = () => {
         const imgData = canvas.toDataURL('image/png');
         const pdf = new jsPDF('p', 'mm', 'a4');
         const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        const drawHeight = (canvas.height * pdfWidth) / canvas.width;
+        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, drawHeight);
         pdf.autoPrint();
-        openPdfPrintWindow(pdf, 'Patient Registration Slip');
+        const docTitle = targetMode === 'bill_receipt' ? 'Payment Receipt' : 'Prescription Slip';
+        openPdfPrintWindow(pdf, docTitle);
       } catch (error) {
         console.error('Print receipt error:', error);
         toast.error('Error generating receipt. Please try again.');
@@ -1065,9 +1131,8 @@ const PatientRegistration = () => {
                       </div>
                       <div className="text-right">
                         <span className="text-xs font-bold text-gray-500 block">Bill Type: {b.billType}</span>
-                        <span className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
-                          b.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-800 border border-red-300'
-                        }`}>
+                        <span className={`inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-md ${b.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-800 border border-red-300'
+                          }`}>
                           {b.paymentStatus}
                         </span>
                       </div>
@@ -1276,6 +1341,28 @@ const PatientRegistration = () => {
                 />
               </Field>
 
+              {/* How Did You Hear About Us? */}
+              <Field label="How Did You Hear About Us?" icon={Users} error={errors.referralSource?.message}>
+                <select
+                  className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
+                  {...register('referralSource')}
+                >
+                  <option value="">Select source (Optional)</option>
+                  <option value="Google Search">Google Search</option>
+                  <option value="Social Media">Social Media</option>
+                  <option value="Doctor Reference">Doctor Reference</option>
+                  <option value="Patient Reference">Patient Reference</option>
+                  <option value="Hospital Website">Hospital Website</option>
+                  <option value="Online Advertisement">Online Advertisement</option>
+                  <option value="Newspaper">Newspaper</option>
+                  <option value="Hoarding / Banner">Hoarding / Banner</option>
+                  <option value="Hospital Staff">Hospital Staff</option>
+                  <option value="Walk-in">Walk-in</option>
+                  <option value="Previous Patient">Previous Patient</option>
+                  <option value="Camp / Health Checkup">Camp / Health Checkup</option>
+                </select>
+              </Field>
+
               <label className="flex items-center gap-2.5 p-3 rounded-xl border border-red-200 bg-red-50/40 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1309,11 +1396,10 @@ const PatientRegistration = () => {
                     setValue('slot', '');
                     setBookedSlots([]);
                   }}
-                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center ${
-                    doctorType === 'regular'
+                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center ${doctorType === 'regular'
                       ? 'bg-white text-indigo-950 shadow-xs font-bold'
                       : 'text-gray-600 hover:text-gray-900'
-                  }`}
+                    }`}
                 >
                   Standard OPD
                 </button>
@@ -1325,11 +1411,10 @@ const PatientRegistration = () => {
                     setValue('slot', '');
                     setBookedSlots([]);
                   }}
-                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${
-                    doctorType === 'visiting'
+                  className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${doctorType === 'visiting'
                       ? 'bg-orange-600 text-white shadow-xs font-bold'
                       : 'text-gray-600 hover:text-gray-900'
-                  }`}
+                    }`}
                 >
                   <Stethoscope className="w-3.5 h-3.5" />
                   <span>Super Speciality OPD</span>
@@ -1467,7 +1552,7 @@ const PatientRegistration = () => {
                       )}
                       {visitingSchedules.map((sched) => (
                         <option key={sched._id} value={sched._id}>
-                          Dr. {sched.doctorName} — {sched.speciality ? `${sched.speciality} (${sched.department})` : sched.department} • {sched.startTime}-{sched.endTime} ({sched.slotDuration || 15}m) • ₹{sched.consultationFee}
+                          {/^(dr\.?\s)/i.test(sched.doctorName?.trim() || '') ? sched.doctorName.trim() : `Dr. ${sched.doctorName}`}
                         </option>
                       ))}
                     </select>
@@ -1501,7 +1586,7 @@ const PatientRegistration = () => {
                       Dr. {selectedVisitingSchedule.doctorName}
                     </span>
                     <span className="font-bold text-orange-800 bg-orange-100 border border-orange-200 px-2 py-0.5 rounded-md">
-                      Doctor Fee: ₹{selectedVisitingSchedule.consultationFee}
+                      {selectedVisitingSchedule.consultationFee > 0 ? `Default Fee: ₹${selectedVisitingSchedule.consultationFee}` : 'Custom OPD Fee'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 text-[11px]">
@@ -1509,11 +1594,7 @@ const PatientRegistration = () => {
                     {selectedVisitingSchedule.speciality && (
                       <span><strong>Speciality:</strong> {selectedVisitingSchedule.speciality}</span>
                     )}
-                    <span><strong>Visiting Hours:</strong> {selectedVisitingSchedule.startTime} - {selectedVisitingSchedule.endTime}</span>
-                    <span><strong>Slot:</strong> {selectedVisitingSchedule.slotDuration || 15} mins</span>
-                  </div>
-                  <div className="text-[11px] text-gray-600 pt-1 border-t border-orange-200/60">
-                    <strong>Configured Schedule Dates:</strong> {selectedVisitingSchedule.visitDates?.join(', ')}
+                    <span><strong>Slot:</strong> Custom / Random Time</span>
                   </div>
                 </div>
               )}
@@ -1527,45 +1608,23 @@ const PatientRegistration = () => {
                     {...register('appointmentDate', {
                       required: 'Appointment date is required',
                       onChange: () => {
-                        setValue('slot', '');
+                        if (doctorType !== 'visiting') {
+                          setValue('slot', '');
+                        }
                         setVisitingAvailableSlots([]);
                         setVisitingSlotError('');
                       }
                     })}
                   />
-                  {doctorType === 'visiting' && selectedVisitingSchedule?.visitDates?.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="text-[11px] font-semibold text-gray-500">Scheduled:</span>
-                      {selectedVisitingSchedule.visitDates.map((dateStr) => (
-                        <button
-                          key={dateStr}
-                          type="button"
-                          onClick={() => {
-                            setValue('appointmentDate', dateStr);
-                            setValue('slot', '');
-                            setVisitingAvailableSlots([]);
-                            setVisitingSlotError('');
-                          }}
-                          className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium border transition-colors ${
-                            appointmentDate === dateStr
-                              ? 'bg-orange-600 text-white border-orange-600 shadow-2xs'
-                              : 'bg-white text-orange-900 border-orange-200 hover:bg-orange-50'
-                          }`}
-                        >
-                          {dateStr}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </Field>
 
-              {/* Free Available Slots */}
+              {/* Booking Time Slot (Current / Custom Time for Visiting Specialist) */}
               <Field
-                label="Free Available Slots"
+                label={doctorType === 'visiting' ? 'Booking Time Slot' : 'Free Available Slots'}
                 required
                 icon={Clock}
-                error={errors.slot?.message || visitingSlotError}
+                error={errors.slot?.message || (doctorType !== 'visiting' ? visitingSlotError : '')}
                 hint={
                   slotsLoading && (
                     <span className="text-[11px] text-indigo-600 font-semibold animate-pulse flex items-center gap-1">
@@ -1575,39 +1634,47 @@ const PatientRegistration = () => {
                   )
                 }
               >
-                <select 
-                  className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`} 
-                  {...register('slot', { required: 'Slot selection is required' })}
-                >
-                  <option value="">
-                    {slotsLoading
-                      ? 'Loading available time slots...'
-                      : visitingSlotError
-                        ? visitingSlotError
-                        : doctorType === 'visiting'
-                          ? !selectedVisitingId || !appointmentDate
-                            ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                            : isPastDateSelected
-                              ? 'Cannot book appointments for past dates'
-                              : doctorAvailabilityStatus
-                                ? doctorAvailabilityStatus
-                                : freeSlots.length === 0
-                                  ? 'No available time slots for this date.'
-                                  : `Select free slot (${freeSlots.length} available)`
-                          : !doctorId || !appointmentDate
-                            ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                            : isPastDateSelected
-                              ? 'Cannot book appointments for past dates'
-                              : doctorAvailabilityStatus
-                                ? doctorAvailabilityStatus
-                                : freeSlots.length === 0
-                                  ? 'No available time slots for this date.'
-                                  : `Select free slot (${freeSlots.length} available)`}
-                  </option>
-                  {freeSlots.map((slot) => (
-                    <option key={slot} value={slot}>{slot}</option>
-                  ))}
-                </select>
+                {doctorType === 'visiting' ? (
+                  <input
+                    type="time"
+                    className="input h-11 pl-9 pr-3 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500 shadow-2xs w-full cursor-pointer"
+                    {...register('slot', { required: 'Time slot is required' })}
+                  />
+                ) : (
+                  <select
+                    className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`}
+                    {...register('slot', { required: 'Slot selection is required' })}
+                  >
+                    <option value="">
+                      {slotsLoading
+                        ? 'Loading available time slots...'
+                        : visitingSlotError
+                          ? visitingSlotError
+                          : doctorType === 'visiting'
+                            ? !selectedVisitingId || !appointmentDate
+                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
+                              : isPastDateSelected
+                                ? 'Cannot book appointments for past dates'
+                                : doctorAvailabilityStatus
+                                  ? doctorAvailabilityStatus
+                                  : freeSlots.length === 0
+                                    ? 'No available time slots for this date.'
+                                    : `Select free slot (${freeSlots.length} available)`
+                            : !doctorId || !appointmentDate
+                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
+                              : isPastDateSelected
+                                ? 'Cannot book appointments for past dates'
+                                : doctorAvailabilityStatus
+                                  ? doctorAvailabilityStatus
+                                  : freeSlots.length === 0
+                                    ? 'No available time slots for this date.'
+                                    : `Select free slot (${freeSlots.length} available)`}
+                    </option>
+                    {freeSlots.map((slot) => (
+                      <option key={slot} value={slot}>{slot}</option>
+                    ))}
+                  </select>
+                )}
               </Field>
               {(visitingSlotError || doctorAvailabilityStatus) && (
                 <p className="text-xs font-black text-red-600 mt-1">{visitingSlotError || doctorAvailabilityStatus}</p>
@@ -1696,6 +1763,7 @@ const PatientRegistration = () => {
                       <option value="UPI">UPI</option>
                       <option value="Card">Card</option>
                       <option value="Net Banking">Net Banking</option>
+                      <option value="Split">Split</option>
                       <option value="Other">Other</option>
                     </select>
                   </Field>
@@ -1707,6 +1775,85 @@ const PatientRegistration = () => {
                   </div>
                 )}
               </div>
+
+              {/* Split Payment Fields */}
+              {paymentStatusVal === 'Paid' && paymentModeVal === 'Split' && (
+                <div className="p-3 bg-white border border-indigo-200 rounded-xl shadow-2xs space-y-2.5">
+                  <div className="flex items-center justify-between text-xs border-b border-indigo-100 pb-1.5">
+                    <span className="font-black text-indigo-950 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Split Payment
+                    </span>
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border border-amber-300'
+                      }`}>
+                      {Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
+                        ? '✓ Split Matches Net Fee'
+                        : `Diff: ₹${Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee).toFixed(2)}`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Split 1 */}
+                    <div className="space-y-2">
+                      <Field label="Payment Mode 1" icon={Wallet}>
+                        <select
+                          value={splitMode1}
+                          onChange={(e) => setSplitMode1(e.target.value)}
+                          className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 bg-white border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
+                        >
+                          <option value="Cash">Cash</option>
+                          <option value="UPI">UPI</option>
+                          <option value="Card">Card</option>
+                          <option value="Net Banking">Net Banking</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </Field>
+
+                      <Field label={`${splitMode1} Amount (₹)`} icon={IndianRupee}>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0.00"
+                          value={splitAmount1}
+                          onChange={handleSplitAmount1Change}
+                          className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 bg-white border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                        />
+                      </Field>
+                    </div>
+
+                    {/* Split 2 */}
+                    <div className="space-y-2">
+                      <Field label="Payment Mode 2" icon={Wallet}>
+                        <select
+                          value={splitMode2}
+                          onChange={(e) => setSplitMode2(e.target.value)}
+                          className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 bg-white border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
+                        >
+                          <option value="UPI">UPI</option>
+                          <option value="Cash">Cash</option>
+                          <option value="Card">Card</option>
+                          <option value="Net Banking">Net Banking</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </Field>
+
+                      <Field label={`${splitMode2} Amount (₹)`} icon={IndianRupee}>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0.00"
+                          value={splitAmount2}
+                          onChange={handleSplitAmount2Change}
+                          className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 bg-white border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Live Fee Summary Card */}
@@ -1725,6 +1872,14 @@ const PatientRegistration = () => {
                 <span className="text-xs font-black text-indigo-950 uppercase tracking-wider">Net OPD Fee:</span>
                 <span className="text-2xl font-black text-indigo-700">₹{netPayableFee.toFixed(2)}</span>
               </div>
+              {paymentStatusVal === 'Paid' && paymentModeVal === 'Split' && (
+                <div className="border-t border-dashed border-indigo-100 pt-2 flex items-center justify-between text-xs font-bold text-indigo-900 bg-indigo-50/60 p-2 rounded-lg">
+                  <span>Split Breakdown:</span>
+                  <span className="font-mono font-extrabold text-indigo-800">
+                    {splitMode1}: ₹{(parseFloat(splitAmount1) || 0).toFixed(2)} | {splitMode2}: ₹{(parseFloat(splitAmount2) || 0).toFixed(2)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1859,7 +2014,7 @@ const PatientRegistration = () => {
                   />
                 </Field>
               </div>
-)
+              )
             </div>
           )}
         </div>
@@ -1895,14 +2050,14 @@ const PatientRegistration = () => {
                 UHID: <strong className="text-indigo-600">{formatUhid(registeredPatient.uhid)}</strong> | Reg#: {registeredPatient.registrationNumber || 'N/A'} {registeredPatient.billNumber ? `| Bill #: ${registeredPatient.billNumber}` : ''}
               </p>
             </div>
-            
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="btn-secondary cursor-pointer flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100 px-3.5 py-2 rounded-lg"
                 onClick={() => handlePrint('patient_slip')}
               >
-                <Printer className="h-4 w-4 text-indigo-600" /> Print Patient Slip
+                <Printer className="h-4 w-4 text-indigo-600" /> Print Prescription
               </button>
               <button
                 type="button"
@@ -1913,29 +2068,7 @@ const PatientRegistration = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  closeReceipt();
-                  const fName = registeredPatient.firstName || registeredPatient.patientName?.split(' ')[0] || '';
-                  const lName = registeredPatient.lastName || registeredPatient.patientName?.split(' ').slice(1).join(' ') || '';
-                  const params = new URLSearchParams({
-                    patientId: registeredPatient._id || registeredPatient.patientId || '',
-                    uhid: registeredPatient.uhid || '',
-                    firstName: fName,
-                    lastName: lName,
-                    mobile: registeredPatient.mobile || registeredPatient.phone || '',
-                    gender: registeredPatient.gender || '',
-                    age: registeredPatient.age ? String(registeredPatient.age) : '',
-                    ref: registeredPatient.doctorName ? `Dr. ${registeredPatient.doctorName}` : ''
-                  });
-                  navigate(`/reception/lab-billing?${params.toString()}`);
-                }}
-                className="btn cursor-pointer flex items-center gap-1.5 text-xs font-bold bg-orange-500 hover:bg-orange-600 text-white px-3.5 py-2 rounded-lg shadow-xs"
-              >
-                <FlaskConical className="h-4 w-4" /> Create Lab Bill
-              </button>
-              <button
-                type="button"
-                className="btn-secondary cursor-pointer text-xs px-3 py-2 text-gray-500 hover:text-gray-700 rounded-lg"
+                className="cursor-pointer text-xs font-bold px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-xs transition-colors"
                 onClick={closeReceipt}
               >
                 Done
@@ -1943,56 +2076,40 @@ const PatientRegistration = () => {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 px-4 py-2.5 border border-gray-200 rounded-lg">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Document Mode:</span>
-              <div className="flex gap-1.5 bg-gray-200/80 p-0.5 rounded-md">
-                <button
-                  type="button"
-                  onClick={() => setPrintMode('patient_slip')}
-                  className={`text-xs font-bold px-3 py-1 rounded transition-all cursor-pointer ${
-                    printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/80 px-3.5 py-2 border border-gray-200 rounded-xl">
+            {/* Clean Document Switcher */}
+            <div className="flex items-center gap-1.5 bg-gray-200/70 p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setPrintMode('patient_slip')}
+                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
                   }`}
-                >
-                  Patient Slip Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintMode('bill_receipt')}
-                  className={`text-xs font-bold px-3 py-1 rounded transition-all cursor-pointer ${
-                    printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+              >
+                📄 Prescription Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintMode('bill_receipt')}
+                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
                   }`}
-                >
-                  Bill Receipt Preview
-                </button>
-              </div>
+              >
+                🧾 Bill Receipt Preview
+              </button>
             </div>
 
+            {/* Simple Uncluttered Letterhead Selector */}
             {printMode === 'patient_slip' && (
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Top Letterhead:</span>
-                <div className="flex gap-1.5 bg-gray-200/80 p-0.5 rounded-md">
-                  <button
-                    type="button"
-                    onClick={() => setLetterheadOption('system')}
-                    className={`text-xs font-bold px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
-                      letterheadOption === 'system' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                    title="Clean system-generated header with hospital name, logo, and contact info"
-                  >
-                    ⚙️ System Generated
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLetterheadOption('image')}
-                    className={`text-xs font-bold px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
-                      letterheadOption === 'image' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                    title="Custom uploaded rectangular letterhead photo"
-                  >
-                    🖼️ Photo Letterhead
-                  </button>
-                </div>
+                <label className="text-xs font-medium text-gray-500">Letterhead:</label>
+                <select
+                  value={letterheadOption}
+                  onChange={(e) => setLetterheadOption(e.target.value)}
+                  className="text-xs font-bold bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-gray-800 shadow-2xs focus:ring-1 focus:ring-indigo-500 focus:outline-none cursor-pointer"
+                >
+                  <option value="custom">📋 Pre-Printed Paper</option>
+                  <option value="system">⚙️ System Generated</option>
+                  <option value="image">🖼️ Photo Letterhead</option>
+                </select>
               </div>
             )}
           </div>
@@ -2004,13 +2121,13 @@ const PatientRegistration = () => {
           )}
 
           <div className="overflow-auto border border-gray-200 rounded-xl bg-gray-100 p-3 flex justify-center print:p-0 print:m-0 print:border-none print:bg-transparent" style={{ maxHeight: '650px' }}>
-            <div className="bg-white shadow-xl rounded-none border-none overflow-hidden w-full max-w-[210mm] print:shadow-none print:border-none print:rounded-none print:w-full print:max-w-[210mm]">
-              <PatientReceipt 
-                ref={receiptRef} 
-                patient={registeredPatient} 
-                mode={printMode} 
-                letterheadMode={letterheadOption} 
-                hospitalSettings={hospitalSettings} 
+            <div className="bg-white shadow-xl rounded-none border-none overflow-hidden w-[210mm] min-w-[210mm] shrink-0 print:shadow-none print:border-none print:rounded-none print:w-full print:max-w-[210mm]">
+              <PatientReceipt
+                ref={receiptRef}
+                patient={registeredPatient}
+                mode={printMode}
+                letterheadMode={letterheadOption}
+                hospitalSettings={hospitalSettings}
               />
             </div>
           </div>

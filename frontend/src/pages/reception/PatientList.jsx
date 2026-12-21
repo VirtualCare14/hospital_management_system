@@ -43,6 +43,22 @@ const getPaginationRange = (currentPage, totalPages) => {
   return rangeWithDots;
 };
 
+// Helper to generate today's date string (YYYY-MM-DD)
+const getTodayStr = () => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getFirstDayOfMonthStr = () => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}-01`;
+};
+
 const PatientList = () => {
   const navigate = useNavigate();
   const [registrations, setRegistrations] = useState([]);
@@ -58,7 +74,25 @@ const PatientList = () => {
 
   // Doctors list for filter
   const [doctorsList, setDoctorsList] = useState([]);
+  const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Net Banking', 'Split'];
+  const REFERRAL_SOURCES = [
+    'Google Search',
+    'Social Media',
+    'Doctor Reference',
+    'Patient Reference',
+    'Hospital Website',
+    'Online Advertisement',
+    'Newspaper',
+    'Hoarding / Banner',
+    'Hospital Staff',
+    'Walk-in',
+    'Previous Patient',
+    'Camp / Health Checkup'
+  ];
   const [filterDoctorId, setFilterDoctorId] = useState('');
+  const [filterPaymentMode, setFilterPaymentMode] = useState('');
+  const [filterVisitType, setFilterVisitType] = useState('');
+  const [filterReferralSource, setFilterReferralSource] = useState('');
 
   // Hospital settings (for payment due display permission and letterhead configuration)
   const [hospitalSettings, setHospitalSettings] = useState(null);
@@ -71,7 +105,9 @@ const PatientList = () => {
         if (data?.exists && data?.data) {
           setHospitalSettings(data.data);
           setReceptionSeePatientDue(Boolean(data.data.receptionSeePatientDue));
-          if (data.data.useSystemLetterhead === false && data.data.letterheadImageUrl) {
+          if (data.data.letterheadType === 'custom') {
+            setLetterheadOption('custom');
+          } else if (data.data.letterheadType === 'photo' || (data.data.useSystemLetterhead === false && data.data.letterheadImageUrl)) {
             setLetterheadOption('image');
           } else {
             setLetterheadOption('system');
@@ -123,6 +159,7 @@ const PatientList = () => {
 
   // Active Action Menu
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const [menuPosition, setMenuPosition] = useState({ top: null, bottom: null, right: 0 });
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -130,20 +167,29 @@ const PatientList = () => {
         setActiveMenuId(null);
       }
     };
+    const handleScrollOrResize = () => {
+      setActiveMenuId(null);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
   }, []);
 
-  // Filters
-  const [fromDate, setFromDate] = useState('');
+  // Filters (fromDate defaults to today's date)
+  const todayStr = useMemo(() => getTodayStr(), []);
+  const firstDayStr = useMemo(() => getFirstDayOfMonthStr(), []);
+
+  const [fromDate, setFromDate] = useState(() => getTodayStr());
   const [toDate, setToDate] = useState('');
-  const [filterUhid, setFilterUhid] = useState('');
-  const [filterRegNo, setFilterRegNo] = useState('');
-  const [filterPatientName, setFilterPatientName] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
 
   const hasActiveFilters = Boolean(
-    fromDate || toDate || filterUhid || filterRegNo || filterPatientName || filterDoctorId
+    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterReferralSource
   );
 
   // Visit history modal
@@ -164,7 +210,13 @@ const PatientList = () => {
     weight: '',
     height: '',
     bloodPressure: '',
-    temperature: ''
+    temperature: '',
+    pulseRate: '',
+    respiratoryRate: '',
+    spo2: '',
+    cvs: '',
+    bilateralChest: '',
+    perAbdomen: ''
   });
   const [savingEdit, setSavingEdit] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(false);
@@ -200,10 +252,11 @@ const PatientList = () => {
       }
       if (fromDate) params.fromDate = fromDate;
       if (toDate) params.toDate = toDate;
-      if (filterUhid) params.uhid = filterUhid;
-      if (filterRegNo) params.registrationNumber = filterRegNo;
-      if (filterPatientName) params.patientName = filterPatientName;
+      if (searchTerm) params.search = searchTerm.trim();
       if (filterDoctorId) params.doctorId = filterDoctorId;
+      if (filterPaymentMode) params.paymentMode = filterPaymentMode;
+      if (filterVisitType) params.visitType = filterVisitType;
+      if (filterReferralSource) params.referralSource = filterReferralSource;
 
       const { data } = await client.get('/patients/registrations/list', { params });
       setRegistrations(data.registrations || []);
@@ -221,7 +274,7 @@ const PatientList = () => {
   // Reset to page 1 whenever search filters or quickFilter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [quickFilter, fromDate, toDate, filterUhid, filterRegNo, filterPatientName, filterDoctorId]);
+  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
 
   // Fetch registrations on filter, page or page size change
   useEffect(() => {
@@ -229,15 +282,16 @@ const PatientList = () => {
       fetchRegistrations();
     }, 300);
     return () => clearTimeout(timeout);
-  }, [currentPage, pageSize, quickFilter, fromDate, toDate, filterUhid, filterRegNo, filterPatientName, filterDoctorId]);
+  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
 
   const clearFilters = () => {
-    setFromDate('');
+    setFromDate(todayStr);
     setToDate('');
-    setFilterUhid('');
-    setFilterRegNo('');
-    setFilterPatientName('');
+    setSearchTerm('');
     setFilterDoctorId('');
+    setFilterPaymentMode('');
+    setFilterVisitType('');
+    setFilterReferralSource('');
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -296,7 +350,13 @@ const PatientList = () => {
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
-        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : ''
+        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : '',
+        pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
+        respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
+        spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        cvs: vitals.cvs || '',
+        bilateralChest: vitals.bilateralChest || '',
+        perAbdomen: vitals.perAbdomen || vitals.pa || ''
       });
     } catch (err) {
       const vitals = reg.demographics || {};
@@ -318,7 +378,13 @@ const PatientList = () => {
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
-        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : ''
+        temperature: vitals.temperature !== undefined && vitals.temperature !== null ? String(vitals.temperature) : '',
+        pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
+        respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
+        spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        cvs: vitals.cvs || '',
+        bilateralChest: vitals.bilateralChest || '',
+        perAbdomen: vitals.perAbdomen || vitals.pa || ''
       });
     } finally {
       setLoadingEdit(false);
@@ -353,7 +419,14 @@ const PatientList = () => {
           weight: editForm.weight !== '' ? Number(editForm.weight) : undefined,
           height: editForm.height !== '' ? Number(editForm.height) : undefined,
           bloodPressure: editForm.bloodPressure ? editForm.bloodPressure.replace(/[^0-9/]/g, '').trim() : undefined,
-          temperature: editForm.temperature !== '' ? Number(editForm.temperature) : undefined
+          temperature: editForm.temperature !== '' ? Number(editForm.temperature) : undefined,
+          pulseRate: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
+          pulse: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
+          respiratoryRate: editForm.respiratoryRate !== '' ? Number(editForm.respiratoryRate) : undefined,
+          spo2: editForm.spo2 !== '' ? Number(editForm.spo2) : undefined,
+          cvs: editForm.cvs ? editForm.cvs.trim() : undefined,
+          bilateralChest: editForm.bilateralChest ? editForm.bilateralChest.trim() : undefined,
+          perAbdomen: editForm.perAbdomen ? editForm.perAbdomen.trim() : undefined
         }
       };
       await fetchRegistrations();
@@ -421,6 +494,8 @@ const PatientList = () => {
         netOpdFee: reg.netOpdFee !== undefined ? reg.netOpdFee : (data.netOpdFee || 0),
         paymentStatus: reg.paymentStatus || data.paymentStatus || 'Paid',
         paymentMode: reg.paymentMode || data.paymentMode || 'Cash',
+        splitPayments: reg.splitPayments || data.splitPayments || null,
+        mixedPayments: reg.mixedPayments || data.mixedPayments || null,
         billNumber: reg.billNumber || data.billNumber || null,
         isRefunded: Boolean(reg.isRefunded || reg.paymentStatus === 'Refunded'),
         refundAmount: reg.refundAmount !== undefined ? reg.refundAmount : (reg.netOpdFee || 0),
@@ -443,7 +518,7 @@ const PatientList = () => {
     setRefundModal(reg);
     setRefundAmount(defaultFee > 0 ? String(defaultFee) : '0');
     setRefundRemark('');
-    setRefundMode(reg.paymentMode && reg.paymentMode !== 'Pending' ? reg.paymentMode : 'Cash');
+    setRefundMode(reg.paymentMode && reg.paymentMode !== 'Pending' && reg.paymentMode !== 'Split' ? reg.paymentMode : 'Cash');
   };
 
   const handleProcessRefund = async () => {
@@ -577,10 +652,11 @@ const PatientList = () => {
           const imgData = canvas.toDataURL('image/png');
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfWidth = pdf.internal.pageSize.getWidth();
-          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+          const drawHeight = (canvas.height * pdfWidth) / canvas.width;
+          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, drawHeight);
           pdf.autoPrint();
-          openPdfPrintWindow(pdf, 'Patient Receipt');
+          const docTitle = modeToPrint === 'bill_receipt' ? 'Payment Receipt' : (modeToPrint === 'refund_slip' ? 'Refund Voucher' : 'Prescription Slip');
+          openPdfPrintWindow(pdf, docTitle);
         } catch (error) {
           toast.error('Error printing document. Please try again.');
         }
@@ -588,32 +664,14 @@ const PatientList = () => {
     }, 150);
   };
 
-  const getTodayStr = () => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-
-  const getFirstDayOfMonthStr = () => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}-01`;
-  };
-
   const filterByToday = () => {
-    const today = getTodayStr();
-    setFromDate(today);
-    setToDate(today);
+    setFromDate(todayStr);
+    setToDate(todayStr);
   };
 
   const filterByMonth = () => {
-    const firstDay = getFirstDayOfMonthStr();
-    const today = getTodayStr();
-    setFromDate(firstDay);
-    setToDate(today);
+    setFromDate(firstDayStr);
+    setToDate(todayStr);
   };
 
   const filterByAll = () => {
@@ -623,10 +681,7 @@ const PatientList = () => {
 
   const [hoveredBox, setHoveredBox] = useState(null);
 
-  const todayStr = getTodayStr();
-  const firstDayStr = getFirstDayOfMonthStr();
-
-  const isTodayActive = fromDate === todayStr && toDate === todayStr;
+  const isTodayActive = fromDate === todayStr && (toDate === todayStr || !toDate);
   const isMonthActive = fromDate === firstDayStr && (toDate === todayStr || !toDate);
   const isAllActive = !fromDate && !toDate;
 
@@ -749,58 +804,130 @@ const PatientList = () => {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className="flex items-center gap-2 text-sm font-bold text-gray-700 hover:text-orange-600"
-          >
-            <Filter className="h-4 w-4" /> Filters
-            <ChevronDown className={`h-4 w-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
-          </button>
-          {hasActiveFilters && (
-            <button onClick={clearFilters} className="text-xs font-bold text-red-500 hover:text-red-700">
-              Clear All Filters
-            </button>
-          )}
-        </div>
-
-        {showFilters && (
-          <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6 border-t border-orange-100 pt-3">
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">From Date</label>
-              <input type="date" className="input py-1.5 text-xs" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">To Date</label>
-              <input type="date" className="input py-1.5 text-xs" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">UHID</label>
-              <input className="input py-1.5 text-xs" placeholder="Search UHID" value={filterUhid} onChange={(e) => setFilterUhid(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">Registration #</label>
-              <input className="input py-1.5 text-xs" placeholder="Search Reg#" value={filterRegNo} onChange={(e) => setFilterRegNo(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">Patient Name</label>
-              <input className="input py-1.5 text-xs" placeholder="Search name" value={filterPatientName} onChange={(e) => setFilterPatientName(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-[10px] font-bold uppercase text-gray-500">Doctor</label>
-              <select className="input py-1.5 text-xs font-medium" value={filterDoctorId} onChange={(e) => setFilterDoctorId(e.target.value)}>
-                <option value="">All Doctors</option>
-                {allAvailableDoctors.map((doc) => (
-                  <option key={doc._id} value={doc._id}>
-                    {doc.role === 'nursing' ? '' : 'Dr. '}{doc.doctorName || doc.username}{doc.department ? ` (${doc.department})` : ''}
-                  </option>
-                ))}
-              </select>
+      {/* Filters Bar */}
+      <div className="card p-3 sm:p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 items-end">
+          {/* Unified Search Bar */}
+          <div className="sm:col-span-2">
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">
+              Search Patient (UHID / Reg# / Name)
+            </label>
+            <div className="relative">
+              <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              <input
+                type="text"
+                className="input py-1.5 pl-9 pr-8 text-xs font-medium w-full"
+                placeholder="Search UHID, Reg#, Patient Name..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
-        )}
+
+          {/* From Date */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">From Date</label>
+            <input
+              type="date"
+              className="input py-1.5 text-xs font-medium w-full"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </div>
+
+          {/* To Date */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">To Date</label>
+            <input
+              type="date"
+              className="input py-1.5 text-xs font-medium w-full"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
+
+          {/* Doctor */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Doctor</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterDoctorId}
+              onChange={(e) => setFilterDoctorId(e.target.value)}
+            >
+              <option value="">All Doctors</option>
+              {allAvailableDoctors.map((doc) => (
+                <option key={doc._id} value={doc._id}>
+                  {doc.role === 'nursing' ? '' : 'Dr. '}{doc.doctorName || doc.username}{doc.department ? ` (${doc.department})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Payment Mode */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Payment Mode</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterPaymentMode}
+              onChange={(e) => setFilterPaymentMode(e.target.value)}
+            >
+              <option value="">All Payments</option>
+              {PAYMENT_MODES.map((mode) => (
+                <option key={mode} value={mode}>{mode}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Visit Type (OPD / Lab) */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Type (OPD / Lab)</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterVisitType}
+              onChange={(e) => setFilterVisitType(e.target.value)}
+            >
+              <option value="">All Types</option>
+              <option value="OPD">OPD</option>
+              <option value="Lab">Lab</option>
+            </select>
+          </div>
+
+          {/* How Did You Hear About Us? */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] font-bold uppercase text-gray-500 block truncate">How Did You Hear?</label>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-[10px] font-bold text-red-500 hover:text-red-700 cursor-pointer ml-auto shrink-0"
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterReferralSource}
+              onChange={(e) => setFilterReferralSource(e.target.value)}
+            >
+              <option value="">All Sources</option>
+              {REFERRAL_SOURCES.map((src) => (
+                <option key={src} value={src}>{src}</option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Registrations Table */}
@@ -816,7 +943,7 @@ const PatientList = () => {
                 <th className="p-3">Follow Up Date</th>
                 <th className="p-3">Department</th>
                 <th className="p-3">Doctor</th>
-                {receptionSeePatientDue && <th className="p-3">Payment Due</th>}
+                <th className="p-3">Payment Mode</th>
                 <th className="p-3">Status</th>
                 <th className="p-3">Action</th>
               </tr>
@@ -824,13 +951,13 @@ const PatientList = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={receptionSeePatientDue ? 10 : 9} className="p-8">
-                    <SkeletonTable rows={pageSize > 10 ? 10 : pageSize} columns={receptionSeePatientDue ? 10 : 9} className="w-full" />
+                  <td colSpan={10} className="p-8">
+                    <SkeletonTable rows={pageSize > 10 ? 10 : pageSize} columns={10} className="w-full" />
                   </td>
                 </tr>
               ) : registrations.length === 0 ? (
                 <tr>
-                  <td colSpan={receptionSeePatientDue ? 10 : 9} className="p-12 text-center">
+                  <td colSpan={10} className="p-12 text-center">
                     <div className="flex flex-col items-center justify-center gap-2 text-gray-400">
                       <Users className="h-10 w-10 text-gray-300" />
                       <p className="font-bold text-gray-600 text-sm">No patients found</p>
@@ -909,17 +1036,12 @@ const PatientList = () => {
                         )
                         : (reg.visitType === 'Lab' || reg.department === 'Laboratory' || (reg.department && reg.department.toLowerCase().includes('lab')) ? 'Self / Lab' : 'Self')}
                     </td>
-                    {receptionSeePatientDue && (
-                      <td className="p-3 text-xs">
-                        {reg.dueAmount > 0 ? (
-                          <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-black bg-red-100 text-red-700 border border-red-200 shadow-2xs">
-                            ₹{Number(reg.dueAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        ) : (
-                          <span className="text-gray-400 text-xs font-medium">₹0.00</span>
-                        )}
-                      </td>
-                    )}
+                     <td className="p-3 text-xs">
+                       <div className="flex flex-col">
+                         <span className="font-bold text-gray-800">{reg.paymentMode || 'Cash'}</span>
+                         <span className="text-[10px] text-green-700 font-bold">₹{Number(reg.netOpdFee || reg.labFee || reg.billAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                       </div>
+                     </td>
                     <td className="p-3">
                       <div className="flex flex-col items-start gap-1">
                         <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -939,7 +1061,22 @@ const PatientList = () => {
                     </td>
                     <td className="p-3 relative action-menu-container">
                       <button
-                        onClick={() => setActiveMenuId(activeMenuId === reg._id ? null : reg._id)}
+                        onClick={(e) => {
+                          if (activeMenuId === reg._id) {
+                            setActiveMenuId(null);
+                            return;
+                          }
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const menuHeight = 290;
+                          const spaceBelow = window.innerHeight - rect.bottom;
+                          const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
+                          setMenuPosition({
+                            top: openUpwards ? null : rect.bottom + 6,
+                            bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
+                            right: Math.max(12, window.innerWidth - rect.right)
+                          });
+                          setActiveMenuId(reg._id);
+                        }}
                         className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-sm flex items-center justify-center"
                         title="Actions"
                       >
@@ -947,7 +1084,14 @@ const PatientList = () => {
                       </button>
 
                       {activeMenuId === reg._id && (
-                        <div className={`absolute right-3 ${idx >= registrations.length - 3 && registrations.length > 3 ? 'bottom-full mb-1' : 'top-10'} z-50 w-44 bg-white rounded-xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100`}>
+                        <div
+                          style={{
+                            top: menuPosition.top !== null ? `${menuPosition.top}px` : 'auto',
+                            bottom: menuPosition.bottom !== null ? `${menuPosition.bottom}px` : 'auto',
+                            right: `${menuPosition.right}px`
+                          }}
+                          className="fixed z-[9999] w-48 max-h-[80vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                        >
                           <button
                             onClick={() => {
                               setActiveMenuId(null);
@@ -978,15 +1122,6 @@ const PatientList = () => {
                           <button
                             onClick={() => {
                               setActiveMenuId(null);
-                              navigate(`/reception/patients/${reg.patientId || reg._id}`);
-                            }}
-                            className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors"
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5 text-orange-600" /> Insurance & Profile
-                          </button>
-                          <button
-                            onClick={() => {
-                              setActiveMenuId(null);
                               openPrintModal(reg);
                             }}
                             className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
@@ -999,15 +1134,21 @@ const PatientList = () => {
                               setActiveMenuId(null);
                               const fName = reg.patientName?.split(' ')[0] || '';
                               const lName = reg.patientName?.split(' ').slice(1).join(' ') || '';
+                              let resolvedAge = reg.age ?? reg.patientAge ?? reg.ageYears ?? '';
+                              if (!resolvedAge && reg.dob) {
+                                const bYear = new Date(reg.dob).getFullYear();
+                                const cAge = new Date().getFullYear() - bYear;
+                                if (cAge >= 0 && cAge <= 150) resolvedAge = String(cAge);
+                              }
                               const params = new URLSearchParams({
-                                patientId: reg.patientId || reg._id,
+                                patientId: reg.patientId || reg._id || '',
                                 uhid: reg.uhid || '',
                                 firstName: fName,
                                 lastName: lName,
-                                mobile: reg.phone || reg.contactNumber || '',
+                                mobile: reg.mobile || reg.phone || reg.contactNumber || '',
                                 gender: reg.gender || '',
-                                age: reg.age ? String(reg.age) : '',
-                                ref: reg.doctorName ? `Dr. ${reg.doctorName}` : ''
+                                age: resolvedAge ? String(resolvedAge) : '',
+                                ref: reg.doctorName ? (String(reg.doctorName).trim().toLowerCase().startsWith('dr.') ? reg.doctorName : `Dr. ${reg.doctorName}`) : ''
                               });
                               navigate(`/reception/lab-billing?${params.toString()}`);
                             }}
@@ -1322,6 +1463,66 @@ const PatientList = () => {
                           value={editForm.temperature}
                           onChange={(e) => setEditForm({ ...editForm, temperature: e.target.value })}
                           placeholder="98.6"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Pulse Rate (beats/min)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.pulseRate}
+                          onChange={(e) => setEditForm({ ...editForm, pulseRate: e.target.value })}
+                          placeholder="80"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Resp. Rate (breaths/min)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.respiratoryRate}
+                          onChange={(e) => setEditForm({ ...editForm, respiratoryRate: e.target.value })}
+                          placeholder="18"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">SpO2 (%)</label>
+                        <input
+                          type="number"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.spo2}
+                          onChange={(e) => setEditForm({ ...editForm, spo2: e.target.value })}
+                          placeholder="98"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">CVS</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.cvs}
+                          onChange={(e) => setEditForm({ ...editForm, cvs: e.target.value })}
+                          placeholder="CVS findings"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Bilateral Chest</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.bilateralChest}
+                          onChange={(e) => setEditForm({ ...editForm, bilateralChest: e.target.value })}
+                          placeholder="Bilateral chest findings"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Per Abdomen (PA)</label>
+                        <input
+                          type="text"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.perAbdomen}
+                          onChange={(e) => setEditForm({ ...editForm, perAbdomen: e.target.value })}
+                          placeholder="Abdominal examination findings"
                         />
                       </div>
                     </div>
@@ -1754,7 +1955,7 @@ const PatientList = () => {
                   className="btn-secondary cursor-pointer flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100 px-3 py-1.5"
                   onClick={() => handlePrintDocument('patient_slip')}
                 >
-                  <Printer className="h-3.5 w-3.5 text-indigo-600" /> Print Patient Slip
+                  <Printer className="h-3.5 w-3.5 text-indigo-600" /> Print Prescription
                 </button>
                 <button
                   type="button"
@@ -1774,67 +1975,51 @@ const PatientList = () => {
             </div>
 
             {/* Document Preview Mode & Top Letterhead Controls */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 px-4 py-2 border-b border-gray-200 no-print print:hidden">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Document Mode:</span>
-                <div className="flex gap-1.5 bg-gray-200/80 p-0.5 rounded-md">
-                  {(patientDetails.isRefunded || patientDetails.paymentStatus === 'Refunded' || printMode === 'refund_slip') && (
-                    <button
-                      type="button"
-                      onClick={() => setPrintMode('refund_slip')}
-                      className={`text-xs font-bold px-3 py-1 rounded transition-all cursor-pointer ${
-                        printMode === 'refund_slip' ? 'bg-red-600 text-white shadow-xs font-extrabold' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                    >
-                      Refund Slip Preview
-                    </button>
-                  )}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/80 px-3.5 py-2 border-b border-gray-200 no-print print:hidden">
+              <div className="flex items-center gap-1.5 bg-gray-200/70 p-0.5 rounded-lg">
+                {(patientDetails.isRefunded || patientDetails.paymentStatus === 'Refunded' || printMode === 'refund_slip') && (
                   <button
                     type="button"
-                    onClick={() => setPrintMode('patient_slip')}
-                    className={`text-xs font-bold px-3 py-1 rounded transition-all cursor-pointer ${
-                      printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                    onClick={() => setPrintMode('refund_slip')}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+                      printMode === 'refund_slip' ? 'bg-red-600 text-white shadow-xs font-extrabold' : 'text-gray-600 hover:text-gray-900'
                     }`}
                   >
-                    Patient Slip Preview
+                    Refund Voucher
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintMode('bill_receipt')}
-                    className={`text-xs font-bold px-3 py-1 rounded transition-all cursor-pointer ${
-                      printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    Bill Receipt Preview
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('patient_slip')}
+                  className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
+                    printMode === 'patient_slip' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  📄 Prescription Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintMode('bill_receipt')}
+                  className={`text-xs font-bold px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
+                    printMode === 'bill_receipt' ? 'bg-white text-indigo-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  🧾 Bill Receipt Preview
+                </button>
               </div>
 
               {(printMode === 'patient_slip' || printMode === 'refund_slip') && (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Top Letterhead:</span>
-                  <div className="flex gap-1.5 bg-gray-200/80 p-0.5 rounded-md">
-                    <button
-                      type="button"
-                      onClick={() => setLetterheadOption('system')}
-                      className={`text-xs font-bold px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
-                        letterheadOption === 'system' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                      title="Clean system-generated header with hospital name, logo, and contact info"
-                    >
-                      ⚙️ System Generated
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLetterheadOption('image')}
-                      className={`text-xs font-bold px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
-                        letterheadOption === 'image' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                      title="Custom uploaded rectangular letterhead photo"
-                    >
-                      🖼️ Photo Letterhead
-                    </button>
-                  </div>
+                  <label className="text-xs font-medium text-gray-500">Letterhead:</label>
+                  <select
+                    value={letterheadOption}
+                    onChange={(e) => setLetterheadOption(e.target.value)}
+                    className="text-xs font-bold bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 text-gray-800 shadow-2xs focus:ring-1 focus:ring-indigo-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="custom">📋 Pre-Printed Paper</option>
+                    <option value="system">⚙️ System Generated</option>
+                    <option value="image">🖼️ Photo Letterhead</option>
+                  </select>
                 </div>
               )}
             </div>
@@ -1847,7 +2032,7 @@ const PatientList = () => {
 
             {/* Scrollable Document Container */}
             <div className="flex-1 overflow-auto p-4 bg-gray-100 flex justify-center print:p-0 print:m-0 print:bg-transparent print:overflow-visible">
-              <div className="bg-white shadow-xl rounded-none border-none overflow-hidden w-full max-w-[210mm] print:shadow-none print:border-none print:rounded-none print:w-full print:max-w-[210mm]">
+              <div className="bg-white shadow-xl rounded-none border-none overflow-hidden w-[210mm] min-w-[210mm] shrink-0 print:shadow-none print:border-none print:rounded-none print:w-full print:max-w-[210mm]">
                 <PatientReceipt 
                   ref={receiptRef} 
                   patient={patientDetails} 

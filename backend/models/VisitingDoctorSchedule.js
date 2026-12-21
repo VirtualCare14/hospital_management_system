@@ -22,16 +22,15 @@ const visitingDoctorScheduleSchema = new mongoose.Schema({
     default: ''
   },
   visitDates: [{
-    type: String, // Format: YYYY-MM-DD
-    required: true
+    type: String // Format: YYYY-MM-DD (optional)
   }],
   startTime: {
-    type: String, // Format: HH:mm (e.g., "10:00")
-    required: true
+    type: String, // Format: HH:mm (optional)
+    default: ''
   },
   endTime: {
-    type: String, // Format: HH:mm (e.g., "14:00")
-    required: true
+    type: String, // Format: HH:mm (optional)
+    default: ''
   },
   slotDuration: {
     type: Number, // In minutes (e.g., 15)
@@ -41,7 +40,6 @@ const visitingDoctorScheduleSchema = new mongoose.Schema({
   },
   consultationFee: {
     type: Number,
-    required: true,
     default: 0,
     min: 0
   },

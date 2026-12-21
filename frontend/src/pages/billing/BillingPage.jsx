@@ -17,6 +17,10 @@ import client from '../../api/client';
 import { useHeader } from '../../context/HeaderContext';
 import { formatUhid } from '../../utils/uhid';
 import PaginationFooter from '../../components/PaginationFooter';
+import AdvanceReceiptModal from '../../components/AdvanceReceiptModal';
+import { sanitizeClonedDocumentForPdf } from '../../utils/pdfUtils';
+import ConsumableServiceSettings from '../admin/ConsumableServiceSettings';
+import IpdDischargedPatients from '../ipd/IpdDischargedPatients';
 
 const BILL_TYPES = [
   { id: 'All', label: 'All Connected Modules', icon: FileText },
@@ -77,6 +81,9 @@ const BillingPage = () => {
 
   // Due modification permission & tab state
   const [dueModificationEnabled, setDueModificationEnabled] = useState(false);
+  const [allowInvoiceEdit, setAllowInvoiceEdit] = useState(false);
+  const [editingInvoiceId, setEditingInvoiceId] = useState(null);
+  const [editingInvoiceObj, setEditingInvoiceObj] = useState(null);
   const [recoveryTab, setRecoveryTab] = useState('pay'); // 'pay' | 'add-item' | 'remove-item'
 
   // Add Due Item Form State
@@ -126,15 +133,29 @@ const BillingPage = () => {
       const { data } = await client.get('/admin/hospital-settings');
       if (data?.exists && data?.data) {
         setDueModificationEnabled(Boolean(data.data.dueModificationEnabled));
+        setAllowInvoiceEdit(Boolean(data.data.allowInvoiceEdit));
+        setHospitalSettingsData(data.data);
       }
     } catch (err) {
       console.error('Error loading settings in BillingPage:', err);
     }
   }, []);
 
+  const loadConsumableCatalog = useCallback(async () => {
+    try {
+      const { data } = await client.get('/ipd/settings');
+      if (data?.consumableServices && Array.isArray(data.consumableServices)) {
+        setConsumableCatalog(data.consumableServices.filter(s => s.isActive !== false));
+      }
+    } catch (err) {
+      console.warn('Could not load consumable services catalog for billing:', err.message);
+    }
+  }, []);
+
   useEffect(() => {
     fetchHospitalSettingsForBilling();
-  }, [fetchHospitalSettingsForBilling, activeTab]);
+    loadConsumableCatalog();
+  }, [fetchHospitalSettingsForBilling, loadConsumableCatalog, activeTab]);
 
   const handleOpenRecoveryModal = (bill) => {
     setSelectedBillForRecovery(bill);
@@ -265,8 +286,11 @@ const BillingPage = () => {
 
   const [view, setView] = useState('list'); // 'list' = search patient, 'bill' = invoice generation
 
-  // Patient search state
+  // Patient search & filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [deskModuleFilter, setDeskModuleFilter] = useState('All');
+  const [deskFromDate, setDeskFromDate] = useState('');
+  const [deskToDate, setDeskToDate] = useState('');
   const [eligiblePatients, setEligiblePatients] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
 
@@ -287,10 +311,22 @@ const BillingPage = () => {
   const [sdtPricingInBilling, setSdtPricingInBilling] = useState(true);
   const [accessDiscount, setAccessDiscount] = useState(false);
   const [directDiscountPercent, setDirectDiscountPercent] = useState(0);
+  const [directDiscountAmount, setDirectDiscountAmount] = useState(0);
+  const [directDiscountMode, setDirectDiscountMode] = useState('percent');
 
   // Discount Configuration & Auto Calculations
   const [applyDiscount, setApplyDiscount] = useState(true);
   const [requestAdminDiscount, setRequestAdminDiscount] = useState(false);
+
+  const getLocalDateStr = () => new Date().toLocaleDateString('sv-SE');
+  const getLocalTimeStr = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const formatItemDisplayDate = (d) => {
+    if (!d) return '';
+    const str = String(d).trim();
+    const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (isoMatch) return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+    return str;
+  };
 
   // Custom Charge / Category Item State & Modal
   const [showCustomChargeModal, setShowCustomChargeModal] = useState(false);
@@ -302,9 +338,41 @@ const BillingPage = () => {
   const [customDiscount, setCustomDiscount] = useState('0');
   const [customGst, setCustomGst] = useState('0');
   const [customQty, setCustomQty] = useState('1');
+  const [customDate, setCustomDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
+  const [customTime, setCustomTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  const [labTestsCatalog, setLabTestsCatalog] = useState([]);
+  const [loadingLabTestsCatalog, setLoadingLabTestsCatalog] = useState(false);
+  const [labTestSearchQuery, setLabTestSearchQuery] = useState('');
+  const [showLabTestDropdown, setShowLabTestDropdown] = useState(false);
+  const [labTestHighlightIdx, setLabTestHighlightIdx] = useState(0);
+  const labTestListRef = useRef(null);
+  const [bedsCatalog, setBedsCatalog] = useState([]);
+  const [loadingBedsCatalog, setLoadingBedsCatalog] = useState(false);
+  const [bedSearchQuery, setBedSearchQuery] = useState('');
+  const [showBedDropdown, setShowBedDropdown] = useState(false);
+  const [bedHighlightIdx, setBedHighlightIdx] = useState(0);
+  const bedListRef = useRef(null);
 
   // Edit Line Item Modal State
   const [activePatientMenuId, setActivePatientMenuId] = useState(null);
+  const [patientMenuPos, setPatientMenuPos] = useState({ top: null, bottom: null, right: 0 });
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (!e.target.closest('.action-menu-container')) {
+        setActivePatientMenuId(null);
+      }
+    };
+    const handleScrollOrResize = () => setActivePatientMenuId(null);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, []);
   const [activeRowMenuIdx, setActiveRowMenuIdx] = useState(null);
   const [showEditLineItemModal, setShowEditLineItemModal] = useState(false);
   const [editingItemIdx, setEditingItemIdx] = useState(null);
@@ -351,11 +419,26 @@ const BillingPage = () => {
   const [advanceRemarksInput, setAdvanceRemarksInput] = useState('');
   const [savingAdvance, setSavingAdvance] = useState(false);
   const [selectedAdvancePatient, setSelectedAdvancePatient] = useState(null);
+  const [showAdvanceReceiptModal, setShowAdvanceReceiptModal] = useState(false);
+  const [advanceReceiptData, setAdvanceReceiptData] = useState(null);
 
   // Insurance & Cashless Modal Panel
   const [showInsuranceModal, setShowInsuranceModal] = useState(false);
   const [validatingCashless, setValidatingCashless] = useState(false);
   const [showSplitConfirm, setShowSplitConfirm] = useState(false);
+
+  // Consumable Services (Post-TPA / Hospital Catalog) State & Modal
+  const [showConsumableModal, setShowConsumableModal] = useState(false);
+  const [consumableCatalog, setConsumableCatalog] = useState([]);
+  const [selectedConsumableItem, setSelectedConsumableItem] = useState('');
+  const [consumableName, setConsumableName] = useState('');
+  const [consumablePrice, setConsumablePrice] = useState('');
+  const [consumableQty, setConsumableQty] = useState('1');
+  const [consumableGst, setConsumableGst] = useState('0');
+  const [consumableDiscount, setConsumableDiscount] = useState('0');
+  const [consumableDate, setConsumableDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
+  const [consumableTime, setConsumableTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  const [consumableIsNonPayable, setConsumableIsNonPayable] = useState(true);
 
   // Dashboard Stats
   const [stats, setStats] = useState({
@@ -404,6 +487,8 @@ const BillingPage = () => {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printBillObj, setPrintBillObj] = useState(null);
   const [printLayoutTab, setPrintLayoutTab] = useState('invoice'); // 'invoice' or 'summary'
+  const [hospitalSettingsData, setHospitalSettingsData] = useState(null);
+  const [invoiceLetterheadMode, setInvoiceLetterheadMode] = useState('system'); // 'system' or 'photo'
   const printAreaRef = useRef(null);
 
   // Cancellation Modal Dialog
@@ -509,10 +594,10 @@ const BillingPage = () => {
     }
   }, [activeTab, loadInvoicesRegistry]);
 
-  // Reset desk page on search query change
+  // Reset desk page on search query or filter change
   useEffect(() => {
     setDeskPage(1);
-  }, [searchQuery]);
+  }, [searchQuery, deskModuleFilter, deskFromDate, deskToDate]);
 
   // Load eligible patients (debounced)
   const loadEligiblePatients = useCallback(async (search = '') => {
@@ -523,8 +608,12 @@ const BillingPage = () => {
         limit: deskPageSize
       };
       if (search) params.search = search;
+      if (deskFromDate) params.fromDate = deskFromDate;
+      if (deskToDate) params.toDate = deskToDate;
       if (isSameDayCare) {
         params.module = 'SameDayCare';
+      } else if (deskModuleFilter && deskModuleFilter !== 'All' && deskModuleFilter !== 'Procedure') {
+        params.module = deskModuleFilter === 'Medicine' ? 'Pharmacy' : deskModuleFilter;
       }
       const { data } = await client.get('/billing/eligible-patients', { params });
       let rawList = [];
@@ -546,7 +635,11 @@ const BillingPage = () => {
         : rawList.filter(p => {
             if (!p.categories || p.categories.length === 0) return false;
             const isPureSameDay = p.categories.length === 1 && p.categories[0] === 'SameDayTreatment';
-            return !isPureSameDay;
+            if (isPureSameDay) return false;
+            if (deskModuleFilter && deskModuleFilter !== 'All') {
+              return p.categories.includes(deskModuleFilter);
+            }
+            return true;
           });
 
       setEligiblePatients(filtered);
@@ -561,7 +654,7 @@ const BillingPage = () => {
     } finally {
       setLoadingList(false);
     }
-  }, [isSameDayCare, deskPage, deskPageSize]);
+  }, [isSameDayCare, deskPage, deskPageSize, deskModuleFilter, deskFromDate, deskToDate]);
 
   useEffect(() => {
     if (view !== 'list') return;
@@ -576,29 +669,54 @@ const BillingPage = () => {
   // Handle Create Bill - fetch all billable items for patient
   const mapLoadedItems = (rawItems) => {
     return (rawItems || []).map(i => {
-      const mrpIncGst = i.mrpIncGst || i.price || 0;
-      const totalGstPct = i.gstPercentage || ((i.cgst || 0) + (i.sgst || 0)) || 0;
-      let mrpExGst = i.mrpExGst || 0;
-      if (!mrpExGst && mrpIncGst > 0) {
-        mrpExGst = totalGstPct > 0 ? Number((mrpIncGst / (1 + totalGstPct / 100)).toFixed(2)) : mrpIncGst;
-      }
-      if (!mrpExGst) mrpExGst = mrpIncGst;
+      const isMedicineWithMrp = i.category === 'Medicine' || i.mrpIncGst !== undefined;
+      if (isMedicineWithMrp) {
+        const mrpIncGst = i.mrpIncGst || i.price || 0;
+        const totalGstPct = i.gstPercentage || ((i.cgst || 0) + (i.sgst || 0)) || 0;
+        let mrpExGst = i.mrpExGst || 0;
+        if (!mrpExGst && mrpIncGst > 0) {
+          mrpExGst = totalGstPct > 0 ? Number((mrpIncGst / (1 + totalGstPct / 100)).toFixed(2)) : mrpIncGst;
+        }
+        if (!mrpExGst) mrpExGst = mrpIncGst;
 
-      const addGst = true; // Inc GST by default (MRP)
-      const activePrice = addGst ? mrpIncGst : mrpExGst;
-      const gstPct = addGst ? totalGstPct : 0;
-      const gstAmt = addGst ? ((mrpIncGst - mrpExGst) * i.quantity) : 0;
-      const lineGross = activePrice * i.quantity;
+        const addGst = true; // Inc GST by default (MRP)
+        const activePrice = addGst ? mrpIncGst : mrpExGst;
+        const gstPct = addGst ? totalGstPct : 0;
+        const gstAmt = addGst ? ((mrpIncGst - mrpExGst) * i.quantity) : 0;
+        const lineGross = activePrice * i.quantity;
+        const lineDiscount = Math.min(lineGross, i.discountAmount || 0);
+        const totalAmt = Math.max(0, lineGross - lineDiscount);
+
+        return {
+          ...i,
+          addGst,
+          mrpIncGst,
+          mrpExGst,
+          price: activePrice,
+          defaultGstPercentage: totalGstPct,
+          discountAmount: lineDiscount,
+          gstPercentage: gstPct,
+          gstAmount: Number(gstAmt.toFixed(2)),
+          total: Number(totalAmt.toFixed(2))
+        };
+      }
+
+      const price = Number(i.price || 0);
+      const qty = i.quantity || 1;
+      const gstPct = (i.category === 'BedCharge' && price > 4999 && !(i.gstPercentage > 0))
+        ? 5
+        : (i.gstPercentage || 0);
+      const lineGross = price * qty;
       const lineDiscount = Math.min(lineGross, i.discountAmount || 0);
-      const totalAmt = Math.max(0, lineGross - lineDiscount);
+      const baseAmt = Math.max(0, lineGross - lineDiscount);
+      const gstAmt = baseAmt * (gstPct / 100);
+      const totalAmt = baseAmt + gstAmt;
 
       return {
         ...i,
-        addGst,
-        mrpIncGst,
-        mrpExGst,
-        price: activePrice,
-        defaultGstPercentage: totalGstPct,
+        addGst: gstPct > 0,
+        price,
+        defaultGstPercentage: gstPct,
         discountAmount: lineDiscount,
         gstPercentage: gstPct,
         gstAmount: Number(gstAmt.toFixed(2)),
@@ -786,6 +904,7 @@ const BillingPage = () => {
   // Reload items when bill type changes
   const handleBillTypeChange = async (newType) => {
     if (!selectedPatient) return;
+    const unsavedCustomItems = items.filter(i => i.isCustom);
     setBillType(newType);
     setLoading(true);
     setItems([]);
@@ -795,8 +914,9 @@ const BillingPage = () => {
     try {
       const { data } = await client.get(`/billing/generate/${selectedPatient.uhid}?billType=${newType}`);
       const mappedItems = mapLoadedItems(data.items);
-      setItems(mappedItems);
-      const initialSelectedIndices = mappedItems
+      const mergedItems = [...mappedItems, ...unsavedCustomItems];
+      setItems(mergedItems);
+      const initialSelectedIndices = mergedItems
         .map((item, i) => (item.paidAtReception || (item.category === 'OPD' && item.paymentStatus === 'Paid') ? null : i))
         .filter(i => i !== null);
       setSelectedItemIndexes(initialSelectedIndices);
@@ -862,23 +982,28 @@ const BillingPage = () => {
       gstAmount: Number(gstAmt.toFixed(2)),
       quantity: qtyVal,
       total: Number(totalAmt.toFixed(2)),
+      date: customDate || getLocalDateStr(),
+      time: customTime || getLocalTimeStr(),
       isCustom: true
     };
 
-    setItems(prev => {
-      const updated = [...prev, newItemObj];
-      const newIdx = updated.length - 1;
-      setSelectedItemIndexes(sPrev => [...sPrev, newIdx]);
-      return updated;
-    });
+    const nextIdx = items.length;
+    setItems(prev => [...prev, newItemObj]);
+    setSelectedItemIndexes(prev => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]));
 
     setCategorySelectOption('Procedure');
     setCustomCategory('Procedure');
+    setLabTestSearchQuery('');
+    setShowLabTestDropdown(false);
+    setBedSearchQuery('');
+    setShowBedDropdown(false);
     setCustomItemName('');
     setCustomPrice('');
     setCustomDiscount('0');
     setCustomGst('0');
     setCustomQty('1');
+    setCustomDate(getLocalDateStr());
+    setCustomTime(getLocalTimeStr());
     setShowCustomChargeModal(false);
     toast.success(`Custom charge item "${newItemObj.name}" added to invoice!`);
   };
@@ -886,7 +1011,107 @@ const BillingPage = () => {
   const handleRemoveCustomItem = (idxToRemove) => {
     setItems(prev => prev.filter((_, i) => i !== idxToRemove));
     setSelectedItemIndexes(prev => prev.filter(i => i !== idxToRemove).map(i => (i > idxToRemove ? i - 1 : i)));
-    toast.success('Custom charge item removed');
+    toast.success('Item removed from invoice');
+  };
+
+  // Open Consumable Services Modal
+  const handleOpenConsumableModal = () => {
+    if (!selectedPatient) {
+      toast.error('Please select a patient first');
+      return;
+    }
+    // Default non-payable to true if patient has active TPA pre-auth / cashless claim
+    setConsumableIsNonPayable(Boolean(patientPreAuthList.length > 0 || tpaAllocation > 0 || isCashlessSplitActive));
+    setSelectedConsumableItem('');
+    setConsumableName('');
+    setConsumablePrice('');
+    setConsumableQty('1');
+    setConsumableGst('0');
+    setConsumableDiscount('0');
+    setConsumableDate(getLocalDateStr());
+    setConsumableTime(getLocalTimeStr());
+    setShowConsumableModal(true);
+  };
+
+  // Select Consumable from Preconfigured Catalog
+  const handleConsumableSelection = (e) => {
+    const val = e.target.value;
+    setSelectedConsumableItem(val);
+    if (!val || val === '__custom__') {
+      setConsumableName('');
+      setConsumablePrice('');
+      setConsumableGst('0');
+      return;
+    }
+    const found = consumableCatalog.find(c => c.name === val);
+    if (found) {
+      setConsumableName(found.name);
+      setConsumablePrice(found.price !== undefined ? String(found.price) : '0');
+      setConsumableGst(found.gst !== undefined ? String(found.gst) : '0');
+    } else {
+      setConsumableName(val);
+    }
+  };
+
+  // Add Consumable Service to Invoice Items
+  const handleAddConsumableService = (e, keepOpen = false) => {
+    if (e) e.preventDefault();
+    if (!consumableName.trim()) {
+      toast.error('Please enter or select a consumable service name');
+      return;
+    }
+    const priceVal = parseFloat(consumablePrice);
+    if (isNaN(priceVal) || priceVal < 0) {
+      toast.error('Please enter a valid price amount');
+      return;
+    }
+
+    const qtyVal = Math.max(1, parseInt(consumableQty) || 1);
+    const grossAmt = priceVal * qtyVal;
+    const discVal = Math.min(grossAmt, parseFloat(consumableDiscount) || 0);
+    const gstPct = Math.min(100, Math.max(0, parseFloat(consumableGst) || 0));
+
+    const baseAmt = Math.max(0, grossAmt - discVal);
+    const gstAmt = baseAmt * (gstPct / 100);
+    const totalAmt = baseAmt + gstAmt;
+
+    const displayName = (consumableIsNonPayable && (patientPreAuthList.length > 0 || tpaAllocation > 0))
+      ? `${consumableName.trim()} (Post-TPA Consumable)`
+      : consumableName.trim();
+
+    const newItemObj = {
+      category: 'Consumable',
+      name: displayName,
+      description: displayName,
+      price: priceVal,
+      discountAmount: discVal,
+      gstPercentage: gstPct,
+      gstAmount: Number(gstAmt.toFixed(2)),
+      quantity: qtyVal,
+      total: Number(totalAmt.toFixed(2)),
+      isCustom: true,
+      isConsumable: true,
+      isNonPayable: consumableIsNonPayable,
+      date: consumableDate || getLocalDateStr(),
+      time: consumableTime || getLocalTimeStr()
+    };
+
+    const nextIdx = items.length;
+    setItems(prev => [...prev, newItemObj]);
+    setSelectedItemIndexes(prev => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]));
+
+    toast.success(`Consumable service "${displayName}" (₹${totalAmt.toFixed(2)}) added to invoice!`);
+
+    if (keepOpen) {
+      setSelectedConsumableItem('');
+      setConsumableName('');
+      setConsumablePrice('');
+      setConsumableQty('1');
+      setConsumableGst('0');
+      setConsumableDiscount('0');
+    } else {
+      setShowConsumableModal(false);
+    }
   };
 
   const handleOpenEditLineItemModal = (idx, item) => {
@@ -951,10 +1176,18 @@ const BillingPage = () => {
   const itemDiscountTotal = selectedItems.reduce((sum, i) => sum + Math.min((i.price * i.quantity), (i.discountAmount || 0)), 0);
 
   // Automated/Dynamic Discount Calculation (computed during render to avoid useEffect state cycles and TDZ)
-  let discountPercentage = accessDiscount ? parseFloat(directDiscountPercent || 0) : 0;
-  let discountReason = requestAdminDiscount ? 'Admin Discount Requested' : (accessDiscount && directDiscountPercent > 0 ? 'Direct Percentage Discount' : '');
+  const parsedDirectPct = accessDiscount ? parseFloat(directDiscountPercent || 0) : 0;
+  const parsedDirectAmt = accessDiscount ? Math.min(baseSubtotal, Math.max(0, parseFloat(directDiscountAmount || 0))) : 0;
+  const percentDiscountAmount = directDiscountMode === 'amount'
+    ? parsedDirectAmt
+    : baseSubtotal * (parsedDirectPct / 100);
+  let discountPercentage = directDiscountMode === 'amount'
+    ? (baseSubtotal > 0 ? Number(((percentDiscountAmount / baseSubtotal) * 100).toFixed(6)) : 0)
+    : parsedDirectPct;
+  let discountReason = requestAdminDiscount
+    ? 'Admin Discount Requested'
+    : (accessDiscount && percentDiscountAmount > 0 ? (directDiscountMode === 'amount' ? 'Direct Amount Discount' : 'Direct Percentage Discount') : '');
 
-  const percentDiscountAmount = baseSubtotal * (discountPercentage / 100);
   const discountedSubtotal = Math.max(0, baseSubtotal - percentDiscountAmount);
 
   const invoiceGstAmount = gstEnabled ? discountedSubtotal * (gstPercentage / 100) : 0;
@@ -1234,7 +1467,7 @@ const BillingPage = () => {
         status: finalize ? 'Final' : 'Draft',
         
         // Financial Ledger fields
-        paymentMode: paymentMode,
+        paymentMode: paymentMode || 'Cash',
         transactionRef: transactionRef,
         mixedPayments: paymentMode === 'Mixed Payment' ? [
           { method: 'Cash', amount: parseFloat(cashSplit || 0) },
@@ -1255,17 +1488,28 @@ const BillingPage = () => {
         paymentStatus: finalize ? effectivePaymentStatus : 'Unpaid'
       };
 
-      const { data } = await client.post('/billing', payload);
-      toast.success(finalize ? `Tax Invoice generated (${effectivePaymentStatus})` : 'Draft invoice saved');
-      
-      if (finalize) {
-        // Automatically trigger Print Dialog with layout
-        setPrintBillObj(data.bill);
-        setPrintLayoutTab('invoice');
-        setShowPrintModal(true);
-        handleBackToList();
+      if (editingInvoiceId) {
+        const { data } = await client.put(`/billing/${editingInvoiceId}`, {
+          ...payload,
+          status: editingInvoiceObj?.status || 'Final'
+        });
+        toast.success('Invoice updated successfully');
+        if (data?.bill) setEditingInvoiceObj(data.bill);
+        loadInvoicesRegistry();
       } else {
-        handleBackToList();
+        const { data } = await client.post('/billing', payload);
+        toast.success(finalize ? `Tax Invoice generated (${effectivePaymentStatus})` : 'Charges saved successfully as draft');
+        
+        if (finalize) {
+          // Automatically trigger Print Dialog with layout
+          setPrintBillObj(data.bill);
+          setPrintLayoutTab('invoice');
+          setShowPrintModal(true);
+          handleBackToList();
+        } else {
+          // Stay in Invoice Builder after saving charges/draft
+          loadEligiblePatients();
+        }
       }
     } catch (err) {
       console.error(err);
@@ -1334,7 +1578,8 @@ const BillingPage = () => {
         scale: 2.5,
         useCORS: true,
         logging: false,
-        backgroundColor: '#ffffff'
+        backgroundColor: '#ffffff',
+        onclone: (clonedDoc) => sanitizeClonedDocumentForPdf(clonedDoc)
       });
 
       const imgData = canvas.toDataURL('image/png');
@@ -1424,7 +1669,7 @@ const BillingPage = () => {
       const localDate = now.toLocaleDateString('sv-SE'); // returns 'YYYY-MM-DD'
       const localTime = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
-      await client.post('/billing/advance', {
+      const { data } = await client.post('/billing/advance', {
         patientId: selectedAdvancePatient._id,
         uhid: selectedAdvancePatient.uhid,
         amount: parseFloat(advanceAmountInput),
@@ -1439,10 +1684,37 @@ const BillingPage = () => {
       if (selectedPatient && (selectedPatient._id === selectedAdvancePatient._id || selectedPatient.uhid === selectedAdvancePatient.uhid)) {
         loadPatientUnbilledItems(selectedPatient);
       }
+
+      // Automatically display Advance Receipt with letterhead
+      if (data?.advance) {
+        setAdvanceReceiptData({
+          advance: data.advance,
+          patient: selectedAdvancePatient
+        });
+        setShowAdvanceReceiptModal(true);
+      }
     } catch (err) {
       toast.error('Failed to record advance');
     } finally {
       setSavingAdvance(false);
+    }
+  };
+
+  const handleOpenLatestAdvanceReceipt = async (patient) => {
+    if (!patient?.uhid) return;
+    try {
+      const { data } = await client.get(`/billing/advance/${patient.uhid}`);
+      if (Array.isArray(data) && data.length > 0) {
+        setAdvanceReceiptData({
+          advance: data[0],
+          patient: patient
+        });
+        setShowAdvanceReceiptModal(true);
+      } else {
+        toast.error('No advance payment record found for this patient');
+      }
+    } catch (err) {
+      toast.error('Failed to load advance receipts');
     }
   };
 
@@ -1554,6 +1826,7 @@ const BillingPage = () => {
   };
 
   const handleBackToList = () => {
+    const wasEditing = Boolean(editingInvoiceId);
     setView('list');
     setSelectedPatient(null);
     setItems([]);
@@ -1567,11 +1840,28 @@ const BillingPage = () => {
     setTpaCopay('0');
     setTpaDeductible('0');
     setIsCashlessSplitActive(false);
+    setEditingInvoiceId(null);
+    setEditingInvoiceObj(null);
+    if (wasEditing) {
+      setActiveTab('registry');
+    }
   };
 
   // ===================== RENDER VIEWS =====================
 
-  useHeader({ onRefresh: loadEligiblePatients });
+  const handleHeaderRefresh = useCallback(() => {
+    if (activeTab === 'dashboard') {
+      loadDashboardStats(dashStartDate, dashEndDate);
+    } else if (activeTab === 'registry') {
+      loadInvoicesRegistry();
+    } else if (activeTab === 'due-recovery') {
+      loadDuesList();
+    } else {
+      loadEligiblePatients();
+    }
+  }, [activeTab, dashStartDate, dashEndDate, loadInvoicesRegistry, loadEligiblePatients]);
+
+  useHeader({ onRefresh: handleHeaderRefresh });
 
   return (
     <div className="space-y-6">
@@ -1583,7 +1873,7 @@ const BillingPage = () => {
           {view === 'list' ? (
             <div className="space-y-6">
               {/* Patient Selection Desk */}
-              <div className="card p-5 bg-gradient-to-br from-orange-50/20 to-white">
+              <div className="card p-5 bg-gradient-to-br from-orange-50/20 to-white space-y-3">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -1604,6 +1894,103 @@ const BillingPage = () => {
                     {loadingList ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Search
                   </button>
                 </div>
+
+                {!isSameDayCare && (() => {
+                  const todayStr = new Date().toLocaleDateString('sv-SE');
+                  const isTodayActive = deskFromDate === todayStr && deskToDate === todayStr;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-orange-100/70">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 pr-2 border-r border-orange-100">
+                          <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider mr-0.5">Date:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isTodayActive) {
+                                setDeskFromDate('');
+                                setDeskToDate('');
+                              } else {
+                                setDeskFromDate(todayStr);
+                                setDeskToDate(todayStr);
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                              isTodayActive
+                                ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                : 'bg-white text-gray-700 border-orange-200/80 hover:bg-orange-50 hover:text-orange-700'
+                            }`}
+                          >
+                            Today
+                          </button>
+                          <div className="flex items-center gap-1 text-xs font-bold text-gray-600">
+                            <span>From:</span>
+                            <input
+                              type="date"
+                              value={deskFromDate}
+                              onChange={(e) => setDeskFromDate(e.target.value)}
+                              className="input py-1 px-2 text-xs w-auto bg-white"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1 text-xs font-bold text-gray-600">
+                            <span>To:</span>
+                            <input
+                              type="date"
+                              value={deskToDate}
+                              onChange={(e) => setDeskToDate(e.target.value)}
+                              className="input py-1 px-2 text-xs w-auto bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider mr-0.5">Filter:</span>
+                          {['All', 'OPD', 'IPD', 'OT', 'Lab', 'Medicine', 'Procedure'].map((cat) => {
+                            const count = cat === 'All'
+                              ? (deskModuleFilter === 'All' ? deskTotalRecords : eligiblePatients.length)
+                              : eligiblePatients.filter(p => (p.categories || []).includes(cat)).length;
+                            const isActive = deskModuleFilter === cat;
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setDeskModuleFilter(cat)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                                  isActive
+                                    ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                    : 'bg-white text-gray-700 border-orange-200/80 hover:bg-orange-50 hover:text-orange-700'
+                                }`}
+                              >
+                                <span>{cat}</span>
+                                {(cat === 'All' || isActive || count > 0) && (
+                                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                                    isActive ? 'bg-white/25 text-white' : 'bg-orange-100 text-orange-800'
+                                  }`}>
+                                    {count}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {(deskModuleFilter !== 'All' || searchQuery || deskFromDate || deskToDate) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeskModuleFilter('All');
+                            setSearchQuery('');
+                            setDeskFromDate('');
+                            setDeskToDate('');
+                          }}
+                          className="text-xs font-bold text-orange-700 hover:text-orange-900 bg-orange-50 hover:bg-orange-100 px-2.5 py-1 rounded-lg border border-orange-200 flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" /> Clear Filters
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {loadingList ? (
@@ -1622,29 +2009,57 @@ const BillingPage = () => {
                 </div>
               ) : (
                 <div className="card overflow-hidden">
-                  <div className="p-4 border-b border-orange-100 bg-orange-50/20 flex items-center justify-between">
+                  <div className="p-4 border-b border-orange-100 bg-orange-50/20 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-extrabold text-gray-900 text-sm flex items-center gap-2">
-                      <User className="h-5 w-5 text-orange-500" /> Patients with Pending Services ({eligiblePatients.length})
+                      <User className="h-5 w-5 text-orange-500" />
+                      <span>Patients with Pending Services</span>
+                      <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-black">
+                        {eligiblePatients.length}{deskTotalRecords > eligiblePatients.length ? ` / ${deskTotalRecords}` : ''}
+                      </span>
                     </h3>
+                    {deskModuleFilter !== 'All' && (
+                      <span className="text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-lg">
+                        Filtered by: {deskModuleFilter}
+                      </span>
+                    )}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead>
                         <tr className="bg-gray-50/80 text-xs font-bold uppercase text-gray-500 border-b border-orange-100">
-                          <th className="p-4 pl-6">Patient Details</th>
+                          <th className="p-4 pl-6 w-12">#</th>
+                          <th className="p-4">Patient Details</th>
                           <th className="p-4">UHID</th>
                           <th className="p-4">Contact</th>
                           <th className="p-4">Pending Modules</th>
-                          <th className="p-4 text-right">Sum Unbilled</th>
+                          <th className="p-4 text-right">Total Hospital Bill</th>
                           <th className="p-4 pr-6 text-center">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-orange-50/60">
-                        {eligiblePatients.map((p) => (
-                          <tr key={p._id} className="hover:bg-orange-50/10 transition-colors">
-                            <td className="p-4 pl-6">
+                        {eligiblePatients.map((p, idx) => (
+                          <tr
+                            key={p._id}
+                            onClick={() => handleCreateBill(p)}
+                            className="hover:bg-orange-50/20 transition-colors cursor-pointer"
+                            title="Click to open billing details for this patient"
+                          >
+                            <td className="p-4 pl-6 font-mono font-bold text-xs text-gray-500">
+                              {(deskPage - 1) * deskPageSize + idx + 1}
+                            </td>
+                            <td className="p-4">
                               <div>
-                                <span className="font-extrabold text-gray-900">{p.patientName}</span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCreateBill(p);
+                                  }}
+                                  className="font-extrabold text-gray-900 hover:text-orange-600 hover:underline text-left cursor-pointer transition-colors"
+                                  title="Open Invoice Builder for this patient"
+                                >
+                                  {p.patientName}
+                                </button>
                                 <div className="text-[10px] text-gray-400 mt-0.5">{p.gender} • {p.patientAge ? `${p.patientAge} years` : 'Age N/A'}</div>
                               </div>
                             </td>
@@ -1679,7 +2094,7 @@ const BillingPage = () => {
                               </div>
                             </td>
                             <td className="p-4 text-right">
-                              <span className="font-black text-orange-600">₹{(p.totalPendingAmount || 0).toFixed(2)}</span>
+                              <span className="font-black text-gray-900">₹{(p.totalHospitalBill ?? p.totalPendingAmount ?? 0).toFixed(2)}</span>
                             </td>
                             <td className="p-4 pr-6 text-center relative action-menu-container" onClick={(e) => e.stopPropagation()}>
                               <div className="relative inline-block">
@@ -1687,7 +2102,20 @@ const BillingPage = () => {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setActivePatientMenuId(activePatientMenuId === p._id ? null : p._id);
+                                    if (activePatientMenuId === p._id) {
+                                      setActivePatientMenuId(null);
+                                      return;
+                                    }
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const menuHeight = 190;
+                                    const spaceBelow = window.innerHeight - rect.bottom;
+                                    const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
+                                    setPatientMenuPos({
+                                      top: openUpwards ? null : rect.bottom + 6,
+                                      bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
+                                      right: Math.max(12, window.innerWidth - rect.right)
+                                    });
+                                    setActivePatientMenuId(p._id);
                                   }}
                                   className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-2xs inline-flex items-center justify-center cursor-pointer"
                                   title="Actions"
@@ -1696,7 +2124,14 @@ const BillingPage = () => {
                                 </button>
 
                                 {activePatientMenuId === p._id && (
-                                  <div className="absolute right-0 top-9 z-50 w-44 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left">
+                                  <div
+                                    style={{
+                                      top: patientMenuPos.top !== null ? `${patientMenuPos.top}px` : 'auto',
+                                      bottom: patientMenuPos.bottom !== null ? `${patientMenuPos.bottom}px` : 'auto',
+                                      right: `${patientMenuPos.right}px`
+                                    }}
+                                    className="fixed z-[9999] w-44 max-h-[80vh] overflow-y-auto bg-white rounded-xl shadow-2xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left"
+                                  >
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -1719,6 +2154,18 @@ const BillingPage = () => {
                                       className="w-full px-3 py-2 text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-emerald-700 flex items-center gap-2 text-left transition-colors cursor-pointer"
                                     >
                                       <Coins className="h-4 w-4 text-emerald-600" /> Record Advance
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActivePatientMenuId(null);
+                                        handleOpenLatestAdvanceReceipt(p);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs font-bold text-gray-800 hover:bg-amber-50 hover:text-amber-700 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                    >
+                                      <Receipt className="h-4 w-4 text-amber-600" /> Advance Receipt
                                     </button>
 
                                     <button
@@ -1770,8 +2217,16 @@ const BillingPage = () => {
                   <X className="h-5 w-5" />
                 </button>
                 <div>
-                  <h2 className="text-xl font-black text-gray-900 tracking-tight">Invoice Builder</h2>
-                  <p className="text-xs text-gray-500">Configure parameters, select unbilled items, and apply ledger advance</p>
+                  <h2 className="text-xl font-black text-gray-900 tracking-tight">
+                    {editingInvoiceId
+                      ? `Edit Invoice — ${editingInvoiceObj?.invoiceNo || editingInvoiceObj?.billNo || ''}`
+                      : 'Invoice Builder'}
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    {editingInvoiceId
+                      ? 'Add, remove, or modify items, discounts, GST, and payment details for this invoice'
+                      : 'Configure parameters, select unbilled items, and apply ledger advance'}
+                  </p>
                 </div>
               </div>
 
@@ -1843,24 +2298,15 @@ const BillingPage = () => {
                     </div>
                   </div>
 
-                  {/* 3 Action Buttons */}
+                  {/* Top Action Buttons */}
                   <div className="shrink-0 xl:pl-6 xl:border-l xl:border-orange-100 flex flex-col gap-2.5 w-full xl:w-56">
                     <button
                       type="button"
-                      onClick={() => setShowCustomChargeModal(true)}
-                      className="w-full bg-orange-50/80 hover:bg-orange-500 text-orange-600 hover:text-white border border-orange-200/80 hover:border-orange-500 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      title="Add extra item or category to invoice"
-                    >
-                      <Plus className="h-4 w-4" /> Add Extra Category Item
-                    </button>
-                    
-                    <button
-                      type="button"
                       onClick={() => setShowPaymentModal(true)}
-                      className="w-full bg-orange-50/80 hover:bg-orange-500 text-orange-600 hover:text-white border border-orange-200/80 hover:border-orange-500 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      title="Open Final Payment Collection & Ledger popup"
+                      className="w-full bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      title={editingInvoiceId ? 'Review & update this invoice' : 'Open Final Payment Collection & Ledger popup'}
                     >
-                      <FileText className="h-4 w-4" /> Generate Invoice
+                      <FileText className="h-4 w-4" /> {editingInvoiceId ? 'Update Invoice' : 'Generate Invoice'}
                     </button>
                     
                     <button
@@ -1874,11 +2320,11 @@ const BillingPage = () => {
 
                     <button
                       type="button"
-                      onClick={handleOpenInsuranceModal}
-                      className="w-full bg-blue-50/80 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200/80 hover:border-blue-600 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      title="Add insurance or cashless pre-auth split for this admission"
+                      onClick={() => (selectedItems.length > 0 ? handlePrintOverviewDraft() : handlePrintLedgerDirectly(selectedPatient))}
+                      className="w-full bg-slate-50/90 hover:bg-slate-700 text-slate-700 hover:text-white border border-slate-200 hover:border-slate-700 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      title="Print complete billing & advance ledger for this patient"
                     >
-                      <ShieldCheck className="h-4 w-4" /> Add Insurance / Cashless
+                      <Printer className="h-4 w-4" /> Print Ledger
                     </button>
                   </div>
                 </div>
@@ -1934,22 +2380,44 @@ const BillingPage = () => {
                     </div>
 
                     <div className="card overflow-hidden">
-                      <div className="p-4 border-b border-orange-100 bg-orange-50/20 flex items-center justify-between">
+                      <div className="p-3 sm:p-4 border-b border-orange-100 bg-orange-50/20 flex flex-wrap items-center justify-between gap-2.5">
                         <h4 className="font-extrabold text-gray-900 text-sm flex items-center gap-2">
                           <Receipt className="h-4.5 w-4.5 text-orange-500" /> Select Charges to Invoice ({selectedItemIndexes.length} selected)
                         </h4>
-                        {billType === 'Pharmacy' && items.length > 0 && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {billType === 'Pharmacy' && items.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const anyUnchecked = items.some(i => i.addGst === false);
+                                items.forEach((_, idx) => handleToggleItemGst(idx, anyUnchecked));
+                              }}
+                              className="text-[11px] font-bold text-orange-700 bg-white hover:bg-orange-50 border border-orange-200 px-2.5 py-1.5 rounded-lg shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+                            >
+                              {items.some(i => i.addGst === false) ? 'Set All to Inc GST' : 'Set All to Ex GST'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
-                              const anyUnchecked = items.some(i => i.addGst === false);
-                              items.forEach((_, idx) => handleToggleItemGst(idx, anyUnchecked));
+                              setCustomDate(getLocalDateStr());
+                              setCustomTime(getLocalTimeStr());
+                              setShowCustomChargeModal(true);
                             }}
-                            className="text-[11px] font-bold text-orange-700 bg-white hover:bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-lg shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
+                            className="bg-orange-50 hover:bg-orange-500 text-orange-700 hover:text-white border border-orange-200 hover:border-orange-500 font-extrabold text-xs py-1.5 px-3 rounded-lg shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                            title="Add extra item or category to invoice"
                           >
-                            {items.some(i => i.addGst === false) ? 'Set All to Inc GST' : 'Set All to Ex GST'}
+                            <Plus className="h-3.5 w-3.5" /> + Add Extra Item
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={handleOpenConsumableModal}
+                            className="bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-300 hover:border-amber-600 font-extrabold text-xs py-1.5 px-3 rounded-lg shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                            title="Add consumable services (syringes, gloves, kits, post-TPA non-payables)"
+                          >
+                            <Package className="h-3.5 w-3.5 text-amber-600 hover:text-white transition-colors" /> + Add Consumable Services
+                          </button>
+                        </div>
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
@@ -2019,6 +2487,11 @@ const BillingPage = () => {
                                           )
                                         )}
                                       </div>
+                                      {(item.date || item.time) && (
+                                        <div className="text-[10px] text-gray-400 font-medium mt-0.5">
+                                          {formatItemDisplayDate(item.date)}{item.time ? ` • ${item.time}` : ''}
+                                        </div>
+                                      )}
                                     </td>
                                     <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                                       {isPaidAtReception ? (
@@ -2042,14 +2515,19 @@ const BillingPage = () => {
                                                   const grossAmt = newPrice * qty;
                                                   const discountVal = Math.min(grossAmt, itemVal.discountAmount || 0);
                                                   const baseAmt = Math.max(0, grossAmt - discountVal);
-                                                  const gstPct = itemVal.gstPercentage || 0;
-                                                  const gstAmt = itemVal.addGst !== false && gstPct > 0 ? baseAmt * (gstPct / 100) : 0;
+                                                  const gstPct = itemVal.category === 'BedCharge'
+                                                    ? (newPrice > 4999 ? 5 : 0)
+                                                    : (itemVal.gstPercentage || 0);
+                                                  const addGst = itemVal.category === 'BedCharge' ? gstPct > 0 : itemVal.addGst;
+                                                  const gstAmt = addGst !== false && gstPct > 0 ? baseAmt * (gstPct / 100) : 0;
                                                   return {
                                                     ...itemVal,
+                                                    addGst,
                                                     price: newPrice,
                                                     mrpIncGst: newPrice,
                                                     mrpExGst: newPrice,
                                                     discountAmount: discountVal,
+                                                    gstPercentage: gstPct,
                                                     gstAmount: Number(gstAmt.toFixed(2)),
                                                     total: Number((baseAmt + gstAmt).toFixed(2))
                                                   };
@@ -2167,7 +2645,7 @@ const BillingPage = () => {
                                           </button>
 
                                           {activeRowMenuIdx === idx && (
-                                            <div className={`absolute right-0 ${idx >= items.length - 2 && items.length > 2 ? 'bottom-full mb-1' : 'top-9'} z-50 w-32 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
+                                            <div className={`absolute right-0 ${idx >= items.length - 2 && items.length > 2 ? 'bottom-full mb-1' : 'top-9'} z-50 w-36 bg-white rounded-xl shadow-xl border border-orange-100 py-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
                                               <button
                                                 type="button"
                                                 onClick={(e) => {
@@ -2178,6 +2656,17 @@ const BillingPage = () => {
                                                 className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
                                               >
                                                 <Pencil className="h-3.5 w-3.5 text-blue-600" /> Edit Item
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setActiveRowMenuIdx(null);
+                                                  handleRemoveCustomItem(idx);
+                                                }}
+                                                className="w-full px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5 text-red-600" /> Delete
                                               </button>
                                             </div>
                                           )}
@@ -2190,6 +2679,31 @@ const BillingPage = () => {
                             )}
                           </tbody>
                         </table>
+                      </div>
+
+                      {/* Bottom Footer Action Bar */}
+                      <div className="p-3 sm:p-4 bg-orange-50/20 border-t border-orange-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                        <div className="text-xs text-gray-600 flex items-center gap-2">
+                          <span className="font-extrabold text-gray-900">{selectedItemIndexes.length}</span> item(s) selected
+                          <span className="text-gray-300">|</span>
+                          <span>Subtotal: <strong className="text-gray-900">₹{subtotal.toFixed(2)}</strong></span>
+                          {items.some(i => i.isCustom || i.isConsumable) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              New charges added
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveBill(false)}
+                            disabled={saving || selectedItems.length === 0}
+                            className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-extrabold text-xs py-2 px-5 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
+                            title="Save charges to patient's bill draft"
+                          >
+                            <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Charges'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2257,15 +2771,41 @@ const BillingPage = () => {
                                   min="0"
                                   max="100"
                                   step="0.1"
-                                  className="input text-xs py-1 px-1.5 font-mono font-bold w-20 text-green-700 bg-white border border-orange-200 rounded-lg text-right"
+                                  className="input text-xs py-1 px-1.5 font-mono font-bold w-24 text-green-700 bg-white border border-orange-200 rounded-lg text-right"
                                   placeholder="0"
                                   value={directDiscountPercent || ''}
-                                  onChange={(e) => setDirectDiscountPercent(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                                  onChange={(e) => {
+                                    const pct = Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                                    setDirectDiscountMode('percent');
+                                    setDirectDiscountPercent(pct);
+                                    setDirectDiscountAmount(Number(((baseSubtotal * pct) / 100).toFixed(2)));
+                                  }}
                                 />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-gray-700">Discount Amount (₹):</span>
+                                <div className="relative w-24">
+                                  <span className="absolute left-2 top-1 text-gray-400 text-[10px] font-bold">₹</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={baseSubtotal}
+                                    step="0.01"
+                                    className="input text-xs py-1 pl-5 pr-1.5 font-mono font-bold w-full text-green-700 bg-white border border-orange-200 rounded-lg text-right"
+                                    placeholder="0.00"
+                                    value={directDiscountAmount || ''}
+                                    onChange={(e) => {
+                                      const amt = Math.min(baseSubtotal, Math.max(0, parseFloat(e.target.value) || 0));
+                                      setDirectDiscountMode('amount');
+                                      setDirectDiscountAmount(amt);
+                                      setDirectDiscountPercent(baseSubtotal > 0 ? Number(((amt / baseSubtotal) * 100).toFixed(2)) : 0);
+                                    }}
+                                  />
+                                </div>
                               </div>
                               <div className="text-[10px] space-y-1 text-gray-500 border-t border-orange-100/50 pt-1">
                                 <div className="flex justify-between"><span>Item discounts:</span><span className="font-bold text-gray-700">₹{itemDiscountTotal.toFixed(2)}</span></div>
-                                <div className="flex justify-between"><span>Percent discount:</span><span className="font-bold text-gray-700">₹{percentDiscountAmount.toFixed(2)}</span></div>
+                                <div className="flex justify-between"><span>{directDiscountMode === 'amount' ? 'Amount discount:' : 'Percent discount:'}</span><span className="font-bold text-gray-700">₹{percentDiscountAmount.toFixed(2)}</span></div>
                               </div>
                             </div>
                           </div>
@@ -2318,7 +2858,17 @@ const BillingPage = () => {
                             </div>
                             {advanceReceived > 0 && (
                               <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-emerald-200/60">
-                                <span className="text-[10px] text-emerald-700">Available: ₹{advanceReceived.toFixed(2)}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] text-emerald-700">Available: ₹{advanceReceived.toFixed(2)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenLatestAdvanceReceipt(selectedPatient)}
+                                    className="text-[10px] font-bold text-emerald-800 hover:text-emerald-950 underline cursor-pointer"
+                                    title="View & Print Advance Receipt with Letterhead"
+                                  >
+                                    (View Receipt)
+                                  </button>
+                                </div>
                                 <div className="relative w-28">
                                   <span className="absolute left-2 top-1 text-gray-400 text-[10px] font-bold">₹</span>
                                   <input
@@ -2334,23 +2884,6 @@ const BillingPage = () => {
                                 </div>
                               </div>
                             )}
-                          </div>
-
-                          {/* Less: Insurance / TPA Amount Applied */}
-                          <div className={`p-2.5 rounded-xl border flex justify-between items-center text-xs ${
-                            tpaAllocation > 0 ? 'bg-blue-50/60 border-blue-200 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-600'
-                          }`}>
-                            <div>
-                              <span className="font-semibold block">Less: Insurance / TPA Amount Applied</span>
-                              {tpaAllocation > 0 && activePreAuth?.claimNumber && (
-                                <span className="text-[10px] text-blue-700 font-mono">
-                                  Claim #{activePreAuth.claimNumber}
-                                </span>
-                              )}
-                            </div>
-                            <span className={`font-mono font-bold text-xs ${tpaAllocation > 0 ? 'text-blue-800 font-extrabold' : 'text-gray-400'}`}>
-                              - ₹{tpaAllocation.toFixed(2)}
-                            </span>
                           </div>
 
                           {/* Patient Counter Collection Input (if applicable) */}
@@ -2383,7 +2916,7 @@ const BillingPage = () => {
                                 Final Amount Patient Must Pay
                               </span>
                               <span className="text-[9px] text-amber-800 font-medium">
-                                Net Bill − Adv − Insurance − Paid
+                                Net Bill − Adv − Paid
                               </span>
                             </div>
                             <span className="font-mono font-black text-amber-950 text-xl">
@@ -2392,101 +2925,33 @@ const BillingPage = () => {
                           </div>
 
                           {/* Quick Actions */}
-                          <div className="grid grid-cols-2 gap-2 pt-1">
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={() => {
                                 setSelectedAdvancePatient(selectedPatient);
                                 setShowAdvanceModal(true);
                               }}
-                              className="btn-secondary py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="w-full btn-secondary py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Plus className="h-3.5 w-3.5 text-emerald-600" /> Advance
                             </button>
+                          </div>
+
+                          {/* Save Charges action at bottom of breakdown */}
+                          <div className="pt-2 border-t border-orange-100 flex flex-col gap-2">
                             <button
                               type="button"
-                              onClick={handleOpenInsuranceModal}
-                              className={`py-2 px-3 text-xs font-bold rounded-lg border flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                                tpaAllocation > 0 ? 'bg-blue-50 border-blue-300 text-blue-700 font-extrabold' : 'btn-secondary text-gray-700'
-                              }`}
+                              onClick={() => handleSaveBill(Boolean(editingInvoiceId))}
+                              disabled={saving || selectedItems.length === 0}
+                              className="w-full bg-white hover:bg-orange-50 text-orange-700 border border-orange-300 font-extrabold text-xs py-2.5 px-4 rounded-xl shadow-xs hover:shadow-sm transition-all duration-200 cursor-pointer flex items-center justify-center gap-2"
+                              title={editingInvoiceId ? 'Save changes to this invoice' : "Save charges to patient's bill draft"}
                             >
-                              <Shield className="h-3.5 w-3.5 text-blue-600" /> {tpaAllocation > 0 ? 'Edit Insurance' : 'Add Insurance'}
+                              <Save className="h-4 w-4 text-orange-600" /> {saving ? 'Saving...' : (editingInvoiceId ? 'Update Invoice' : 'Save Charges')}
                             </button>
                           </div>
                         </div>
                       </div>
-                    </div>
-
-                    {/* Concise Payment & Insurance Status Card */}
-                    <div className="card p-4 space-y-3 border border-slate-200 bg-white">
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <div className="flex items-center gap-2">
-                          <div className={`p-1.5 rounded-lg ${tpaAllocation > 0 ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
-                            <Shield className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <h4 className="font-extrabold text-gray-900 text-xs">Payment & Insurance Status</h4>
-                            <p className="text-[10px] text-gray-500 font-medium">
-                              {tpaAllocation > 0 ? 'Cashless Split Active' : 'Cash / Self-Pay Billing'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
-                          tpaAllocation > 0 ? 'bg-blue-100 text-blue-800 border border-blue-200' : 'bg-gray-100 text-gray-600'
-                        }`}>
-                          {tpaAllocation > 0 ? 'Insurance Active' : 'Self-Pay'}
-                        </span>
-                      </div>
-
-                      {tpaAllocation > 0 ? (
-                        <div className="space-y-2 text-xs">
-                          <div className="bg-blue-50/60 p-2.5 rounded-xl border border-blue-100 space-y-1">
-                            <div className="flex justify-between items-center text-[11px]">
-                              <span className="text-gray-500 font-medium">Insurer / TPA:</span>
-                              <span className="font-bold text-gray-900">{activePreAuth?.insuranceCompanyId?.name || 'Insurance'}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-[11px]">
-                              <span className="text-gray-500 font-medium">Claim Reference:</span>
-                              <span className="font-mono font-bold text-blue-700">{activePreAuth?.claimNumber || 'N/A'}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-[11px] pt-1 border-t border-blue-100">
-                              <span className="text-blue-900 font-semibold">TPA Amount Applied:</span>
-                              <span className="font-mono font-extrabold text-blue-800 text-xs">₹{tpaAllocation.toFixed(2)}</span>
-                            </div>
-                          </div>
-                          <div className="flex gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={handleOpenInsuranceModal}
-                              className="flex-1 btn-secondary text-xs py-1.5 font-bold cursor-pointer text-center"
-                            >
-                              Edit Allocation
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleRemoveInsurance}
-                              className="text-xs py-1.5 px-3 font-semibold text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200 transition cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-2 text-xs">
-                          <p className="text-[11px] text-gray-500 leading-relaxed">
-                            {patientPreAuthList.length > 0 
-                              ? `Patient has ${patientPreAuthList.length} linked claim(s) available for cashless settlement.`
-                              : 'Standard cash / self-pay billing. No insurance deduction is applied to the bill balance.'}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={handleOpenInsuranceModal}
-                            className="w-full btn-secondary text-xs py-2 font-bold flex items-center justify-center gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50 cursor-pointer"
-                          >
-                            <Plus className="h-3.5 w-3.5" /> {patientPreAuthList.length > 0 ? 'Apply Existing Insurance Claim' : 'Add / Link Insurance'}
-                          </button>
-                        </div>
-                      )}
                     </div>
 
 
@@ -2616,6 +3081,59 @@ const BillingPage = () => {
                             >
                               <Eye className="h-3 w-3" /> View Printout
                             </button>
+                            {allowInvoiceEdit && bill.status === 'Final' && (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const { data } = await client.get(`/billing/${bill._id}`);
+                                    const fullBill = data?.bill || data || bill;
+                                    const loadedItems = mapLoadedItems(fullBill.items || []);
+                                    setEditingInvoiceId(fullBill._id);
+                                    setEditingInvoiceObj(fullBill);
+                                    setSelectedPatient({
+                                      _id: fullBill.patientId?._id || fullBill.patientId,
+                                      uhid: fullBill.uhid,
+                                      patientName: fullBill.patientName,
+                                      mobile: fullBill.patientMobile,
+                                      gender: fullBill.patientGender,
+                                      patientAge: fullBill.patientAge,
+                                      doctorName: fullBill.doctorName || 'General Staff',
+                                      address: fullBill.patientId?.address || ''
+                                    });
+                                    setItems(loadedItems);
+                                    setSelectedItemIndexes(loadedItems.map((_, idx) => idx));
+                                    setBillType(fullBill.billType || 'All');
+                                    setGstEnabled((fullBill.gstPercentage || 0) > 0);
+                                    setGstPercentage(Number(fullBill.gstPercentage || 0));
+                                    const invDiscountPct = Number(fullBill.discountPercentage || 0);
+                                    setDiscountEnabled(invDiscountPct > 0 || Boolean(discountEnabled));
+                                    setDirectDiscountMode('percent');
+                                    setDirectDiscountPercent(invDiscountPct);
+                                    setDirectDiscountAmount(0);
+                                    if (invDiscountPct > 0) setAccessDiscount(true);
+                                    setRemarks(fullBill.remarks || '');
+                                    setPaymentMode(fullBill.paymentMode || 'Cash');
+                                    setTransactionRef(fullBill.transactionRef || '');
+                                    setCustomPaidAmount(String(fullBill.amountPaid ?? 0));
+                                    setAdvanceToAdjust(Number(fullBill.advanceAdjusted || 0));
+                                    const mixed = Array.isArray(fullBill.mixedPayments) ? fullBill.mixedPayments : [];
+                                    setCashSplit(mixed.find(m => m.method === 'Cash')?.amount || 0);
+                                    setUpiSplit(mixed.find(m => m.method === 'UPI')?.amount || 0);
+                                    setCardSplit(mixed.find(m => m.method === 'Card')?.amount || 0);
+                                    setActiveTab('billing');
+                                    setView('bill');
+                                    setSearchParams({ tab: 'billing' });
+                                  } catch (err) {
+                                    console.error('Failed to load invoice into Invoice Builder:', err);
+                                    toast.error('Failed to load invoice into Invoice Builder');
+                                  }
+                                }}
+                                className="btn-secondary text-[10px] py-1 px-2 flex items-center gap-1 border-orange-200 text-orange-700 hover:bg-orange-50"
+                                title="Edit Invoice in Invoice Builder"
+                              >
+                                <Pencil className="h-3 w-3" /> Edit
+                              </button>
+                            )}
                             {bill.status === 'Final' && isAdmin && (
                               <button
                                 onClick={() => promptCancelBill(bill._id)}
@@ -2915,7 +3433,21 @@ const BillingPage = () => {
         </div>
       )}
 
-      {/* ===================== VIEW 4: DUE AMOUNT RECOVERY WORKSPACE ===================== */}
+      {/* ===================== VIEW 4: CONSUMABLES MANAGEMENT ===================== */}
+      {activeTab === 'consumables' && (
+        <div className="animate-fadeIn">
+          <ConsumableServiceSettings />
+        </div>
+      )}
+
+      {/* ===================== VIEW 4B: DISCHARGED PATIENTS ===================== */}
+      {activeTab === 'discharged-patients' && (
+        <div className="animate-fadeIn">
+          <IpdDischargedPatients />
+        </div>
+      )}
+
+      {/* ===================== VIEW 5: DUE AMOUNT RECOVERY WORKSPACE ===================== */}
       {activeTab === 'due-recovery' && (
         <div className="space-y-6 animate-fadeIn">
           {/* Header Banner */}
@@ -3590,10 +4122,39 @@ const BillingPage = () => {
                 <select
                   className="input py-2 text-xs font-bold border-orange-200 focus:ring-orange-500 mb-2 cursor-pointer"
                   value={categorySelectOption}
-                  onChange={(e) => {
-                    setCategorySelectOption(e.target.value);
-                    if (e.target.value !== 'Other / Custom') {
-                      setCustomCategory(e.target.value);
+                  onChange={async (e) => {
+                    const nextCat = e.target.value;
+                    setCategorySelectOption(nextCat);
+                    setLabTestSearchQuery('');
+                    setShowLabTestDropdown(false);
+                    setBedSearchQuery('');
+                    setShowBedDropdown(false);
+                    if (nextCat !== 'Other / Custom') {
+                      setCustomCategory(nextCat);
+                    }
+                    if (nextCat === 'Lab' && labTestsCatalog.length === 0) {
+                      setLoadingLabTestsCatalog(true);
+                      try {
+                        const { data } = await client.get('/lab/tests');
+                        const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+                        setLabTestsCatalog(list);
+                      } catch (err) {
+                        console.warn('Could not load lab tests catalog:', err.message);
+                      } finally {
+                        setLoadingLabTestsCatalog(false);
+                      }
+                    }
+                    if (nextCat === 'BedCharge' && bedsCatalog.length === 0) {
+                      setLoadingBedsCatalog(true);
+                      try {
+                        const { data } = await client.get('/rooms/all-beds');
+                        const list = Array.isArray(data) ? data : (Array.isArray(data?.beds) ? data.beds : []);
+                        setBedsCatalog(list);
+                      } catch (err) {
+                        console.warn('Could not load beds catalog:', err.message);
+                      } finally {
+                        setLoadingBedsCatalog(false);
+                      }
                     }
                   }}
                 >
@@ -3622,6 +4183,246 @@ const BillingPage = () => {
                     onChange={(e) => setCustomCategory(e.target.value)}
                   />
                 )}
+
+                {categorySelectOption === 'Lab' && (() => {
+                  const q = labTestSearchQuery.trim().toLowerCase();
+                  const labMatches = labTestsCatalog.filter(t => {
+                    if (!q) return true;
+                    const name = (t.test || t.title || t.name || '').toLowerCase();
+                    const cat = (t.category || '').toLowerCase();
+                    return name.includes(q) || cat.includes(q);
+                  }).slice(0, 50);
+
+                  const selectLabMatch = (t) => {
+                    const tName = t.test || t.title || t.name || 'Lab Test';
+                    const tPrice = Number(t.basePrice ?? t.totalAmount ?? t.price ?? 0);
+                    const tGst = t.taxPercentage ?? 0;
+                    setCustomItemName(tName);
+                    setCustomPrice(String(tPrice));
+                    setCustomGst(String(tGst));
+                    setLabTestSearchQuery(tName);
+                    setShowLabTestDropdown(false);
+                  };
+
+                  return (
+                  <div className="mt-2 animate-fadeIn relative">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
+                      Search Lab Test {loadingLabTestsCatalog ? '(Loading...)' : `(${labTestsCatalog.length} available)`}
+                    </label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="Search lab test by name or category..."
+                        className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
+                        value={labTestSearchQuery}
+                        onFocus={() => {
+                          setShowLabTestDropdown(true);
+                          setLabTestHighlightIdx(0);
+                        }}
+                        onChange={(e) => {
+                          setLabTestSearchQuery(e.target.value);
+                          setShowLabTestDropdown(true);
+                          setLabTestHighlightIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showLabTestDropdown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                            e.preventDefault();
+                            setShowLabTestDropdown(true);
+                            return;
+                          }
+                          if (!showLabTestDropdown) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            const nextIdx = Math.min(Math.max(0, labMatches.length - 1), labTestHighlightIdx + 1);
+                            setLabTestHighlightIdx(nextIdx);
+                            labTestListRef.current?.children[nextIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const prevIdx = Math.max(0, labTestHighlightIdx - 1);
+                            setLabTestHighlightIdx(prevIdx);
+                            labTestListRef.current?.children[prevIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (labMatches[labTestHighlightIdx]) {
+                              selectLabMatch(labMatches[labTestHighlightIdx]);
+                            } else if (labTestSearchQuery.trim()) {
+                              setCustomItemName(labTestSearchQuery.trim());
+                              setShowLabTestDropdown(false);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowLabTestDropdown(false);
+                          }
+                        }}
+                      />
+                      {labTestSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLabTestSearchQuery('');
+                            setShowLabTestDropdown(false);
+                          }}
+                          className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {showLabTestDropdown && (
+                        <div ref={labTestListRef} className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {labMatches.length > 0 ? (
+                            labMatches.map((t, i) => {
+                              const tName = t.test || t.title || t.name || 'Lab Test';
+                              const tPrice = Number(t.basePrice ?? t.totalAmount ?? t.price ?? 0);
+                              const isHighlighted = i === labTestHighlightIdx;
+                              return (
+                                <button
+                                  key={t._id || i}
+                                  type="button"
+                                  onMouseEnter={() => setLabTestHighlightIdx(i)}
+                                  onClick={() => selectLabMatch(t)}
+                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${isHighlighted ? 'bg-orange-100' : 'hover:bg-orange-50'}`}
+                                >
+                                  <div>
+                                    <span className="font-bold text-gray-900 block">{tName}</span>
+                                    {t.category && <span className="text-[10px] text-gray-500">{t.category}</span>}
+                                  </div>
+                                  <span className="font-mono font-extrabold text-orange-600 shrink-0">₹{tPrice.toFixed(2)}</span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomItemName(labTestSearchQuery.trim());
+                                setShowLabTestDropdown(false);
+                              }}
+                              className="w-full px-3 py-2.5 text-left text-xs text-orange-700 hover:bg-orange-50 font-bold cursor-pointer"
+                            >
+                              Not found in catalog — click to use &ldquo;{labTestSearchQuery.trim()}&rdquo; as custom test
+                            </button>
+                          )}
+                        </div>
+                    )}
+                  </div>
+                  );
+                })()}
+
+                {categorySelectOption === 'BedCharge' && (() => {
+                  const q = bedSearchQuery.trim().toLowerCase();
+                  const bedMatches = bedsCatalog.filter(b => {
+                    if (!q) return true;
+                    const bedNo = (b.bedNumber || '').toLowerCase();
+                    const roomType = (b.roomId?.roomType || '').toLowerCase();
+                    return bedNo.includes(q) || roomType.includes(q);
+                  });
+
+                  const selectBedMatch = (b) => {
+                    const bedLabel = `Bed Charge: ${b.roomId?.roomType || 'Room'} (Bed: ${b.bedNumber || 'N/A'})`;
+                    const bedPrice = Number(b.pricePerDay || 0);
+                    setCustomItemName(bedLabel);
+                    setCustomPrice(String(bedPrice));
+                    setCustomGst(bedPrice > 4999 ? '5' : '0');
+                    setBedSearchQuery(bedLabel);
+                    setShowBedDropdown(false);
+                  };
+
+                  return (
+                  <div className="mt-2 animate-fadeIn relative">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
+                      Select Bed {loadingBedsCatalog ? '(Loading...)' : `(${bedsCatalog.length} available)`}
+                    </label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />
+                      <input
+                        type="text"
+                        placeholder="Search bed by number or room type..."
+                        className="input py-2 pl-8 pr-8 text-xs font-bold border-orange-200 focus:ring-orange-500"
+                        value={bedSearchQuery}
+                        onFocus={() => {
+                          setShowBedDropdown(true);
+                          setBedHighlightIdx(0);
+                        }}
+                        onChange={(e) => {
+                          setBedSearchQuery(e.target.value);
+                          setShowBedDropdown(true);
+                          setBedHighlightIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!showBedDropdown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                            e.preventDefault();
+                            setShowBedDropdown(true);
+                            return;
+                          }
+                          if (!showBedDropdown) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            const nextIdx = Math.min(Math.max(0, bedMatches.length - 1), bedHighlightIdx + 1);
+                            setBedHighlightIdx(nextIdx);
+                            bedListRef.current?.children[nextIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const prevIdx = Math.max(0, bedHighlightIdx - 1);
+                            setBedHighlightIdx(prevIdx);
+                            bedListRef.current?.children[prevIdx]?.scrollIntoView({ block: 'nearest' });
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (bedMatches[bedHighlightIdx]) {
+                              selectBedMatch(bedMatches[bedHighlightIdx]);
+                            }
+                          } else if (e.key === 'Escape') {
+                            setShowBedDropdown(false);
+                          }
+                        }}
+                      />
+                      {bedSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBedSearchQuery('');
+                            setShowBedDropdown(false);
+                          }}
+                          className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {showBedDropdown && (
+                        <div ref={bedListRef} className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-orange-200 bg-white shadow-lg divide-y divide-orange-50 z-50">
+                          {bedMatches.length > 0 ? (
+                            bedMatches.map((b, i) => {
+                              const bedPrice = Number(b.pricePerDay || 0);
+                              const isHighlighted = i === bedHighlightIdx;
+                              return (
+                                <button
+                                  key={b._id || i}
+                                  type="button"
+                                  onMouseEnter={() => setBedHighlightIdx(i)}
+                                  onClick={() => selectBedMatch(b)}
+                                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${isHighlighted ? 'bg-orange-100' : 'hover:bg-orange-50'}`}
+                                >
+                                  <div>
+                                    <span className="font-bold text-gray-900 block">
+                                      Bed {b.bedNumber || 'N/A'} {b.roomId?.roomType ? `(${b.roomId.roomType})` : ''}
+                                    </span>
+                                    <span className="text-[10px] text-gray-500">Status: {b.status || 'Available'}</span>
+                                  </div>
+                                  <span className="font-mono font-extrabold text-orange-600 shrink-0">₹{bedPrice.toFixed(2)}/day</span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="px-3 py-2.5 text-xs text-gray-500 font-semibold">
+                              No matching beds found — enter custom description and price below.
+                            </div>
+                          )}
+                        </div>
+                    )}
+                  </div>
+                  );
+                })()}
               </div>
 
               {/* Description / Item Name */}
@@ -3653,7 +4454,14 @@ const BillingPage = () => {
                     placeholder="0.00"
                     className="input py-1.5 px-2.5 text-xs font-mono font-bold border-orange-200 text-right"
                     value={customPrice}
-                    onChange={(e) => setCustomPrice(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomPrice(val);
+                      if (categorySelectOption === 'BedCharge') {
+                        const num = parseFloat(val) || 0;
+                        setCustomGst(num > 4999 ? '5' : '0');
+                      }
+                    }}
                   />
                 </div>
 
@@ -3702,6 +4510,32 @@ const BillingPage = () => {
                 </div>
               </div>
 
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-orange-200"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Time
+                  </label>
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-orange-200"
+                    value={customTime}
+                    onChange={(e) => setCustomTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
               {/* Calculated Total Summary Box */}
               <div className="p-3 bg-orange-50/70 rounded-xl border border-orange-200 flex items-center justify-between text-xs font-bold">
                 <span className="text-gray-700">Calculated Charge Item Total:</span>
@@ -3726,6 +4560,262 @@ const BillingPage = () => {
                 >
                   <Plus className="h-4 w-4" /> Add Item to Invoice
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================================= */}
+      {/* ========== MODAL 4B: ADD CONSUMABLE SERVICES (POST-TPA) POPUP ========= */}
+      {showConsumableModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-amber-200 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-amber-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-amber-100 text-amber-700 rounded-xl">
+                  <Package className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-gray-900">
+                    Add Consumable Services
+                  </h3>
+                  <p className="text-[11px] text-gray-500 font-medium">
+                    Add medical consumables & procedural kits (ideal for post-TPA claim exclusions)
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowConsumableModal(false)}
+                className="p-1 hover:bg-amber-50 text-gray-400 hover:text-gray-600 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Context Notice if TPA Claim is active */}
+            {(tpaAllocation > 0 || patientPreAuthList.length > 0) && (
+              <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 text-xs space-y-1">
+                <div className="flex items-center justify-between font-bold text-blue-900">
+                  <span className="flex items-center gap-1.5">
+                    <Shield className="h-3.5 w-3.5 text-blue-600" /> TPA Cashless Claim Active
+                  </span>
+                  <span className="font-mono text-[11px] text-blue-700 font-extrabold">
+                    {activePreAuth?.claimNumber ? `Claim #${activePreAuth.claimNumber}` : 'Pre-Auth'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-blue-700 leading-relaxed">
+                  Consumables added here will be categorized under <strong>Consumable</strong>. In cashless billing, TPA covers up to the approved limit (₹{eligibleTpaCoverage.toFixed(2)}), and non-payable consumables will be automatically accounted into the patient's out-of-pocket balance.
+                </p>
+              </div>
+            )}
+
+            <form onSubmit={(e) => handleAddConsumableService(e, false)} className="space-y-4">
+              {/* Select from Consumable Services Catalog */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                    Select From Consumables Catalog
+                  </label>
+                  {consumableCatalog.length > 0 && (
+                    <span className="text-[10px] font-bold text-amber-700">
+                      {consumableCatalog.length} catalog items available
+                    </span>
+                  )}
+                </div>
+                <select
+                  className="input py-2 text-xs font-bold border-amber-200 focus:ring-amber-500 cursor-pointer"
+                  value={selectedConsumableItem}
+                  onChange={handleConsumableSelection}
+                >
+                  <option value="">-- Choose from Catalog or Enter Custom Below --</option>
+                  {consumableCatalog.map((c, i) => (
+                    <option key={i} value={c.name}>
+                      {c.name} {c.price !== undefined ? `(₹${c.price})` : ''} {c.category ? `• ${c.category}` : ''}
+                    </option>
+                  ))}
+                  <option value="__custom__">+ Enter Custom Consumable Item Name</option>
+                </select>
+              </div>
+
+              {/* Consumable Name / Description */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1">
+                  Consumable Service Description *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Surgical Gloves, IV Set, Syringe 5ml, Hygiene Kit..."
+                  className="input py-2 text-xs font-bold border-amber-200"
+                  value={consumableName}
+                  onChange={(e) => setConsumableName(e.target.value)}
+                  list="billing-consumables-datalist"
+                />
+                <datalist id="billing-consumables-datalist">
+                  {consumableCatalog.map((c, i) => (
+                    <option key={i} value={c.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              {/* Price, Qty, GST, Discount */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Price (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    className="input py-1.5 px-2.5 text-xs font-mono font-bold border-amber-200 text-right"
+                    value={consumablePrice}
+                    onChange={(e) => setConsumablePrice(e.target.value)}
+                    placeholder="0.00"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Qty *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    className="input py-1.5 px-2.5 text-xs font-mono font-bold border-amber-200 text-center"
+                    value={consumableQty}
+                    onChange={(e) => setConsumableQty(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    GST (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    className="input py-1.5 px-2.5 text-xs font-mono font-bold border-amber-200 text-right"
+                    value={consumableGst}
+                    onChange={(e) => setConsumableGst(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Discount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="input py-1.5 px-2.5 text-xs font-mono font-bold border-amber-200 text-right"
+                    value={consumableDiscount}
+                    onChange={(e) => setConsumableDiscount(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-amber-200"
+                    value={consumableDate}
+                    onChange={(e) => setConsumableDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 mb-1">
+                    Time
+                  </label>
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2.5 text-xs font-bold border-amber-200"
+                    value={consumableTime}
+                    onChange={(e) => setConsumableTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Post-TPA / Non-Payable Tagging */}
+              <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200 flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  id="markNonPayableCheck"
+                  checked={consumableIsNonPayable}
+                  onChange={(e) => setConsumableIsNonPayable(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                />
+                <label htmlFor="markNonPayableCheck" className="text-xs cursor-pointer select-none">
+                  <span className="font-extrabold text-amber-950 block">Tag as Post-TPA Consumable (Non-Payable by TPA)</span>
+                  <span className="text-[10px] text-amber-700">Identifies this charge as patient-payable consumable excluded from insurance cashless coverage.</span>
+                </label>
+              </div>
+
+              {/* Live Calculation Preview */}
+              <div className="p-3 bg-gradient-to-r from-amber-50 via-orange-50/60 to-amber-50 rounded-xl border border-amber-200 flex items-center justify-between text-xs font-bold">
+                <span className="text-gray-700">Calculated Consumable Total:</span>
+                <span className="text-base font-black text-amber-800">
+                  ₹{((Math.max(0, (parseFloat(consumablePrice) || 0) * Math.max(1, parseInt(consumableQty) || 1) - Math.min((parseFloat(consumablePrice) || 0) * Math.max(1, parseInt(consumableQty) || 1), parseFloat(consumableDiscount) || 0))) * (1 + Math.max(0, parseFloat(consumableGst) || 0) / 100)).toFixed(2)}
+                </span>
+              </div>
+
+              {/* List of Consumables Already on this Invoice */}
+              {items.filter(i => i.category === 'Consumable').length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-amber-100">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-gray-600">
+                    <span>Consumables on this Invoice ({items.filter(i => i.category === 'Consumable').length})</span>
+                    <span className="font-mono text-amber-800 font-extrabold">
+                      Total: ₹{items.filter(i => i.category === 'Consumable').reduce((s, i) => s + (i.total || 0), 0).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
+                    {items.filter(i => i.category === 'Consumable').map((ci, cIdx) => (
+                      <div key={cIdx} className="flex items-center justify-between text-[10px] bg-gray-50 p-1.5 rounded border border-gray-200">
+                        <span className="font-bold text-gray-800 truncate max-w-[260px]">{ci.description || ci.name} (x{ci.quantity})</span>
+                        <span className="font-mono font-bold text-gray-900">₹{Number(ci.total || 0).toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-between border-t border-amber-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowConsumableModal(false)}
+                  className="btn-secondary py-2 px-3 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!consumableName.trim() || !consumablePrice}
+                    onClick={(e) => handleAddConsumableService(e, true)}
+                    className="btn-secondary py-2 px-3 text-xs font-bold text-amber-800 border-amber-300 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    Add & Add Another
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!consumableName.trim() || !consumablePrice}
+                    className="btn py-2 px-4 text-xs font-extrabold flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 cursor-pointer shadow-xs"
+                  >
+                    <Plus className="h-4 w-4" /> Add to Invoice
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -3950,13 +5040,24 @@ const BillingPage = () => {
                           <span className="font-extrabold text-blue-900 text-xs">₹{calculatedTpaReceivable.toFixed(2)}</span>
                         </div>
                       </div>
-                      <div className="flex gap-1.5 pt-1">
+                      <div className="flex gap-1.5 pt-1 flex-wrap">
                         <button
                           type="button"
                           onClick={() => setCustomPaidAmount(String(calculatedPatientPayable))}
-                          className="flex-1 text-[10px] font-bold py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-md transition cursor-pointer"
+                          className="flex-1 text-[10px] font-bold py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-md transition cursor-pointer whitespace-nowrap"
                         >
                           Collect Patient Share (₹{calculatedPatientPayable.toFixed(2)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowPaymentModal(false);
+                            handleOpenConsumableModal();
+                          }}
+                          className="text-[10px] font-bold py-1 px-2.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-md transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          title="Add non-payable consumable services"
+                        >
+                          <Package className="h-3 w-3 text-amber-700" /> + Consumables
                         </button>
                         <button
                           type="button"
@@ -3965,7 +5066,7 @@ const BillingPage = () => {
                               setTransactionRef(activePreAuth.claimNumber);
                             }
                           }}
-                          className="text-[10px] font-bold py-1 px-2 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-md transition cursor-pointer"
+                          className="text-[10px] font-bold py-1 px-2 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-md transition cursor-pointer whitespace-nowrap"
                         >
                           Fill Claim Ref
                         </button>
@@ -4157,16 +5258,18 @@ const BillingPage = () => {
                 </button>
               ) : (
                 <div className="flex gap-2">
-                  <button
-                    onClick={async () => {
-                      await handleSaveBill(false);
-                      setShowPaymentModal(false);
-                    }}
-                    disabled={saving}
-                    className="btn-secondary text-xs py-2.5 flex-1 cursor-pointer"
-                  >
-                    {saving ? 'Saving...' : 'Save Draft'}
-                  </button>
+                  {!editingInvoiceId && (
+                    <button
+                      onClick={async () => {
+                        await handleSaveBill(false);
+                        setShowPaymentModal(false);
+                      }}
+                      disabled={saving}
+                      className="btn-secondary text-xs py-2.5 flex-1 cursor-pointer"
+                    >
+                      {saving ? 'Saving...' : 'Save Draft'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={async () => {
@@ -4175,27 +5278,27 @@ const BillingPage = () => {
                     }}
                     disabled={
                       saving || 
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged')) ||
+                      (!editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))) ||
                       subtotal <= 0 || 
                       selectedItems.length === 0
                     }
                     className={`btn text-xs py-2.5 flex-1 font-extrabold transition ${
                       saving || 
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged')) ||
+                      (!editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))) ||
                       subtotal <= 0 || 
                       selectedItems.length === 0
                         ? 'bg-gray-200 text-gray-400 cursor-not-allowed border-0'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
                     }`}
                     title={
-                      Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))
+                      !editingInvoiceId && Boolean(selectedPatient?.dischargeBlocked || (selectedPatient?.admissionDetails && selectedPatient?.admissionDetails?.status !== 'Discharged'))
                         ? 'Discharge patient from IPD first to finalize invoice'
                         : subtotal <= 0 || selectedItems.length === 0
                         ? 'Billing subtotal must be greater than zero to finalize invoice'
-                        : 'Finalize invoice'
+                        : (editingInvoiceId ? 'Save changes to this invoice' : 'Finalize invoice')
                     }
                   >
-                    {saving ? 'Processing...' : 'Finalize Invoice'}
+                    {saving ? 'Processing...' : (editingInvoiceId ? 'Update Invoice' : 'Finalize Invoice')}
                   </button>
                 </div>
               )}
@@ -4557,6 +5660,29 @@ const BillingPage = () => {
                   </div>
                 </div>
 
+                {/* 5. Post-TPA Consumable Services Quick Banner */}
+                <div className="p-3 bg-gradient-to-r from-amber-50/90 via-orange-50/60 to-amber-50/90 rounded-xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-amber-100 text-amber-800 rounded-lg shrink-0">
+                      <Package className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-black text-amber-950 block">Add Consumable Services (Post-TPA Exclusions)</span>
+                      <span className="text-[10px] text-amber-800 leading-tight">Add surgical kits, gloves, syringes, or medical consumables not covered under this TPA claim.</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInsuranceModal(false);
+                      handleOpenConsumableModal();
+                    }}
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-lg shadow-2xs transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> + Add Consumable Services
+                  </button>
+                </div>
+
                 {/* Footer Buttons */}
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-slate-200">
                   <button
@@ -4663,8 +5789,8 @@ const BillingPage = () => {
         const generalDiscountAmount = Math.max(0, (printBillObj.discountAmount || 0) - totalItemDiscounts);
         const footerColSpan = hasItemDiscounts ? 7 : 6;
         return (
-          <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto animate-fadeIn print:static print:p-0 print:bg-transparent print:backdrop-blur-none print:overflow-visible print:z-auto">
-            <div className="bg-gray-100 rounded-2xl shadow-2xl max-w-4xl w-full flex flex-col h-[90vh] print:bg-transparent print:shadow-none print:max-w-none print:w-full print:h-auto print:border-none print:rounded-none print:overflow-visible">
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto animate-fadeIn print:fixed print:inset-0 print:p-0 print:m-0 print:bg-white print:backdrop-blur-none print:overflow-visible print:block">
+            <div className="bg-gray-100 rounded-2xl shadow-2xl max-w-4xl w-full flex flex-col h-[90vh] print:bg-white print:shadow-none print:max-w-none print:w-full print:h-auto print:border-none print:rounded-none print:overflow-visible print:block">
               
               {/* Modal Header */}
               <div className="bg-white border-b border-gray-200 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0 rounded-t-2xl print:hidden">
@@ -4676,24 +5802,36 @@ const BillingPage = () => {
                   </div>
                 </div>
 
-                {/* Layout Switcher tabs */}
-                <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 w-fit text-xs font-bold">
-                  <button
-                    onClick={() => setPrintLayoutTab('invoice')}
-                    className={`px-3 py-1.5 rounded-md transition-all ${
-                      printLayoutTab === 'invoice' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
-                    }`}
+                {/* Layout & Letterhead Switcher */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 w-fit text-xs font-bold">
+                    <button
+                      onClick={() => setPrintLayoutTab('invoice')}
+                      className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+                        printLayoutTab === 'invoice' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
+                      }`}
+                    >
+                      Standard Tax Invoice
+                    </button>
+                    <button
+                      onClick={() => setPrintLayoutTab('summary')}
+                      className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
+                        printLayoutTab === 'summary' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
+                      }`}
+                    >
+                      Bill Summary Ledger
+                    </button>
+                  </div>
+
+                  <select
+                    value={invoiceLetterheadMode}
+                    onChange={(e) => setInvoiceLetterheadMode(e.target.value)}
+                    className="text-xs font-bold border border-gray-200 rounded-lg px-2.5 py-1.5 bg-gray-50 text-gray-800 cursor-pointer"
+                    title="Select Header Style for Invoice / Ledger Print"
                   >
-                    Standard Tax Invoice
-                  </button>
-                  <button
-                    onClick={() => setPrintLayoutTab('summary')}
-                    className={`px-3 py-1.5 rounded-md transition-all ${
-                      printLayoutTab === 'summary' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500'
-                    }`}
-                  >
-                    Bill Summary Ledger
-                  </button>
+                    <option value="system">System Letterhead</option>
+                    <option value="photo">Photo Letterhead</option>
+                  </select>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -4710,14 +5848,46 @@ const BillingPage = () => {
               </div>
 
               {/* Print Area Preview Container */}
-              <div className="flex-1 overflow-y-auto p-8 flex justify-center bg-gray-200/50 print:bg-transparent print:p-0 print:overflow-visible">
+              <div className="flex-1 overflow-y-auto p-8 flex justify-center bg-gray-200/50 print:bg-white print:p-0 print:m-0 print:overflow-visible print:block">
                 <div
                   ref={printAreaRef}
-                  className="a4-receipt bg-white shadow-lg w-[210mm] min-h-[297mm] p-10 border border-gray-300 relative text-gray-900 overflow-hidden text-left leading-normal print:w-full print:max-w-none print:shadow-none print:border-none print:p-4 print:m-0"
+                  className="a4-receipt bg-white shadow-lg w-[210mm] min-h-[297mm] p-10 border border-gray-300 relative text-gray-900 overflow-hidden text-left leading-normal print:w-full print:max-w-none print:min-h-0 print:shadow-none print:border-none print:p-0 print:m-0 print:overflow-visible"
                   id="invoice-print-area"
                 >
                   {/* Printout stylesheet rules */}
                   <style>{`
+                    @media print {
+                      @page {
+                        size: A4 portrait;
+                        margin: 5px 8mm 8mm 8mm;
+                      }
+                      body * {
+                        visibility: hidden !important;
+                      }
+                      #invoice-print-area,
+                      #invoice-print-area * {
+                        visibility: visible !important;
+                      }
+                      #invoice-print-area {
+                        display: block !important;
+                        position: absolute !important;
+                        left: 0 !important;
+                        top: 0 !important;
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        min-height: auto !important;
+                        margin: 0 !important;
+                        padding: 5px 4mm 2mm 4mm !important;
+                        border: none !important;
+                        box-shadow: none !important;
+                        overflow: visible !important;
+                        box-sizing: border-box !important;
+                      }
+                      .print\\:hidden,
+                      .print\\:hidden * {
+                        display: none !important;
+                      }
+                    }
                     #invoice-print-area {
                       font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif !important;
                       color: #000000 !important;
@@ -4757,29 +5927,48 @@ const BillingPage = () => {
                   `}</style>
 
                   {/* Hospital Header */}
-                  <div className="border-b-2 border-black pb-4 flex justify-between items-start gap-4">
-                    <div className="flex items-center gap-4">
-                      {hospitalInfo?.logoUrl && (
-                        <img
-                          src={hospitalInfo.logoUrl}
-                          alt="Hospital Logo"
-                          className="h-16 w-16 object-contain logo-grayscale"
-                        />
-                      )}
-                      <div>
-                        <h1 className="text-xl font-black uppercase tracking-tight">{hospitalInfo?.hospitalName || 'HOSPITAL NAME'}</h1>
-                        {hospitalInfo?.hospitalHeading && <p className="text-[10px] font-bold text-gray-600 -mt-0.5">{hospitalInfo.hospitalHeading}</p>}
-                        <p className="text-[10px] text-gray-600 mt-1 max-w-sm">{hospitalInfo?.address || ''}</p>
+                  {(() => {
+                    const photoLhUrl = hospitalSettingsData?.letterheadImageUrl || hospitalInfo?.letterheadImageUrl;
+                    const rawH = Number(hospitalSettingsData?.letterheadHeaderHeight || hospitalInfo?.letterheadHeaderHeight || 4.2);
+                    const photoLhHeightPx = rawH <= 20 ? Math.round(rawH * 28) : rawH;
+                    if (invoiceLetterheadMode === 'photo' && photoLhUrl) {
+                      return (
+                        <div className="border-b-2 border-black pb-3 mb-2">
+                          <img
+                            src={photoLhUrl}
+                            alt="Hospital Letterhead"
+                            className="w-full object-contain block"
+                            style={{ width: '100%', maxHeight: `${photoLhHeightPx}px`, height: 'auto' }}
+                          />
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="border-b-2 border-black pb-4 flex justify-between items-start gap-4">
+                        <div className="flex items-center gap-4">
+                          {hospitalInfo?.logoUrl && (
+                            <img
+                              src={hospitalInfo.logoUrl}
+                              alt="Hospital Logo"
+                              className="h-16 w-16 object-contain logo-grayscale"
+                            />
+                          )}
+                          <div>
+                            <h1 className="text-xl font-black uppercase tracking-tight">{hospitalInfo?.hospitalName || 'HOSPITAL NAME'}</h1>
+                            {hospitalInfo?.hospitalHeading && <p className="text-[10px] font-bold text-gray-600 -mt-0.5">{hospitalInfo.hospitalHeading}</p>}
+                            <p className="text-[10px] text-gray-600 mt-1 max-w-sm">{hospitalInfo?.address || ''}</p>
+                          </div>
+                        </div>
+                        <div className="text-right text-[10px] text-gray-700 space-y-0.5 font-semibold">
+                          {hospitalInfo?.phoneNumbers?.length > 0 && <p>Phone: {hospitalInfo.phoneNumbers.join(', ')}</p>}
+                          {hospitalInfo?.emailAddress && <p>Email: {hospitalInfo.emailAddress}</p>}
+                          {hospitalInfo?.dlNumber && <p>DL No: {hospitalInfo.dlNumber}</p>}
+                          {hospitalInfo?.website && <p>Website: {hospitalInfo.website}</p>}
+                          {hospitalInfo?.gstNumber && <p>GSTIN: {hospitalInfo.gstNumber}</p>}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right text-[10px] text-gray-700 space-y-0.5 font-semibold">
-                      {hospitalInfo?.phoneNumbers?.length > 0 && <p>Phone: {hospitalInfo.phoneNumbers.join(', ')}</p>}
-                      {hospitalInfo?.emailAddress && <p>Email: {hospitalInfo.emailAddress}</p>}
-                      {hospitalInfo?.dlNumber && <p>DL No: {hospitalInfo.dlNumber}</p>}
-                      {hospitalInfo?.website && <p>Website: {hospitalInfo.website}</p>}
-                      {hospitalInfo?.gstNumber && <p>GSTIN: {hospitalInfo.gstNumber}</p>}
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Invoice Title */}
                   <div className="text-center my-6">
@@ -5080,6 +6269,17 @@ const BillingPage = () => {
           </div>
         );
       })()}
+
+      {/* Advance Payment Receipt Modal with Letterhead */}
+      <AdvanceReceiptModal
+        isOpen={showAdvanceReceiptModal}
+        onClose={() => {
+          setShowAdvanceReceiptModal(false);
+          setAdvanceReceiptData(null);
+        }}
+        advanceData={advanceReceiptData}
+        hospitalInfo={hospitalInfo}
+      />
 
     </div>
   );

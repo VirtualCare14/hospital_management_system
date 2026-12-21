@@ -109,7 +109,7 @@ const VisitingSpecialists = () => {
     const today = new Date().toISOString().split('T')[0];
     setFormData({
       doctorName: '',
-      department: departments[0]?.departmentName || '',
+      department: (departments.find((d) => d.departmentName?.toLowerCase() === 'opd')?.departmentName) || departments[0]?.departmentName || '',
       speciality: '',
       visitDates: [today],
       startTime: '10:00',
@@ -177,46 +177,28 @@ const VisitingSpecialists = () => {
       toast.error('Please select a department from Department Master');
       return;
     }
-    if (formData.visitDates.length === 0) {
-      toast.error('At least one visit date is required');
-      return;
-    }
-    if (!formData.startTime || !formData.endTime) {
-      toast.error('Start time and end time are required');
-      return;
-    }
-
-    const [sH, sM] = formData.startTime.split(':').map(Number);
-    const [eH, eM] = formData.endTime.split(':').map(Number);
-    const startMins = sH * 60 + sM;
-    const endMins = eH * 60 + eM;
-    if (startMins >= endMins) {
-      toast.error('Start time must be earlier than end time');
-      return;
-    }
-    if (formData.slotDuration > (endMins - startMins)) {
-      toast.error('Slot duration cannot exceed total visiting hours');
-      return;
-    }
-    if (formData.consultationFee < 0) {
-      toast.error('Consultation fee cannot be negative');
-      return;
-    }
 
     try {
       setSubmitting(true);
+      const payload = {
+        doctorName: formData.doctorName.trim(),
+        department: formData.department.trim(),
+        speciality: formData.speciality?.trim() || '',
+        notes: formData.notes?.trim() || '',
+        status: formData.status || 'Active'
+      };
       if (editingSchedule) {
-        await client.put(`/reception/visiting-schedules/${editingSchedule._id}`, formData);
-        toast.success('Visiting specialist schedule updated successfully');
+        await client.put(`/reception/visiting-schedules/${editingSchedule._id}`, payload);
+        toast.success('Visiting specialist updated successfully');
       } else {
-        await client.post('/reception/visiting-schedules', formData);
-        toast.success('Visiting specialist schedule created successfully');
+        await client.post('/reception/visiting-schedules', payload);
+        toast.success('Visiting specialist created successfully');
       }
       setIsModalOpen(false);
       fetchSchedules();
     } catch (err) {
       console.error('Schedule save error:', err);
-      toast.error(err.response?.data?.message || 'Failed to save schedule');
+      toast.error(err.response?.data?.message || 'Failed to save specialist');
     } finally {
       setSubmitting(false);
     }
@@ -689,151 +671,18 @@ const VisitingSpecialists = () => {
                 </span>
               </div>
 
-              {/* Scheduled Visit Dates (Multi-Date Picker) */}
-              <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/40 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Scheduled Visit Dates <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-xs text-gray-500">
-                    {formData.visitDates.length} date(s) selected
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    min={new Date().toISOString().split('T')[0]}
-                    value={newDateInput}
-                    onChange={(e) => setNewDateInput(e.target.value)}
-                    className="flex-1 px-3 py-2 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddDate}
-                    className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-xl transition-all active:scale-95 flex items-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Add Date</span>
-                  </button>
-                </div>
-
-                {/* Date Pills */}
-                <div className="flex flex-wrap gap-2 pt-1 min-h-[36px]">
-                  {formData.visitDates.map((dateStr) => (
-                    <span
-                      key={dateStr}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-orange-200 text-orange-900 rounded-lg text-xs font-mono font-medium shadow-xs"
-                    >
-                      <Calendar className="w-3 h-3 text-orange-500" />
-                      {dateStr}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDate(dateStr)}
-                        className="text-gray-400 hover:text-red-500 ml-1 transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                  ))}
-                  {formData.visitDates.length === 0 && (
-                    <span className="text-xs text-rose-500 italic">
-                      Please pick at least one date for this visiting doctor schedule.
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Timings, Duration, Fee */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    Start Time <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={formData.startTime}
-                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    End Time <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={formData.endTime}
-                    onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    Slot Duration
-                  </label>
-                  <select
-                    value={formData.slotDuration}
-                    onChange={(e) => setFormData({ ...formData, slotDuration: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  >
-                    {SLOT_DURATION_OPTIONS.map((mins) => (
-                      <option key={mins} value={mins}>
-                        {mins} minutes
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    Consultation Fee (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="50"
-                    required
-                    value={formData.consultationFee}
-                    onChange={(e) => setFormData({ ...formData, consultationFee: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 font-semibold"
-                  />
-                </div>
-              </div>
-
-              {/* Status and Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    Schedule Status
-                  </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 font-medium"
-                  >
-                    <option value="Active">Active (Accepting Bookings)</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
-                    Specialist Notes / Room Info <span className="text-gray-400 font-normal">(Optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Room 104, bring previous MRI/CT scans"
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                </div>
+              {/* Notes */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
+                  Specialist Notes / Room Info <span className="text-gray-400 font-normal">(Optional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Room 104, bring previous MRI/CT scans"
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                />
               </div>
 
               {/* Modal Footer Actions */}

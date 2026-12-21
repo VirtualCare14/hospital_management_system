@@ -68,12 +68,25 @@ const Sidebar = () => {
 
   const isExpanded = isPinned || isHovered;
 
+  const canHoverExpand = () => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth >= 1024 && window.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches;
+  };
+
   const togglePin = () => {
     setIsPinned(prev => {
       const next = !prev;
       localStorage.setItem('sidebar_pinned', String(next));
+      if (!next) {
+        setIsHovered(false);
+      }
       return next;
     });
+  };
+
+  const handleExpandClick = () => {
+    setIsPinned(true);
+    localStorage.setItem('sidebar_pinned', 'true');
   };
 
   const handleOptionClick = () => {
@@ -92,9 +105,6 @@ const Sidebar = () => {
     { to: '/admin/room-settings', label: 'IPD Settings', icon: Bed },
     { to: '/admin/consumable-services', label: 'Consumable Services', icon: Package },
     { to: '/admin/ot-settings', label: 'OT Settings', icon: Scissors },
-    { to: '/tpa/pre-auth', label: 'Pre-Authorizations', icon: FileCheck },
-    { to: '/tpa/claims', label: 'TPA Claims', icon: ClipboardCheck },
-    { to: '/admin/tpa-settings', label: 'TPA Master Settings', icon: ShieldCheck },
     { to: '/admin/same-day-care', label: 'Same Day Care Settings', icon: Bandage },
     { to: '/reception/visiting-specialists', label: 'Visiting Specialists', icon: Stethoscope },
     { to: '/admin/pharmacy-settings', label: 'Pharmacy Settings', icon: Settings },
@@ -109,8 +119,6 @@ const Sidebar = () => {
     { to: '/reception/patients', label: 'Patient List', icon: Users },
     { to: '/reception/follow-ups', label: 'Patient Follow-Ups Tracking', icon: CalendarCheck },
     { to: '/reception/abha', label: 'ABHA Services', icon: Fingerprint },
-    { to: '/tpa/pre-auth', label: 'Pre-Authorizations', icon: FileCheck },
-    { to: '/tpa/claims', label: 'TPA Claims', icon: ClipboardCheck },
   ];
 
   const doctorLinks = [
@@ -182,14 +190,16 @@ const Sidebar = () => {
 
   return (
     <aside
-      onMouseEnter={() => setIsHovered(true)}
+      onMouseEnter={() => {
+        if (canHoverExpand()) setIsHovered(true);
+      }}
       onMouseLeave={() => setIsHovered(false)}
-      className={`bg-white border-r border-orange-100 flex flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none ${
+      className={`bg-white border-r border-orange-100 flex flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none shrink-0 ${
         isExpanded ? 'w-64' : 'w-[76px]'
       }`}
     >
       {/* Brand Header & Toggle Pin Button */}
-      <div className={`p-4 border-b border-orange-100 flex items-center ${isExpanded ? 'justify-between' : 'justify-center'} h-[72px] shrink-0`}>
+      <div className={`p-3 sm:p-4 border-b border-orange-100 flex items-center ${isExpanded ? 'justify-between gap-2' : 'justify-center'} h-[72px] shrink-0`}>
         {isExpanded ? (
           <div className="flex items-center gap-3 min-w-0">
             <img src="/logo.png" alt="Medora360 Logo" className="h-9 w-9 object-contain shrink-0 rounded-full shadow-xs" />
@@ -199,17 +209,29 @@ const Sidebar = () => {
             </div>
           </div>
         ) : (
-          <img src="/logo.png" alt="Medora360 Logo" className="h-8 w-8 object-contain shrink-0 rounded-full shadow-xs" title={user.hospitalName || 'Hospital'} />
+          <button
+            type="button"
+            onClick={handleExpandClick}
+            className="flex flex-col items-center justify-center gap-0.5 p-1 rounded-xl hover:bg-orange-50 transition-colors cursor-pointer"
+            title="Open Sidebar"
+            aria-label="Open Sidebar"
+          >
+            <img src="/logo.png" alt="Medora360 Logo" className="h-7 w-7 object-contain shrink-0 rounded-full shadow-xs" />
+            <PanelLeftOpen className="h-3.5 w-3.5 text-orange-500" />
+          </button>
         )}
 
-        <button
-          type="button"
-          onClick={togglePin}
-          className={`p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer ${!isExpanded ? 'hidden' : ''}`}
-          title={isPinned ? "Unpin Sidebar (Auto-collapse on mouse leave)" : "Pin Sidebar (Keep expanded)"}
-        >
-          {isPinned ? <PanelLeftClose className="h-5 w-5 text-orange-600" /> : <PanelLeftOpen className="h-5 w-5" />}
-        </button>
+        {isExpanded && (
+          <button
+            type="button"
+            onClick={togglePin}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer shrink-0"
+            title={isPinned ? "Collapse Sidebar" : "Pin Sidebar (Keep expanded)"}
+            aria-label={isPinned ? "Collapse Sidebar" : "Pin Sidebar"}
+          >
+            {isPinned ? <PanelLeftClose className="h-5 w-5 text-orange-600" /> : <PanelLeftOpen className="h-5 w-5" />}
+          </button>
+        )}
       </div>
 
       {/* Nav Link List */}
@@ -326,24 +348,6 @@ const Sidebar = () => {
                 {isExpanded && <span className="truncate">Patient List</span>}
               </NavLink>
               <NavLink
-                to="/tpa/pre-auth"
-                onClick={handleOptionClick}
-                title="Pre-Authorizations"
-                className={({ isActive }) => getLinkClass(isActive)}
-              >
-                <FileCheck className="h-5 w-5 shrink-0" />
-                {isExpanded && <span className="truncate">Pre-Authorizations</span>}
-              </NavLink>
-              <NavLink
-                to="/tpa/claims"
-                onClick={handleOptionClick}
-                title="TPA Claims"
-                className={({ isActive }) => getLinkClass(isActive)}
-              >
-                <ClipboardCheck className="h-5 w-5 shrink-0" />
-                {isExpanded && <span className="truncate">TPA Claims</span>}
-              </NavLink>
-              <NavLink
                 to="/ipd/ot-management"
                 onClick={handleOptionClick}
                 title="OT Management"
@@ -391,19 +395,10 @@ const Sidebar = () => {
             {renderSectionHeader('Day Care')}
             <div className="space-y-1">
               <NavLink
-                to="/same-day-care?tab=all"
-                onClick={handleOptionClick}
-                title="All Patients (Lookup)"
-                className={() => getLinkClass(window.location.search.includes('tab=all') || (location.pathname === '/same-day-care' && !window.location.search.includes('tab=')))}
-              >
-                <Users className="h-5 w-5 shrink-0" />
-                {isExpanded && <span className="truncate">All Patients (Lookup)</span>}
-              </NavLink>
-              <NavLink
                 to="/same-day-care?tab=pending"
                 onClick={handleOptionClick}
                 title="Treatment Pending"
-                className={() => getLinkClass(window.location.search.includes('tab=pending'))}
+                className={() => getLinkClass(window.location.search.includes('tab=pending') || (location.pathname === '/same-day-care' && !window.location.search.includes('tab=')))}
               >
                 <Clock className="h-5 w-5 shrink-0" />
                 {isExpanded && <span className="truncate">Treatment Pending</span>}
@@ -416,6 +411,33 @@ const Sidebar = () => {
               >
                 <CheckCircle className="h-5 w-5 shrink-0" />
                 {isExpanded && <span className="truncate">Treatment Completed</span>}
+              </NavLink>
+              <NavLink
+                to="/same-day-care?tab=followup"
+                onClick={handleOptionClick}
+                title="Scheduled Follow-ups"
+                className={() => getLinkClass(window.location.search.includes('tab=followup'))}
+              >
+                <CalendarDays className="h-5 w-5 shrink-0" />
+                {isExpanded && <span className="truncate">Scheduled Follow-ups</span>}
+              </NavLink>
+              <NavLink
+                to="/same-day-care?tab=all"
+                onClick={handleOptionClick}
+                title="All Patients"
+                className={() => getLinkClass(window.location.search.includes('tab=all'))}
+              >
+                <Users className="h-5 w-5 shrink-0" />
+                {isExpanded && <span className="truncate">All Patients</span>}
+              </NavLink>
+              <NavLink
+                to="/same-day-care?tab=datewise"
+                onClick={handleOptionClick}
+                title="Date-wise Tracking"
+                className={() => getLinkClass(window.location.search.includes('tab=datewise'))}
+              >
+                <Activity className="h-5 w-5 shrink-0" />
+                {isExpanded && <span className="truncate">Date-wise Tracking</span>}
               </NavLink>
               <NavLink
                 to="/same-day-care/dialysis"
@@ -438,11 +460,11 @@ const Sidebar = () => {
               <NavLink
                 to="/same-day-care/billing"
                 onClick={handleOptionClick}
-                title="Same day billing"
+                title="Same Day Billing"
                 className={({ isActive }) => getLinkClass(isActive)}
               >
                 <BadgeIndianRupee className="h-5 w-5 shrink-0" />
-                {isExpanded && <span className="truncate">Same day billing</span>}
+                {isExpanded && <span className="truncate">Same Day Billing</span>}
               </NavLink>
             </div>
           </div>
@@ -586,6 +608,15 @@ const Sidebar = () => {
                 {isExpanded && <span className="truncate">Invoice Registry</span>}
               </NavLink>
               <NavLink
+                to="/module/8?tab=consumables"
+                onClick={handleOptionClick}
+                title="Consumables"
+                className={() => getLinkClass(window.location.search.includes('tab=consumables'))}
+              >
+                <Package className="h-5 w-5 shrink-0" />
+                {isExpanded && <span className="truncate">Consumables</span>}
+              </NavLink>
+              <NavLink
                 to="/module/8?tab=due-recovery"
                 onClick={handleOptionClick}
                 title="Due Amount Recovery"
@@ -595,49 +626,13 @@ const Sidebar = () => {
                 {isExpanded && <span className="truncate">Due Amount Recovery</span>}
               </NavLink>
               <NavLink
-                to="/tpa/pre-auth"
+                to="/module/8?tab=discharged-patients"
                 onClick={handleOptionClick}
-                title="TPA Pre-Authorizations"
-                className={({ isActive }) => getLinkClass(isActive)}
+                title="Discharge Patient"
+                className={() => getLinkClass(window.location.search.includes('tab=discharged-patients'))}
               >
-                <FileCheck className="h-5 w-5 shrink-0 text-orange-500" />
-                {isExpanded && <span className="truncate">TPA Pre-Authorizations</span>}
-              </NavLink>
-              <NavLink
-                to="/tpa/claims"
-                onClick={handleOptionClick}
-                title="TPA Claims"
-                className={({ isActive }) => getLinkClass(isActive)}
-              >
-                <ClipboardCheck className="h-5 w-5 shrink-0 text-orange-500" />
-                {isExpanded && <span className="truncate">TPA Claims</span>}
-              </NavLink>
-            </div>
-          </div>
-        )}
-
-        {/* Dedicated TPA Desk Section (if user has TPA desk role) */}
-        {(user.role === 'tpa' || user.role === 'tpa_desk') && (
-          <div>
-            {renderSectionHeader('TPA & Cashless Desk')}
-            <div className="space-y-1">
-              <NavLink
-                to="/tpa/pre-auth"
-                onClick={handleOptionClick}
-                title="Pre-Authorizations"
-                className={({ isActive }) => getLinkClass(isActive)}
-              >
-                <FileCheck className="h-5 w-5 shrink-0 text-orange-500" />
-                {isExpanded && <span className="truncate">Pre-Authorizations</span>}
-              </NavLink>
-              <NavLink
-                to="/tpa/claims"
-                onClick={handleOptionClick}
-                title="TPA Claims"
-                className={({ isActive }) => getLinkClass(isActive)}
-              >
-                <ClipboardCheck className="h-5 w-5 shrink-0 text-orange-500" />
-                {isExpanded && <span className="truncate">TPA Claims</span>}
+                <DoorOpen className="h-5 w-5 shrink-0 text-emerald-600" />
+                {isExpanded && <span className="truncate">Discharge Patient</span>}
               </NavLink>
             </div>
           </div>

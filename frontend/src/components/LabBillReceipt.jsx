@@ -1,7 +1,63 @@
-import React, { useState, useEffect } from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Printer, X, Loader2 } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 import { useAuth } from '../context/AuthContext';
 import client from '../api/client';
+import { openPdfPrintWindow, sanitizeClonedDocumentForPdf } from '../utils/pdfUtils';
+
+// Trims empty top whitespace rows from html2canvas output before placing on PDF
+function trimCanvasTopWhitespace(canvas) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  const width = canvas.width;
+  const height = canvas.height;
+  const maxScanHeight = Math.min(height, Math.round(height * 0.35));
+  const imgData = ctx.getImageData(0, 0, width, maxScanHeight);
+  const data = imgData.data;
+
+  let firstContentY = 0;
+  for (let y = 0; y < maxScanHeight; y++) {
+    let rowHasContent = false;
+    const rowOffset = y * width * 4;
+    for (let x = 0; x < width; x++) {
+      const idx = rowOffset + x * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+
+      // If pixel is not white and not transparent, it's content
+      if (a > 20 && (r < 240 || g < 240 || b < 240)) {
+        rowHasContent = true;
+        break;
+      }
+    }
+    if (rowHasContent) {
+      firstContentY = y;
+      break;
+    }
+  }
+
+  // If there's top whitespace (more than 2px), crop it out flush
+  if (firstContentY > 2) {
+    const trimmedCanvas = document.createElement('canvas');
+    trimmedCanvas.width = width;
+    trimmedCanvas.height = height - firstContentY;
+    const trimmedCtx = trimmedCanvas.getContext('2d');
+    if (trimmedCtx) {
+      trimmedCtx.fillStyle = '#ffffff';
+      trimmedCtx.fillRect(0, 0, trimmedCanvas.width, trimmedCanvas.height);
+      trimmedCtx.drawImage(
+        canvas,
+        0, firstContentY, width, height - firstContentY,
+        0, 0, width, height - firstContentY
+      );
+      return trimmedCanvas;
+    }
+  }
+  return canvas;
+}
 
 // Utility to convert number to words
 function amountInWords(num) {
@@ -29,6 +85,17 @@ function amountInWords(num) {
 export default function LabBillReceipt({ billData, hospitalSettings: initialHospital, onClose }) {
   const { user } = useAuth();
   const [hospital, setHospital] = useState(initialHospital || null);
+  const [letterheadMode, setLetterheadMode] = useState('system');
+  const [isPrintingPdf, setIsPrintingPdf] = useState(false);
+  const printAreaRef = useRef(null);
+
+  useEffect(() => {
+    if (hospital) {
+      const hasPhoto = Boolean(hospital.letterheadImageUrl);
+      const preferPhoto = hasPhoto && (hospital.letterheadType === 'photo' || hospital.letterheadType === 'image' || !hospital.useSystemLetterhead);
+      setLetterheadMode(preferPhoto ? 'photo' : 'system');
+    }
+  }, [hospital]);
 
   useEffect(() => {
     if (!hospital) {
@@ -54,12 +121,15 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
     mobileNumber = '8949895216',
     referredBy = 'Self',
     date = new Date().toLocaleDateString('en-GB'),
+    time,
     receivedBy: rawReceivedBy,
+    paymentMode,
     investigations = [
       { sno: 1, name: 'Dengue IgG', amount: 100 }
     ],
     totalAmount = 100,
-    amountPaid = 100
+    amountPaid = 100,
+    balanceDue = 0
   } = billData;
 
   const receivedBy = rawReceivedBy || user?.doctorName || user?.name || user?.username || 'Staff';
@@ -90,12 +160,64 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
   const hospitalPhone = getHospitalPhone();
   const logoUrl = hospital?.logoUrl || '';
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    if (isPrintingPdf) return;
+    setIsPrintingPdf(true);
+    try {
+      if (printAreaRef.current) {
+        const rawCanvas = await html2canvas(printAreaRef.current, {
+          scale: 2.5,
+          useCORS: true,
+          logging: false,
+          backgroundColor: '#ffffff',
+          imageTimeout: 15000,
+          scrollX: 0,
+          scrollY: 0,
+          onclone: (clonedDoc) => {
+            if (typeof sanitizeClonedDocumentForPdf === 'function') {
+              sanitizeClonedDocumentForPdf(clonedDoc);
+            }
+            const clonedPrintArea = clonedDoc.querySelector('.lab-receipt-print-area');
+            if (clonedPrintArea) {
+              clonedPrintArea.style.border = 'none';
+              clonedPrintArea.style.borderTop = 'none';
+              clonedPrintArea.style.paddingTop = '0px';
+              clonedPrintArea.style.marginTop = '0px';
+              clonedPrintArea.style.boxShadow = 'none';
+            }
+            const wrappers = clonedDoc.querySelectorAll('.fixed, [class*="animate-in"]');
+            wrappers.forEach((el) => {
+              el.style.transform = 'none';
+              el.style.animation = 'none';
+              el.style.marginTop = '0px';
+              el.style.paddingTop = '0px';
+            });
+          }
+        });
+
+        // Auto-trim any blank canvas rows above header to eliminate top gap
+        const canvas = trimCanvasTopWhitespace(rawCanvas);
+
+        const imgData = canvas.toDataURL('image/png');
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        pdf.autoPrint();
+        openPdfPrintWindow(pdf, `Lab Bill Receipt - ${billNo}`);
+        setIsPrintingPdf(false);
+        return;
+      }
+    } catch (err) {
+      console.warn('PDF print error, falling back to window.print():', err);
+    } finally {
+      setIsPrintingPdf(false);
+    }
     window.print();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:p-0 print:m-0 print:static print:bg-transparent print:backdrop-blur-none print:overflow-visible print:block print:w-full print:h-auto">
       {/* Dynamic isolated print styles */}
       <style>{`
         @media print {
@@ -109,8 +231,12 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
             color: #000000 !important;
             margin: 0 !important;
             padding: 0 !important;
-            height: 100% !important;
-            overflow: hidden !important;
+            width: 100% !important;
+            height: auto !important;
+            min-height: 100% !important;
+            overflow: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
 
           body * {
@@ -118,21 +244,28 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
           }
 
           .lab-receipt-print-area,
-          .lab-receipt-print-area * {
+          .lab-receipt-print-area *,
+          .print-area,
+          .print-area * {
             visibility: visible !important;
           }
 
           .lab-receipt-print-area {
+            display: block !important;
+            visibility: visible !important;
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
+            right: 0 !important;
             width: 100% !important;
             max-width: 100% !important;
-            padding: 15mm 12mm !important;
+            padding: 6mm 10mm 8mm 10mm !important;
             margin: 0 !important;
             border: none !important;
+            border-top: none !important;
             box-shadow: none !important;
             background: #ffffff !important;
+            color: #000000 !important;
             font-size: 11px !important;
             line-height: 1.35 !important;
             page-break-after: avoid !important;
@@ -140,24 +273,36 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
           }
 
           .no-print,
-          .no-print * {
+          .no-print *,
+          .print\\:hidden,
+          .print\\:hidden * {
             display: none !important;
           }
         }
       `}</style>
 
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-3xl w-full p-6 space-y-6 animate-in fade-in zoom-in-95 my-8">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-3xl w-full p-6 space-y-6 animate-in fade-in zoom-in-95 my-8 print:p-0 print:m-0 print:border-none print:shadow-none print:rounded-none print:w-full print:max-w-none print:space-y-0 print:static print:bg-transparent">
         
         {/* ACTION BAR (Hidden when printing) */}
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 no-print print:hidden">
           <h3 className="text-base font-bold text-slate-800">Lab Bill Receipt</h3>
           <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 transition-colors"
+            <select
+              value={letterheadMode}
+              onChange={(e) => setLetterheadMode(e.target.value)}
+              className="text-xs font-bold border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 text-slate-800 cursor-pointer"
+              title="Select Header Style"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Receipt</span>
+              <option value="system">System Letterhead</option>
+              <option value="photo">Photo Letterhead</option>
+            </select>
+            <button
+              onClick={() => window.print()}
+              className="px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 shadow-xs"
+              title="Print Receipt"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print</span>
             </button>
             <button
               onClick={onClose}
@@ -169,39 +314,71 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
         </div>
 
         {/* PRINTABLE RECEIPT CONTENT CONTAINER */}
-        <div className="lab-receipt-print-area print-area bg-white text-slate-900 font-sans p-4 space-y-3 border border-slate-200 rounded-lg">
+        <div 
+          ref={printAreaRef}
+          className="lab-receipt-print-area print-area bg-white text-slate-900 font-sans px-4 py-2 space-y-3 border-0 rounded-lg print:border-none print:p-0 print:m-0 print:w-full"
+        >
           
-          {/* HEADER: Hospital details with logo from Admin module */}
-          <div className="flex items-start justify-between border-b border-slate-300 pb-3">
-            <div className="flex items-center gap-3">
-              {logoUrl && (
-                <img
-                  src={logoUrl}
-                  alt="Hospital Logo"
-                  className="h-12 w-auto object-contain shrink-0"
-                />
-              )}
-              <div>
-                <h1 className="text-lg font-extrabold text-slate-900 tracking-tight">
-                  {hospitalName}
-                </h1>
-                {hospitalPhone && (
-                  <p className="text-xs text-slate-600 font-medium mt-0.5">
-                    Phone no.: {hospitalPhone}
-                  </p>
-                )}
-                {hospital?.address && (
-                  <p className="text-xs text-slate-500">{hospital.address}</p>
-                )}
+          {/* HEADER: Hospital details / Photo Letterhead from Admin module */}
+          {(() => {
+            const rawH = Number(hospital?.letterheadHeaderHeight || 4.2);
+            const photoLhHeightPx = rawH <= 20 ? Math.round(rawH * 28) : rawH;
+            if (letterheadMode === 'photo' && hospital?.letterheadImageUrl) {
+              return (
+                <div className="border-b-2 border-slate-800 pb-3">
+                  <img
+                    src={hospital.letterheadImageUrl}
+                    alt="Hospital Letterhead"
+                    crossOrigin="anonymous"
+                    className="w-full object-contain block"
+                    style={{ width: '100%', maxHeight: `${photoLhHeightPx}px`, height: 'auto' }}
+                  />
+                </div>
+              );
+            }
+            return (
+              <div className="flex items-start justify-between gap-4 border-b-2 border-slate-800 pb-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {logoUrl && (
+                    <img
+                      src={logoUrl}
+                      alt="Hospital Logo"
+                      crossOrigin="anonymous"
+                      className="h-14 w-14 object-contain shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight leading-tight">
+                      {hospitalName}
+                    </h1>
+                    {hospital?.hospitalHeading && (
+                      <p className="text-[11px] font-bold text-slate-600 mt-0.5">{hospital.hospitalHeading}</p>
+                    )}
+                    {hospital?.address && (
+                      <p className="text-[11px] text-slate-600 mt-0.5 max-w-sm leading-snug">{hospital.address}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="text-right text-[11px] text-slate-700 space-y-0.5 font-semibold shrink-0">
+                  {hospitalPhone && <p>Phone: {hospitalPhone}</p>}
+                  {hospital?.emailAddress && <p>Email: {hospital.emailAddress}</p>}
+                  {hospital?.website && <p>Website: {hospital.website}</p>}
+                  {hospital?.gstNumber && <p>GSTIN: {hospital.gstNumber}</p>}
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* BILL NO */}
-          <div className="py-1">
+          <div className="py-1 flex items-center justify-between">
             <p className="text-xs font-bold text-slate-900">
               Bill / Reg. No. {billNo}
             </p>
+            {time && (
+              <p className="text-[11px] text-slate-500 font-medium">
+                Time: {time}
+              </p>
+            )}
           </div>
 
           {/* PATIENT DETAILS GRID */}
@@ -269,6 +446,18 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
                 <span>Amount paid</span>
                 <span className="font-extrabold text-slate-900">Rs.{amountPaid}</span>
               </div>
+              {Number(balanceDue) > 0 && (
+                <div className="flex justify-between py-0.5 border-b border-slate-200 text-red-600 font-bold">
+                  <span>Balance Due</span>
+                  <span>Rs.{balanceDue}</span>
+                </div>
+              )}
+              {paymentMode && (
+                <div className="flex justify-between py-0.5 border-b border-slate-200">
+                  <span>Payment Mode</span>
+                  <span className="font-extrabold text-slate-900">{paymentMode}</span>
+                </div>
+              )}
               <div className="flex justify-between py-0.5 border-b border-slate-200">
                 <span>Amount Paid (in words):</span>
                 <span className="font-bold text-slate-900 text-[11px] text-right pl-2">
@@ -276,11 +465,6 @@ export default function LabBillReceipt({ billData, hospitalSettings: initialHosp
                 </span>
               </div>
             </div>
-          </div>
-
-          {/* FOOTER */}
-          <div className="pt-4 text-center text-xs font-bold text-slate-700">
-            ~~~ Thank You ~~~
           </div>
 
         </div>

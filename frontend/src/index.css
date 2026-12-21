@@ -324,7 +324,9 @@ input.input[class*="pr-10"], .pr-10 {
   #ipd-discharge-print-container,
   #ipd-discharge-print-container *,
   .lab-receipt-print-area,
-  .lab-receipt-print-area * {
+  .lab-receipt-print-area *,
+  .print-area,
+  .print-area * {
     visibility: visible !important;
   }
 
@@ -334,7 +336,8 @@ input.input[class*="pr-10"], .pr-10 {
   .printable-area,
   #doctor-rx-print-container,
   #ipd-discharge-print-container,
-  .lab-receipt-print-area {
+  .lab-receipt-print-area,
+  .print-area {
     display: block !important;
     visibility: visible !important;
     position: relative !important;
@@ -361,6 +364,23 @@ input.input[class*="pr-10"], .pr-10 {
   .a4-receipt img {
     border: none !important;
     outline: none !important;
+  }
+
+  /* Lab Receipt print positioning: flush at top 0 to eliminate any top gap from hidden page elements */
+  .lab-receipt-print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    margin-top: 0 !important;
+    padding: 2mm 8mm 6mm 8mm !important;
+    padding-top: 0 !important;
+    border: none !important;
+    border-top: none !important;
+    box-shadow: none !important;
   }
 
   /* Custom Hospital Letterhead Print Rules */

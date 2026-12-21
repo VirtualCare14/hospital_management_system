@@ -93,6 +93,14 @@ const ipdDischargeSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  patientAge: {
+    type: String,
+    default: ''
+  },
+  treatingDoctor: {
+    type: String,
+    default: ''
+  },
   dischargingPhysicianFirstName: {
     type: String,
     default: ''

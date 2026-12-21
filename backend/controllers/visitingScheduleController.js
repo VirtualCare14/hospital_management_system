@@ -90,31 +90,29 @@ const createSchedule = async (req, res) => {
     if (!department || !department.trim()) {
       return res.status(400).json({ message: 'Department is required.' });
     }
-    if (!Array.isArray(visitDates) || visitDates.length === 0) {
-      return res.status(400).json({ message: 'At least one visit date must be selected.' });
-    }
-    if (!startTime || !endTime) {
-      return res.status(400).json({ message: 'Start time and end time are required.' });
-    }
 
-    const startMins = timeToMinutes(startTime);
-    const endMins = timeToMinutes(endTime);
-    if (startMins === null || endMins === null) {
-      return res.status(400).json({ message: 'Valid start time and end time in HH:mm (24-hour) format are required.' });
-    }
-    if (startMins >= endMins) {
-      return res.status(400).json({ message: 'Start time must be strictly earlier than end time.' });
+    let startMins = null;
+    let endMins = null;
+    if (startTime && endTime) {
+      startMins = timeToMinutes(startTime);
+      endMins = timeToMinutes(endTime);
+      if (startMins === null || endMins === null) {
+        return res.status(400).json({ message: 'Valid start time and end time in HH:mm (24-hour) format are required.' });
+      }
+      if (startMins >= endMins) {
+        return res.status(400).json({ message: 'Start time must be strictly earlier than end time.' });
+      }
     }
 
     const parsedSlotDuration = Number(slotDuration) > 0 ? Number(slotDuration) : 15;
     if (parsedSlotDuration < 5 || parsedSlotDuration > 120) {
       return res.status(400).json({ message: 'Slot duration must be between 5 and 120 minutes.' });
     }
-    if (parsedSlotDuration > (endMins - startMins)) {
+    if (startMins !== null && endMins !== null && parsedSlotDuration > (endMins - startMins)) {
       return res.status(400).json({ message: 'Slot duration cannot exceed the total duration between start time and end time.' });
     }
 
-    const parsedFee = Number(consultationFee);
+    const parsedFee = consultationFee !== undefined && consultationFee !== null && consultationFee !== '' ? Number(consultationFee) : 0;
     if (isNaN(parsedFee) || parsedFee < 0) {
       return res.status(400).json({ message: 'Consultation fee must be a non-negative number.' });
     }
@@ -124,32 +122,30 @@ const createSchedule = async (req, res) => {
       return res.status(400).json({ message: 'Could not resolve hospital ID.' });
     }
 
-    // Clean and validate visitDates (must be YYYY-MM-DD)
-    const cleanedDates = Array.from(new Set(
-      visitDates.map(d => String(d).trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
-    )).sort();
+    // Clean and validate visitDates if provided (optional)
+    const cleanedDates = Array.isArray(visitDates)
+      ? Array.from(new Set(visitDates.map(d => String(d).trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort()
+      : [];
 
-    if (cleanedDates.length === 0) {
-      return res.status(400).json({ message: 'Valid dates in YYYY-MM-DD format are required.' });
-    }
+    // Check for conflicting active schedule for the same doctor if dates and times are provided
+    if (cleanedDates.length > 0 && startMins !== null && endMins !== null) {
+      const conflictingSchedule = await VisitingDoctorSchedule.findOne(tenantQuery(req, {
+        status: 'Active',
+        doctorName: { $regex: new RegExp(`^${doctorName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        visitDates: { $in: cleanedDates }
+      }));
 
-    // Check for conflicting active schedule for the same doctor with overlapping dates and time
-    const conflictingSchedule = await VisitingDoctorSchedule.findOne(tenantQuery(req, {
-      status: 'Active',
-      doctorName: { $regex: new RegExp(`^${doctorName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
-      visitDates: { $in: cleanedDates }
-    }));
-
-    if (conflictingSchedule) {
-      const existingStart = timeToMinutes(conflictingSchedule.startTime);
-      const existingEnd = timeToMinutes(conflictingSchedule.endTime);
-      if (existingStart !== null && existingEnd !== null) {
-        const isOverlapping = Math.max(startMins, existingStart) < Math.min(endMins, existingEnd);
-        if (isOverlapping) {
-          const overlapDate = cleanedDates.find(d => conflictingSchedule.visitDates.includes(d));
-          return res.status(400).json({
-            message: `Conflicting schedule: Dr. ${doctorName.trim()} already has an active schedule on ${overlapDate} from ${conflictingSchedule.startTime} to ${conflictingSchedule.endTime}.`
-          });
+      if (conflictingSchedule) {
+        const existingStart = timeToMinutes(conflictingSchedule.startTime);
+        const existingEnd = timeToMinutes(conflictingSchedule.endTime);
+        if (existingStart !== null && existingEnd !== null) {
+          const isOverlapping = Math.max(startMins, existingStart) < Math.min(endMins, existingEnd);
+          if (isOverlapping) {
+            const overlapDate = cleanedDates.find(d => conflictingSchedule.visitDates.includes(d));
+            return res.status(400).json({
+              message: `Conflicting schedule: Dr. ${doctorName.trim()} already has an active schedule on ${overlapDate} from ${conflictingSchedule.startTime} to ${conflictingSchedule.endTime}.`
+            });
+          }
         }
       }
     }
@@ -160,8 +156,8 @@ const createSchedule = async (req, res) => {
       department: department.trim(),
       speciality: (speciality && typeof speciality === 'string') ? speciality.trim() : '',
       visitDates: cleanedDates,
-      startTime: startTime.trim(),
-      endTime: endTime.trim(),
+      startTime: startTime ? startTime.trim() : '',
+      endTime: endTime ? endTime.trim() : '',
       slotDuration: parsedSlotDuration,
       consultationFee: parsedFee,
       status: 'Active',
@@ -192,7 +188,11 @@ const getSchedules = async (req, res) => {
       query.status = status;
     }
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      query.visitDates = date;
+      query.$or = [
+        { visitDates: date },
+        { visitDates: { $size: 0 } },
+        { visitDates: { $exists: false } }
+      ];
     }
 
     const schedules = await VisitingDoctorSchedule.find(query)
@@ -235,7 +235,11 @@ const getActiveSchedules = async (req, res) => {
       query.department = department;
     }
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      query.visitDates = date;
+      query.$or = [
+        { visitDates: date },
+        { visitDates: { $size: 0 } },
+        { visitDates: { $exists: false } }
+      ];
     }
 
     const schedules = await VisitingDoctorSchedule.find(query)
@@ -291,76 +295,31 @@ const updateSchedule = async (req, res) => {
     // Fetch existing booked visits for this schedule to protect them
     const linkedVisits = await Visit.find(tenantQuery(req, { visitingScheduleId: schedule._id }));
 
-    // 1. Visit dates update & safety
+    // 1. Visit dates update & safety (optional)
     if (visitDates !== undefined) {
-      if (!Array.isArray(visitDates) || visitDates.length === 0) {
-        return res.status(400).json({ message: 'At least one visit date must be selected.' });
-      }
-
-      const newDates = Array.from(new Set(
-        visitDates.map(d => String(d).trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
-      )).sort();
-
-      if (newDates.length === 0) {
-        return res.status(400).json({ message: 'Valid dates in YYYY-MM-DD format are required.' });
-      }
-
-      // Reject removal of dates that already have booked visits
-      if (linkedVisits.length > 0) {
-        const orphanedVisits = linkedVisits.filter(v => v.appointmentDate && !newDates.includes(v.appointmentDate));
-        if (orphanedVisits.length > 0) {
-          const affectedDates = [...new Set(orphanedVisits.map(v => v.appointmentDate))];
-          return res.status(400).json({
-            message: `Cannot remove date(s) ${affectedDates.join(', ')} because ${orphanedVisits.length} patient appointment(s) have already been booked on these dates. Existing bookings must be preserved.`
-          });
-        }
-      }
+      const newDates = Array.isArray(visitDates)
+        ? Array.from(new Set(visitDates.map(d => String(d).trim()).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort()
+        : [];
       schedule.visitDates = newDates;
     }
 
-    // 2. Timings & Slot Duration update & safety
-    const updatedStartTime = startTime !== undefined ? startTime.trim() : schedule.startTime;
-    const updatedEndTime = endTime !== undefined ? endTime.trim() : schedule.endTime;
-    const updatedStartMins = timeToMinutes(updatedStartTime);
-    const updatedEndMins = timeToMinutes(updatedEndTime);
-
-    if (updatedStartMins === null || updatedEndMins === null) {
-      return res.status(400).json({ message: 'Valid start time and end time in HH:mm (24-hour) format are required.' });
+    // 2. Timings & Slot Duration update & safety (optional)
+    const updatedStartTime = startTime !== undefined ? String(startTime).trim() : (schedule.startTime || '');
+    const updatedEndTime = endTime !== undefined ? String(endTime).trim() : (schedule.endTime || '');
+    if (updatedStartTime && updatedEndTime) {
+      const updatedStartMins = timeToMinutes(updatedStartTime);
+      const updatedEndMins = timeToMinutes(updatedEndTime);
+      if (updatedStartMins === null || updatedEndMins === null) {
+        return res.status(400).json({ message: 'Valid start time and end time in HH:mm (24-hour) format are required.' });
+      }
+      if (updatedStartMins >= updatedEndMins) {
+        return res.status(400).json({ message: 'Start time must be strictly earlier than end time.' });
+      }
     }
-    if (updatedStartMins >= updatedEndMins) {
-      return res.status(400).json({ message: 'Start time must be strictly earlier than end time.' });
-    }
 
-    const updatedSlotDuration = slotDuration !== undefined ? Math.max(5, Number(slotDuration) || 15) : schedule.slotDuration;
+    const updatedSlotDuration = slotDuration !== undefined ? Math.max(5, Number(slotDuration) || 15) : (schedule.slotDuration || 15);
     if (updatedSlotDuration < 5 || updatedSlotDuration > 120) {
       return res.status(400).json({ message: 'Slot duration must be between 5 and 120 minutes.' });
-    }
-    if (updatedSlotDuration > (updatedEndMins - updatedStartMins)) {
-      return res.status(400).json({ message: 'Slot duration cannot exceed the total duration between start time and end time.' });
-    }
-
-    if (linkedVisits.length > 0) {
-      const timingChanged = updatedStartTime !== schedule.startTime || updatedEndTime !== schedule.endTime;
-      if (timingChanged) {
-        const outOfRangeVisits = linkedVisits.filter(v => {
-          if (!v.slot) return false;
-          const slotStartStr = v.slot.split('-')[0].trim();
-          const slotMins = timeToMinutes(slotStartStr);
-          return slotMins !== null && (slotMins < updatedStartMins || slotMins >= updatedEndMins);
-        });
-
-        if (outOfRangeVisits.length > 0) {
-          return res.status(400).json({
-            message: `Cannot update schedule timings to ${updatedStartTime} - ${updatedEndTime} because ${outOfRangeVisits.length} existing booked appointment slot(s) fall outside this new time range.`
-          });
-        }
-      }
-
-      if (slotDuration !== undefined && updatedSlotDuration !== schedule.slotDuration) {
-        return res.status(400).json({
-          message: `Cannot change slot duration from ${schedule.slotDuration} to ${updatedSlotDuration} minutes because ${linkedVisits.length} appointment(s) have already been booked under this schedule.`
-        });
-      }
     }
 
     schedule.startTime = updatedStartTime;
@@ -497,7 +456,7 @@ const getAvailableSlots = async (req, res) => {
       });
     }
 
-    if (!schedule.visitDates.includes(date)) {
+    if (Array.isArray(schedule.visitDates) && schedule.visitDates.length > 0 && !schedule.visitDates.includes(date)) {
       return res.status(200).json({
         scheduleId: schedule._id,
         doctorName: schedule.doctorName,
@@ -506,6 +465,24 @@ const getAvailableSlots = async (req, res) => {
         availableSlots: [],
         bookedSlots: [],
         message: 'Dr. ' + schedule.doctorName + ' is only scheduled on: ' + schedule.visitDates.join(', ')
+      });
+    }
+
+    if (!schedule.startTime || !schedule.endTime) {
+      const bookings = await Visit.find(tenantQuery(req, {
+        visitingScheduleId: id,
+        appointmentDate: date,
+        consultationStatus: { $ne: 'cancelled' }
+      })).select('slot');
+      return res.status(200).json({
+        scheduleId: schedule._id,
+        doctorName: schedule.doctorName,
+        department: schedule.department,
+        date,
+        anyTimeAllowed: true,
+        availableSlots: [],
+        bookedSlots: bookings.map(b => b.slot),
+        message: ''
       });
     }
 

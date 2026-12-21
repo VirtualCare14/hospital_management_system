@@ -1821,13 +1821,20 @@ const getDoctorTracking = async (req, res) => {
 
     const doctorIds = doctors.map(d => d._id);
 
-    // Fetch visits, IPD admissions, and consultations for all doctors
-    const [allVisits, todayVisits, activeIpds, dischargedIpds, allConsultations] = await Promise.all([
+    // Also include Visiting Specialists so their recorded visits appear in Doctor Tracking
+    const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
+    const visitingSpecialists = await VisitingDoctorSchedule.find(hospitalFilter(req, { status: 'Active' })).sort({ doctorName: 1 });
+    const visitingIds = visitingSpecialists.map(s => s._id);
+
+    // Fetch visits, IPD admissions, and consultations for all doctors + visiting specialists
+    const [allVisits, todayVisits, activeIpds, dischargedIpds, allConsultations, visitingAllVisits, visitingTodayVisits] = await Promise.all([
       Visit.find({ ...filter, doctorId: { $in: doctorIds } }).select('doctorId consultationStatus registrationDate patientId'),
       Visit.find({ ...filter, doctorId: { $in: doctorIds }, registrationDate: { $gte: todayStart, $lt: todayEnd } }).select('doctorId consultationStatus'),
       IpdAdmission.find({ ...filter, doctorInCharge: { $in: doctorIds }, status: 'Admitted' }).select('doctorInCharge patientId ipdNumber'),
       IpdAdmission.find({ ...filter, doctorInCharge: { $in: doctorIds }, status: 'Discharged' }).select('doctorInCharge'),
-      Consultation.find({ ...filter, doctorId: { $in: doctorIds } }).select('doctorId patientId createdAt')
+      Consultation.find({ ...filter, doctorId: { $in: doctorIds } }).select('doctorId patientId createdAt'),
+      visitingIds.length > 0 ? Visit.find({ ...filter, visitingScheduleId: { $in: visitingIds } }).select('visitingScheduleId consultationStatus registrationDate patientId') : [],
+      visitingIds.length > 0 ? Visit.find({ ...filter, visitingScheduleId: { $in: visitingIds }, registrationDate: { $gte: todayStart, $lt: todayEnd } }).select('visitingScheduleId consultationStatus') : []
     ]);
 
     const trackingList = doctors.map(doc => {
@@ -1876,17 +1883,56 @@ const getDoctorTracking = async (req, res) => {
       };
     });
 
+    const visitingTrackingList = visitingSpecialists.map(sched => {
+      const schedIdStr = sched._id.toString();
+      const sVisits = visitingAllVisits.filter(v => v.visitingScheduleId && v.visitingScheduleId.toString() === schedIdStr);
+      const sTodayVisits = visitingTodayVisits.filter(v => v.visitingScheduleId && v.visitingScheduleId.toString() === schedIdStr);
+      const uniquePatients = new Set(sVisits.map(v => v.patientId ? v.patientId.toString() : null).filter(Boolean));
+      const todayPending = sTodayVisits.filter(v => v.consultationStatus !== 'completed').length;
+      const todayCompleted = sTodayVisits.filter(v => v.consultationStatus === 'completed').length;
+      const totalPending = sVisits.filter(v => v.consultationStatus !== 'completed').length;
+      const totalCompleted = sVisits.filter(v => v.consultationStatus === 'completed').length;
+
+      return {
+        _id: sched._id,
+        doctorName: sched.doctorName,
+        username: 'visiting_specialist',
+        role: 'Visiting Specialist',
+        isVisitingSpecialist: true,
+        department: sched.department || 'General',
+        specialization: sched.speciality || 'Visiting Specialist',
+        opdFees: sched.consultationFee || 0,
+        mobile: '',
+        availableSlots: [],
+        slotGap: sched.slotDuration || 15,
+        isActive: sched.status === 'Active',
+        stats: {
+          todayTotal: sTodayVisits.length,
+          todayPending,
+          todayCompleted,
+          totalVisits: sVisits.length,
+          totalPending,
+          totalCompleted,
+          activeIpdCount: 0,
+          dischargedIpdCount: 0,
+          totalPatientsTreated: uniquePatients.size
+        }
+      };
+    });
+
+    const combinedTrackingList = [...trackingList, ...visitingTrackingList];
+
     const summaryTotals = {
-      totalDoctors: doctors.length,
-      activeDoctors: doctors.filter(d => d.isActive !== false).length,
-      todayTotalVisits: todayVisits.length,
-      todayPendingVisits: todayVisits.filter(v => v.consultationStatus !== 'completed').length,
-      todayCompletedVisits: todayVisits.filter(v => v.consultationStatus === 'completed').length,
+      totalDoctors: doctors.length + visitingSpecialists.length,
+      activeDoctors: doctors.filter(d => d.isActive !== false).length + visitingSpecialists.length,
+      todayTotalVisits: todayVisits.length + visitingTodayVisits.length,
+      todayPendingVisits: todayVisits.filter(v => v.consultationStatus !== 'completed').length + visitingTodayVisits.filter(v => v.consultationStatus !== 'completed').length,
+      todayCompletedVisits: todayVisits.filter(v => v.consultationStatus === 'completed').length + visitingTodayVisits.filter(v => v.consultationStatus === 'completed').length,
       totalActiveIpd: activeIpds.length
     };
 
     res.status(200).json({
-      doctors: trackingList,
+      doctors: combinedTrackingList,
       summary: summaryTotals
     });
   } catch (error) {
@@ -1903,7 +1949,22 @@ const getDoctorDetailedTracking = async (req, res) => {
     const { doctorId } = req.params;
     const { fromDate, toDate, preset } = req.query;
 
-    const doctor = await User.findOne(hospitalFilter(req, { _id: doctorId })).select('-password -currentSessionId');
+    let doctor = await User.findOne(hospitalFilter(req, { _id: doctorId })).select('-password -currentSessionId');
+    let isVisitingSpecialist = false;
+    if (!doctor) {
+      const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
+      const sched = await VisitingDoctorSchedule.findOne(hospitalFilter(req, { _id: doctorId }));
+      if (sched) {
+        isVisitingSpecialist = true;
+        doctor = {
+          _id: sched._id,
+          doctorName: sched.doctorName,
+          department: sched.department,
+          specialization: sched.speciality || 'Visiting Specialist',
+          role: 'Visiting Specialist'
+        };
+      }
+    }
     if (!doctor) {
       return res.status(404).json({ message: 'Doctor not found' });
     }
@@ -1942,7 +2003,7 @@ const getDoctorDetailedTracking = async (req, res) => {
       labRequestQuery.bookingDate = dateFilter;
     }
 
-    const visitQuery = hospitalFilter(req, { doctorId });
+    const visitQuery = hospitalFilter(req, isVisitingSpecialist ? { visitingScheduleId: doctorId } : { doctorId });
     if (Object.keys(dateFilter).length > 0) {
       visitQuery.registrationDate = dateFilter;
     }

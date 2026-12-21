@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Billing = require('../models/Billing');
 const Patient = require('../models/Patient');
 const Consultation = require('../models/Consultation');
@@ -168,9 +169,12 @@ const calculateMedicineQty = (med) => {
 // @access  Private
 const getEligiblePatients = async (req, res) => {
   try {
-    const { search, module, page = 1, limit = 20 } = req.query;
+    const { search, module, fromDate, toDate, page = 1, limit = 20 } = req.query;
     const currentPage = Math.max(1, parseInt(page) || 1);
     const limitVal = Math.max(1, parseInt(limit) || 20);
+
+    const startDateObj = fromDate ? new Date(`${fromDate}T00:00:00.000`) : null;
+    const endDateObj = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
 
     const tf = tenantFilter(req);
 
@@ -196,12 +200,14 @@ const getEligiblePatients = async (req, res) => {
         ? { $or: [{ doctorId: req.user._id }, ...(clinicPatientIds?.length ? [{ patientId: { $in: clinicPatientIds } }] : [])], isBilled: false }
         : tenantFilter(req, { isBilled: false });
 
-      const [consultations, patients] = await Promise.all([
+      const [consultations, opdVisits, patients] = await Promise.all([
         Consultation.find(consultQuery, 'patientId').lean(),
+        Visit.find(tenantFilter(req, { visitType: 'OPD' }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         Patient.find(patientFilter, '_id').sort({ createdAt: -1 }).limit(100).lean()
       ]);
       const set = new Set([
         ...consultations.map(c => c.patientId?.toString()),
+        ...opdVisits.map(v => v.patientId?.toString()),
         ...patients.map(p => p._id.toString())
       ].filter(Boolean));
       candidatePatientIds = Array.from(set);
@@ -209,8 +215,14 @@ const getEligiblePatients = async (req, res) => {
       const admissions = await IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean();
       candidatePatientIds = [...new Set(admissions.map(a => a.patientId?.toString()).filter(Boolean))];
     } else if (module === 'Lab') {
-      const labs = await IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean();
-      candidatePatientIds = [...new Set(labs.map(l => l.patientId?.toString()).filter(Boolean))];
+      const [labs, labBills] = await Promise.all([
+        IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
+        LabBill.find(tenantFilter(req, { status: { $ne: 'Cancelled' } }), 'patientId').sort({ createdAt: -1 }).limit(300).lean()
+      ]);
+      candidatePatientIds = [...new Set([
+        ...labs.map(l => l.patientId?.toString()),
+        ...labBills.map(lb => lb.patientId?.toString())
+      ].filter(Boolean))];
     } else if (module === 'Pharmacy') {
       const meds = await IpdMedicine.find(tenantFilter(req, { billed: false }), 'patientId').lean();
       candidatePatientIds = [...new Set(meds.map(m => m.patientId?.toString()).filter(Boolean))];
@@ -225,18 +237,22 @@ const getEligiblePatients = async (req, res) => {
 
       const [
         consultations,
+        opdVisits,
         consumables,
         medicines,
         labs,
+        labBills,
         ots,
         sdts,
         admissions,
         recentPatients
       ] = await Promise.all([
         Consultation.find(consultQuery, 'patientId').lean(),
+        Visit.find(tenantFilter(req, { visitType: 'OPD' }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         IpdConsumable.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
         IpdMedicine.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
         IpdLabTest.find(tenantFilter(req, { billed: false }), 'patientId').lean(),
+        LabBill.find(tenantFilter(req, { status: { $ne: 'Cancelled' } }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         IpdOtRecord.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
         SameDayTreatment.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
         IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean(),
@@ -245,9 +261,11 @@ const getEligiblePatients = async (req, res) => {
 
       const set = new Set([
         ...consultations.map(c => c.patientId?.toString()),
+        ...opdVisits.map(v => v.patientId?.toString()),
         ...consumables.map(c => c.patientId?.toString()),
         ...medicines.map(m => m.patientId?.toString()),
         ...labs.map(l => l.patientId?.toString()),
+        ...labBills.map(lb => lb.patientId?.toString()),
         ...ots.map(o => o.patientId?.toString()),
         ...sdts.map(s => s.patientId?.toString()),
         ...admissions.map(a => a.patientId?.toString()),
@@ -256,29 +274,58 @@ const getEligiblePatients = async (req, res) => {
       candidatePatientIds = Array.from(set);
     }
 
-    if (candidatePatientIds.length > 0) {
+    if (!(search && search.trim()) && candidatePatientIds.length > 0) {
       patientFilter._id = { $in: candidatePatientIds };
     }
 
-    // DB Level Count & Pagination
-    const totalRecords = await Patient.countDocuments(patientFilter);
-    const paginatedPatients = await Patient.find(patientFilter)
+    // Fetch matching patients (sorted newest first) and deduplicate by UHID
+    const matchingPatients = await Patient.find(patientFilter)
       .sort({ createdAt: -1 })
-      .skip((currentPage - 1) * limitVal)
-      .limit(limitVal)
       .lean();
 
-    // Check billable items ONLY for the 20 paginated patients
-    const results = await Promise.all(
-      paginatedPatients.map(async (patient) => {
-        const [hasBillableItems, advances, ipdAdmission, otRecord, visit] = await Promise.all([
-          checkBillableItems(patient._id),
+    const seenUhids = new Set();
+    const uniquePatients = [];
+    for (const p of matchingPatients) {
+      const uhidKey = p.uhid ? String(p.uhid).trim().toUpperCase() : String(p._id);
+      if (seenUhids.has(uhidKey)) continue;
+      seenUhids.add(uhidKey);
+      uniquePatients.push(p);
+    }
+
+    // Check billable items and exclude patients who already have a Final invoice with no remaining unbilled services
+    const evaluated = await Promise.all(
+      uniquePatients.map(async (patient) => {
+        const [hasBillableItems, advances, ipdAdmission, otRecord, visit, latestLabBill] = await Promise.all([
+          checkBillableItems(patient._id, patient.uhid, patient.hospitalId),
           AdvancePayment.find({ patientId: patient._id, isAdjusted: false }).lean(),
           IpdAdmission.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
           IpdOtRecord.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
-          Visit.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean()
+          Visit.findOne({ patientId: patient._id }).sort({ createdAt: -1 }).lean(),
+          LabBill.findOne({ patientId: patient._id, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).lean()
         ]);
-        
+
+        if (hasBillableItems.hasFinalBill && hasBillableItems.categories.length === 0) {
+          return null;
+        }
+
+        if (startDateObj || endDateObj) {
+          const candidateDates = [
+            visit?.registrationDate,
+            visit?.createdAt,
+            latestLabBill?.createdAt,
+            ipdAdmission?.admissionDate,
+            otRecord?.createdAt,
+            patient.createdAt
+          ].filter(Boolean).map(d => new Date(d));
+          const hasActivityInRange = candidateDates.some(d => {
+            if (Number.isNaN(d.getTime())) return false;
+            if (startDateObj && d < startDateObj) return false;
+            if (endDateObj && d > endDateObj) return false;
+            return true;
+          });
+          if (!hasActivityInRange) return null;
+        }
+
         const totalAdvance = advances.reduce((sum, a) => sum + a.amount, 0);
         const adjustedPendingAmount = Math.max(0, hasBillableItems.totalPendingAmount - totalAdvance);
 
@@ -296,12 +343,16 @@ const getEligiblePatients = async (req, res) => {
           dob: patient.dob,
           address: patient.address,
           categories: hasBillableItems.categories.length > 0 ? hasBillableItems.categories : ['General Billing'],
-          totalPendingAmount: adjustedPendingAmount
+          totalPendingAmount: adjustedPendingAmount,
+          totalHospitalBill: hasBillableItems.totalHospitalBill || 0
         };
       })
     );
 
+    const eligibleList = evaluated.filter(Boolean);
+    const totalRecords = eligibleList.length;
     const totalPages = Math.ceil(totalRecords / limitVal) || 1;
+    const results = eligibleList.slice((currentPage - 1) * limitVal, currentPage * limitVal);
 
     if (req.query.page || req.query.limit) {
       return res.json({
@@ -323,18 +374,35 @@ const getEligiblePatients = async (req, res) => {
 };
 
 // Helper: Check if a patient has any billable items
-const checkBillableItems = async (patientId) => {
+const checkBillableItems = async (patientId, uhid = null, hospitalId = null) => {
   const categories = [];
   let totalPendingAmount = 0;
+  let paidServicesTotal = 0;
+
+  let patientIds = [patientId];
+  if (uhid) {
+    const pQuery = { uhid };
+    if (hospitalId) pQuery.hospitalId = hospitalId;
+    const sameUhidIds = await Patient.find(pQuery).distinct('_id');
+    if (sameUhidIds.length > 0) patientIds = sameUhidIds;
+  }
 
   // Find all finalized items to avoid duplicate billing
-  const finalizedBills = await Billing.find({ patientId, status: 'Final' });
+  const finalizedBills = await Billing.find({ patientId: { $in: patientIds }, status: 'Final' });
   const billedSourceIds = new Set();
+  const nonLabBilledSourceIds = new Set();
+  const directLabBilledSourceIds = new Set();
   finalizedBills.forEach(b => {
     if (b.items) {
       b.items.forEach(item => {
         if (item.sourceId) {
-          billedSourceIds.add(item.sourceId.toString());
+          const sid = item.sourceId.toString();
+          billedSourceIds.add(sid);
+          if (b.billType === 'Lab') {
+            directLabBilledSourceIds.add(sid);
+          } else {
+            nonLabBilledSourceIds.add(sid);
+          }
         }
       });
     }
@@ -361,15 +429,20 @@ const checkBillableItems = async (patientId) => {
   });
 
   // Check OPD Visits (Registrations)
-  const visits = await Visit.find({ patientId, visitType: 'OPD' }).populate('doctorId', 'opdFees');
+  const visits = await Visit.find({ patientId: { $in: patientIds }, visitType: 'OPD' }).populate('doctorId', 'opdFees');
   const pendingVisits = visits.filter(v => !billedSourceIds.has(v._id.toString()));
   if (pendingVisits.length > 0) {
     if (!categories.includes('OPD')) categories.push('OPD');
-    const unpaidVisits = pendingVisits.filter(v => v.paymentStatus === 'Not Paid');
-    totalPendingAmount += unpaidVisits.reduce((sum, v) => {
-      const fee = v.netOpdFee !== undefined && v.netOpdFee !== null ? v.netOpdFee : (v.opdFee || v.doctorId?.opdFees || 0);
-      return sum + fee;
-    }, 0);
+    pendingVisits.forEach(v => {
+      const grossFee = v.opdFee !== undefined && v.opdFee !== null ? v.opdFee : (v.doctorId?.opdFees || 0);
+      const discountAmt = v.discountAmount || 0;
+      const fee = v.netOpdFee !== undefined && v.netOpdFee !== null ? v.netOpdFee : Math.max(0, grossFee - discountAmt);
+      if ((v.paymentStatus || 'Paid') !== 'Paid') {
+        totalPendingAmount += fee;
+      } else {
+        paidServicesTotal += fee;
+      }
+    });
   }
 
   // Check Consultations (completed / unbilled)
@@ -426,11 +499,24 @@ const checkBillableItems = async (patientId) => {
   }
 
   // Check Lab Bills
-  const labBills = await LabBill.find({ patientId });
-  const pendingLabBills = labBills.filter(lb => !billedSourceIds.has(lb._id.toString()));
+  const labBills = await LabBill.find({ patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } });
+  const pendingLabBills = labBills.filter(lb => !nonLabBilledSourceIds.has(lb._id.toString()));
   if (pendingLabBills.length > 0) {
     if (!categories.includes('Lab')) categories.push('Lab');
-    totalPendingAmount += pendingLabBills.reduce((sum, lb) => sum + (lb.totalAmount || 0), 0);
+    pendingLabBills.forEach(lb => {
+      const totalAmt = Number(lb.totalAmount || 0);
+      const paidAmt = Number(lb.paidAmount || 0);
+      const isPaid = lb.paymentStatus === 'Paid' || (totalAmt > 0 && paidAmt >= totalAmt);
+      const alreadyInFinalizedBills = directLabBilledSourceIds.has(lb._id.toString());
+      if (isPaid) {
+        if (!alreadyInFinalizedBills) paidServicesTotal += totalAmt;
+      } else {
+        if (!alreadyInFinalizedBills) {
+          totalPendingAmount += Math.max(0, totalAmt - paidAmt);
+          paidServicesTotal += paidAmt;
+        }
+      }
+    });
   }
 
   // Check IPD Admissions (Bed Charges, Consumables, Medicines)
@@ -444,7 +530,10 @@ const checkBillableItems = async (patientId) => {
           const startDate = new Date(hist.startDate);
           const endDate = hist.endDate ? new Date(hist.endDate) : new Date();
           const days = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) || 1;
-          const charge = (hist.pricePerDay || 0) * days;
+          const price = hist.pricePerDay || 0;
+          const baseCharge = price * days;
+          const gstPct = price > 4999 ? 5 : 0;
+          const charge = Number((baseCharge + (baseCharge * gstPct / 100)).toFixed(2));
           if (!categories.includes('BedCharge')) categories.push('BedCharge');
           totalPendingAmount += charge;
         });
@@ -452,7 +541,10 @@ const checkBillableItems = async (patientId) => {
         const bed = await Bed.findById(admission.bedId);
         if (bed?.pricePerDay) {
           const daysAdmitted = Math.ceil((new Date(admission.dischargeDate || new Date()) - new Date(admission.admissionDate)) / (1000 * 60 * 60 * 24)) || 1;
-          const roomCharge = bed.pricePerDay * daysAdmitted;
+          const price = bed.pricePerDay || 0;
+          const baseCharge = price * daysAdmitted;
+          const gstPct = price > 4999 ? 5 : 0;
+          const roomCharge = Number((baseCharge + (baseCharge * gstPct / 100)).toFixed(2));
           if (!categories.includes('BedCharge')) categories.push('BedCharge');
           totalPendingAmount += roomCharge;
         }
@@ -564,10 +656,27 @@ const checkBillableItems = async (patientId) => {
     totalPendingAmount += pendingOtCharges;
   }
 
+  // Include custom / extra / consumable items saved in any active Draft bill for this patient
+  const latestDraftBill = await Billing.findOne({ patientId, status: 'Draft' }).sort({ updatedAt: -1 });
+  if (latestDraftBill && Array.isArray(latestDraftBill.items)) {
+    latestDraftBill.items.forEach(dItem => {
+      if (!dItem.isRemoved && !dItem.sourceId) {
+        const itemCat = dItem.category || 'Other';
+        if (!categories.includes(itemCat)) categories.push(itemCat);
+        totalPendingAmount += Number(dItem.total || 0);
+      }
+    });
+  }
+
+  totalPendingAmount = Number(totalPendingAmount.toFixed(2));
+  const finalizedBillsTotal = finalizedBills.reduce((sum, b) => sum + (b.grandTotal || 0), 0);
+  const totalHospitalBill = Number((finalizedBillsTotal + totalPendingAmount + paidServicesTotal).toFixed(2));
+
   return {
     hasItems: categories.length > 0,
     categories: [...new Set(categories)],
     totalPendingAmount,
+    totalHospitalBill,
     hasFinalBill: finalizedBills.length > 0,
     existingBillCount: finalizedBills.length
   };
@@ -679,6 +788,11 @@ const generateBillItems = async (req, res) => {
     const patient = await getPatientByUhid(req, uhid);
     if (!patient) return res.status(404).json({ message: 'Patient not found' });
 
+    const patientIds = patient.uhid
+      ? await Patient.find(tenantFilter(req, { uhid: patient.uhid })).distinct('_id')
+      : [patient._id];
+    if (patientIds.length === 0) patientIds.push(patient._id);
+
     // Fetch hospital configurations
     const settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
     const adminSettings = await IpdAdminSettings.findOne({ hospitalId: req.user.hospitalId });
@@ -688,13 +802,20 @@ const generateBillItems = async (req, res) => {
     const discountReasons = settings ? settings.discountReasons : [];
 
     // Find all finalized items to avoid duplicate billing (Final bills only for OPD/IPD/Lab)
-    const finalizedBills = await Billing.find(tenantFilter(req, { patientId: patient._id, status: 'Final' }));
+    const finalizedBills = await Billing.find(tenantFilter(req, { patientId: { $in: patientIds }, status: 'Final' }));
     const billedSourceIds = new Set();
+    const nonLabBilledSourceIds = new Set();
+    const directLabFinalBills = [];
     finalizedBills.forEach(b => {
+      if (b.billType === 'Lab') directLabFinalBills.push(b);
       if (b.items) {
         b.items.forEach(item => {
           if (item.sourceId) {
-            billedSourceIds.add(item.sourceId.toString());
+            const sid = item.sourceId.toString();
+            billedSourceIds.add(sid);
+            if (b.billType !== 'Lab') {
+              nonLabBilledSourceIds.add(sid);
+            }
           }
         });
       }
@@ -765,7 +886,7 @@ const generateBillItems = async (req, res) => {
 
     // 1. OPD Charges
     if (!billType || billType === 'All' || billType === 'OPD' || billType === 'IPD' || billType === 'SameDayTreatment') {
-      const visits = await Visit.find(tenantFilter(req, { patientId: patient._id, visitType: 'OPD' }))
+      const visits = await Visit.find(tenantFilter(req, { patientId: { $in: patientIds }, visitType: 'OPD' }))
         .populate('doctorId', 'doctorName opdFees')
         .sort({ createdAt: -1 });
 
@@ -999,18 +1120,42 @@ const generateBillItems = async (req, res) => {
         });
       });
 
-      // Lab bills from lab module that are unpaid/partially paid
-      const labBills = await LabBill.find(tenantFilter(req, { patientId: patient._id, paymentStatus: { $ne: 'Paid' } })).sort({ createdAt: -1 });
+      // Lab bills from lab / reception module (both Paid at Reception and Pending/Partial)
+      const labBills = await LabBill.find(tenantFilter(req, { patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } })).sort({ createdAt: -1 });
       labBills.forEach(lb => {
-        if (billedSourceIds.has(lb._id.toString())) return;
-        lb.testDetails.forEach((test, tIdx) => {
+        if (nonLabBilledSourceIds.has(lb._id.toString())) return;
+        const matchedDirectBill = directLabFinalBills.find(b =>
+          b.invoiceNo === lb.billNo ||
+          (Array.isArray(b.items) && b.items.some(i => i.sourceId && i.sourceId.toString() === lb._id.toString()))
+        );
+        const totalAmt = Number(lb.totalAmount || matchedDirectBill?.grandTotal || 0);
+        const paidAmt = Number(lb.paidAmount || matchedDirectBill?.amountPaid || 0);
+        const isPaidAtReception = lb.paymentStatus === 'Paid' || matchedDirectBill?.paymentStatus === 'Paid' || (totalAmt > 0 && paidAmt >= totalAmt);
+        const testsList = Array.isArray(lb.testDetails) && lb.testDetails.length > 0
+          ? lb.testDetails
+          : (Array.isArray(matchedDirectBill?.items) && matchedDirectBill.items.length > 0
+              ? matchedDirectBill.items.map(bi => ({
+                  name: (bi.description || 'Laboratory Test').replace(/^Lab Test:\s*/i, ''),
+                  basePrice: bi.price,
+                  totalAmount: bi.total
+                }))
+              : [{ name: 'Laboratory Tests', basePrice: totalAmt, totalAmount: totalAmt }]);
+        testsList.forEach((test) => {
+          const testGross = Number(test.basePrice ?? test.totalAmount ?? totalAmt ?? 0);
+          const testNet = Number(test.totalAmount ?? test.basePrice ?? totalAmt ?? 0);
           items.push({
             category: 'Lab',
             date: fmtDate(lb.createdAt),
-            description: `Lab Bill ${lb.billNo}: ${test.name}`,
-            price: test.basePrice || 0,
+            description: `Lab Bill ${lb.billNo || lb.labId || ''}: ${test.name}`.trim(),
+            price: testGross,
+            netFee: testNet,
             quantity: 1,
-            total: test.totalAmount || test.basePrice || 0,
+            total: isPaidAtReception ? 0 : testNet,
+            originalTotal: testNet,
+            paymentStatus: lb.paymentStatus || (isPaidAtReception ? 'Paid' : 'Pending'),
+            paymentMode: lb.payments?.[0]?.paymentMethod || matchedDirectBill?.paymentMode || 'Cash',
+            paidAtReception: isPaidAtReception,
+            billNumber: lb.billNo || lb.labId || null,
             sourceId: lb._id,
             sourceModel: 'LabBill'
           });
@@ -1058,13 +1203,18 @@ const generateBillItems = async (req, res) => {
               const endDate = hist.endDate ? new Date(hist.endDate) : new Date();
               const days = Math.max(1, Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)));
               const price = hist.pricePerDay || 0;
-              const charge = price * days;
+              const baseCharge = price * days;
+              const gstPct = price > 4999 ? 5 : 0;
+              const gstAmt = Number((baseCharge * gstPct / 100).toFixed(2));
+              const charge = Number((baseCharge + gstAmt).toFixed(2));
               items.push({
                 category: 'BedCharge',
                 date: fmtDate(startDate),
                 description: `Bed Assignment: ${hist.roomId?.roomType || 'Room'} (Bed: ${hist.bedId?.bedNumber || 'N/A'}) - ${days} day(s) @ ₹${price}/day`,
                 price: price,
                 quantity: days,
+                gstPercentage: gstPct,
+                gstAmount: gstAmt,
                 total: charge,
                 sourceId: admission._id,
                 sourceModel: 'IpdAdmission'
@@ -1073,13 +1223,18 @@ const generateBillItems = async (req, res) => {
           } else if (admission.bedId?.pricePerDay) {
             const daysAdmitted = Math.max(1, Math.ceil((new Date(admission.dischargeDate || new Date()) - new Date(admission.admissionDate)) / (1000 * 60 * 60 * 24)));
             const price = admission.bedId.pricePerDay || 0;
-            const roomCharge = price * daysAdmitted;
+            const baseCharge = price * daysAdmitted;
+            const gstPct = price > 4999 ? 5 : 0;
+            const gstAmt = Number((baseCharge * gstPct / 100).toFixed(2));
+            const roomCharge = Number((baseCharge + gstAmt).toFixed(2));
             items.push({
               category: 'BedCharge',
               date: fmtDate(admission.admissionDate),
               description: `Bed Assignment: ${admission.roomId?.roomType || 'Room'} (Bed: ${admission.bedId?.bedNumber || 'N/A'}) - ${daysAdmitted} day(s) @ ₹${price}/day`,
               price: price,
               quantity: daysAdmitted,
+              gstPercentage: gstPct,
+              gstAmount: gstAmt,
               total: roomCharge,
               sourceId: admission._id,
               sourceModel: 'IpdAdmission'
@@ -1275,7 +1430,7 @@ const generateBillItems = async (req, res) => {
 
           const unitQty = calculateMedicineQty(med);
           let { price, mrpIncGst, mrpExGst, cgst, sgst, totalGstPercent, unitsPerPack } = await getItemPharmacyDetails(req.user.hospitalId, medName, 'Medicine', med.price || med.rate || 0, adminSettings);
-          
+
           if (!price || price === 0) {
             price = med.price || med.rate || 50;
             mrpIncGst = price;
@@ -1306,6 +1461,27 @@ const generateBillItems = async (req, res) => {
       }
     }
 
+    // Include custom / extra / consumable items saved in any active Draft bill for this patient
+    const latestDraftBill = await Billing.findOne(tenantFilter(req, { patientId: patient._id, status: 'Draft' })).sort({ updatedAt: -1 });
+    if (latestDraftBill && Array.isArray(latestDraftBill.items)) {
+      latestDraftBill.items.forEach(dItem => {
+        if (!dItem.isRemoved && !dItem.sourceId) {
+          items.push({
+            category: dItem.category || 'Other',
+            date: dItem.date || fmtDate(latestDraftBill.updatedAt || latestDraftBill.createdAt),
+            time: dItem.time || '',
+            description: dItem.description || 'Medical Charge',
+            price: Number(dItem.price || 0),
+            quantity: Number(dItem.quantity || 1),
+            discountAmount: Number(dItem.discountAmount || 0),
+            gstPercentage: Number(dItem.gstPercentage || 0),
+            gstAmount: Number(dItem.gstAmount || 0),
+            total: Number(dItem.total || 0),
+            isCustom: true
+          });
+        }
+      });
+    }
     // Filter items based on whether their source IDs have already been finalized
     const activeItems = items.filter(i => !billedSourceIds.has(i.sourceId?.toString() || ''));
     const subtotal = activeItems.reduce((sum, i) => sum + i.total, 0);
@@ -1372,7 +1548,7 @@ const generateUniqueInvoiceNo = async (hospitalId) => {
   let isUnique = false;
   let attempts = 0;
 
-  while (!isUnique && attempts < 30) {
+  while (!isUnique && attempts < 200) {
     attempts++;
     const settings = await HospitalSettings.findOneAndUpdate(
       { hospitalId },
@@ -1411,7 +1587,7 @@ const generateUniqueInvoiceNo = async (hospitalId) => {
 // @access  Private
 const createBill = async (req, res) => {
   try {
-    let { 
+    let {
       patientId, uhid, patientName, patientMobile, patientGender, patientAge, doctorName,
       billType, items = [], gstPercentage, discountPercentage, status,
       paymentMode, transactionRef, mixedPayments, remarks, advanceAdjusted, amountPaid, dueAmount, paymentStatus,
@@ -1425,13 +1601,15 @@ const createBill = async (req, res) => {
     if (amountPaid === undefined && paidAmount !== undefined) amountPaid = paidAmount;
     if (!remarks && notes) remarks = notes;
     if (!paymentMode) paymentMode = 'Cash';
+    if (paymentMode === 'NetBanking') paymentMode = 'Net Banking';
 
-    // Auto-resolve patientId if missing but UHID is present
+    // Auto-resolve patientId if missing or invalid ObjectId, using UHID
     let resolvedPatient = null;
-    if ((!patientId || !patientName) && uhid) {
+    const hasValidPatientId = patientId && mongoose.Types.ObjectId.isValid(patientId);
+    if ((!hasValidPatientId || !patientName) && uhid) {
       resolvedPatient = await Patient.findOne(req.user?.hospitalId ? { uhid, hospitalId: req.user.hospitalId } : { uhid });
       if (resolvedPatient) {
-        if (!patientId) patientId = resolvedPatient._id;
+        if (!hasValidPatientId) patientId = resolvedPatient._id;
         if (!patientName) patientName = resolvedPatient.patientName;
         if (!patientMobile) patientMobile = resolvedPatient.mobile;
         if (!patientGender) patientGender = resolvedPatient.gender;
@@ -1441,8 +1619,14 @@ const createBill = async (req, res) => {
       }
     }
 
+    const parsedAge = Number(patientAge);
+    const safePatientAge = Number.isFinite(parsedAge) && parsedAge >= 0 ? parsedAge : undefined;
+
     if (!uhid) {
       return res.status(400).json({ message: 'UHID is required' });
+    }
+    if (!patientId || !mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ message: 'Valid patient record not found for this UHID' });
     }
 
     if (status === 'Final') {
@@ -1460,27 +1644,33 @@ const createBill = async (req, res) => {
     const VALID_CATEGORIES = ['OPD', 'IPD', 'Lab', 'Medicine', 'Consumable', 'SameDayTreatment', 'BedCharge', 'OT', 'Other'];
     const defaultCategory = VALID_CATEGORIES.includes(billType) ? billType : (billType === 'Pharmacy' ? 'Medicine' : 'Other');
 
+    const toSafeNum = (val, fallback = 0) => {
+      const n = parseFloat(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
     const sanitizeItem = (i) => ({
       category: (i.category && String(i.category).trim()) ? String(i.category).trim() : defaultCategory,
       date: i.date || '',
+      time: i.time || '',
       description: String(i.description || i.name || 'Medical Charge'),
-      price: Math.max(0, parseFloat(i.price || 0)),
-      quantity: Math.max(1, parseInt(i.quantity || 1)),
-      discountAmount: Math.max(0, parseFloat(i.discountAmount || 0)),
-      gstPercentage: Math.max(0, parseFloat(i.gstPercentage || 0)),
+      price: Math.max(0, toSafeNum(i.price, 0)),
+      quantity: Math.max(1, parseInt(i.quantity || 1, 10) || 1),
+      discountAmount: Math.max(0, toSafeNum(i.discountAmount, 0)),
+      gstPercentage: Math.max(0, toSafeNum(i.gstPercentage, 0)),
       gstAmount: 0,
       total: 0,
-      sourceId: i.sourceId || undefined,
+      sourceId: (i.sourceId && mongoose.Types.ObjectId.isValid(i.sourceId)) ? i.sourceId : undefined,
       sourceModel: i.sourceModel || undefined,
       isRemoved: !!i.isRemoved
     });
 
     const activeItems = (items || []).filter(i => i && !i.isRemoved).map(sanitizeItem);
     const removedItems = (items || []).filter(i => i && i.isRemoved).map(sanitizeItem);
-    
+
     let computedSubtotal = 0;
     let computedGstAmount = 0;
-    
+
     activeItems.forEach(i => {
       const lineGross = parseFloat(i.price) * parseInt(i.quantity || 1);
       const lineDiscount = Math.min(lineGross, parseFloat(i.discountAmount || 0));
@@ -1488,7 +1678,7 @@ const createBill = async (req, res) => {
       const gstAmt = baseAmount * (parseFloat(i.gstPercentage || 0) / 100);
       i.gstAmount = Number(gstAmt.toFixed(2));
       i.total = Number((baseAmount + gstAmt).toFixed(2));
-      
+
       computedSubtotal += baseAmount;
       computedGstAmount += gstAmt;
     });
@@ -1497,7 +1687,7 @@ const createBill = async (req, res) => {
     const percentDiscountAmt = computedSubtotal * (parseFloat(discountPercentage || 0) / 100);
     const discountedSubtotal = Math.max(0, computedSubtotal - percentDiscountAmt);
     const invoiceGstAmt = discountedSubtotal * (finalGstPercentage / 100);
-    
+
     const gstAmt = computedGstAmount + invoiceGstAmt;
     const grandTotal = discountedSubtotal + gstAmt;
     const itemDiscountTotal = activeItems.reduce((sum, i) => sum + Math.min((parseFloat(i.price) * parseInt(i.quantity || 1)), (parseFloat(i.discountAmount || 0))), 0);
@@ -1505,9 +1695,13 @@ const createBill = async (req, res) => {
 
     const subtotal = computedSubtotal;
 
+    const existingFinalBill = status === 'Final'
+      ? await Billing.findOne(tenantFilter(req, { patientId, status: 'Final' })).sort({ createdAt: -1 })
+      : null;
+
     let invoiceNo = undefined;
     if (status === 'Final') {
-      invoiceNo = await generateUniqueInvoiceNo(req.user.hospitalId);
+      invoiceNo = existingFinalBill?.invoiceNo || await generateUniqueInvoiceNo(req.user.hospitalId);
     }
 
     const finalAmountPaid = status === 'Final' ? parseFloat(amountPaid || 0) : 0;
@@ -1608,8 +1802,8 @@ const createBill = async (req, res) => {
         effectiveAuthCap = Number(effectivePreauth.finalAuthorizedAmount) > 0
           ? Number(effectivePreauth.finalAuthorizedAmount)
           : (Number(effectivePreauth.totalApprovedAmount) > 0
-              ? Number(effectivePreauth.totalApprovedAmount)
-              : Number(effectivePreauth.initialApprovedAmount) || 0);
+            ? Number(effectivePreauth.totalApprovedAmount)
+            : Number(effectivePreauth.initialApprovedAmount) || 0);
 
         // Deductions reduce maximum TPA coverage
         const basePatientDeductions = rawNonPayable + rawCopay + rawDeductible;
@@ -1716,47 +1910,141 @@ const createBill = async (req, res) => {
         : 'Draft invoice saved'
     }];
 
-    const bill = new Billing({
-      hospitalId: req.user.hospitalId,
-      patientId, uhid, patientName, patientMobile, patientGender, patientAge, doctorName: doctorName || '',
-      billType,
-      items: activeItems,
-      subtotal,
-      gstPercentage: finalGstPercentage,
-      gstAmount: gstAmt,
-      discountPercentage: parseFloat(discountPercentage || 0),
-      discountAmount: discountAmt,
-      grandTotal,
-      removedItems,
-      status: status === 'Final' ? 'Final' : 'Draft',
-      discountRequestStatus: discountRequestStatus || 'None',
-      
-      // Payment Info
-      paymentMode: paymentMode || '',
-      transactionRef: transactionRef || '',
-      mixedPayments: mixedPayments || [],
-      remarks: remarks || '',
-      advanceAdjusted: finalAdvanceAdjusted,
-      insuranceAllocation: finalInsuranceAllocation,
-      tpaReceivable: finalTpaReceivable,
-      insuranceClaimAmount: rawClaimAmount,
-      insuranceApprovedAmount: rawApprovedAmount > 0 ? rawApprovedAmount : (effectiveAuthCap || 0),
-      tpaNonPayable: rawNonPayable,
-      tpaCopay: rawCopay,
-      tpaDeductible: rawDeductible,
-      patientDue: finalPatientDue,
-      amountPaid: finalAmountPaid,
-      dueAmount: finalDueAmount,
-      paymentStatus: finalPaymentStatus,
-      payments: initialPayments,
-      invoiceNo,
-      auditTrail,
+    let bill;
+    if (status === 'Final' && existingFinalBill) {
+      existingFinalBill.items = [...(existingFinalBill.items || []), ...activeItems];
+      existingFinalBill.removedItems = [...(existingFinalBill.removedItems || []), ...removedItems];
 
-      createdBy: req.user._id,
-      updatedBy: req.user._id
-    });
+      let mergedSubtotal = 0;
+      let mergedRowGst = 0;
+      let mergedItemDiscounts = 0;
+      existingFinalBill.items.forEach(i => {
+        const lineGross = parseFloat(i.price || 0) * parseInt(i.quantity || 1, 10);
+        const lineDisc = Math.min(lineGross, parseFloat(i.discountAmount || 0));
+        const baseAmt = Math.max(0, lineGross - lineDisc);
+        const rowGst = baseAmt * (parseFloat(i.gstPercentage || 0) / 100);
+        i.gstAmount = Number(rowGst.toFixed(2));
+        i.total = Number((baseAmt + rowGst).toFixed(2));
+        mergedSubtotal += baseAmt;
+        mergedRowGst += rowGst;
+        mergedItemDiscounts += lineDisc;
+      });
 
-    await bill.save();
+      const pctDiscRate = parseFloat(discountPercentage || existingFinalBill.discountPercentage || 0);
+      const invGstRate = parseFloat(gstPercentage || existingFinalBill.gstPercentage || 0);
+      const mergedPctDiscAmt = mergedSubtotal * (pctDiscRate / 100);
+      const mergedDiscountedSub = Math.max(0, mergedSubtotal - mergedPctDiscAmt);
+      const mergedInvGstAmt = mergedDiscountedSub * (invGstRate / 100);
+
+      existingFinalBill.subtotal = Number(mergedSubtotal.toFixed(2));
+      existingFinalBill.discountPercentage = pctDiscRate;
+      existingFinalBill.discountAmount = Number((mergedItemDiscounts + mergedPctDiscAmt).toFixed(2));
+      existingFinalBill.gstPercentage = invGstRate;
+      existingFinalBill.gstAmount = Number((mergedRowGst + mergedInvGstAmt).toFixed(2));
+      existingFinalBill.grandTotal = Number((mergedDiscountedSub + existingFinalBill.gstAmount).toFixed(2));
+
+      existingFinalBill.advanceAdjusted = Number(((existingFinalBill.advanceAdjusted || 0) + finalAdvanceAdjusted).toFixed(2));
+      existingFinalBill.amountPaid = Number(((existingFinalBill.amountPaid || 0) + finalAmountPaid).toFixed(2));
+      existingFinalBill.dueAmount = Math.max(0, Number((existingFinalBill.grandTotal - existingFinalBill.advanceAdjusted - (existingFinalBill.insuranceAllocation || 0) - existingFinalBill.amountPaid).toFixed(2)));
+      existingFinalBill.patientDue = existingFinalBill.dueAmount;
+      existingFinalBill.paymentStatus = existingFinalBill.dueAmount <= 0 ? 'Paid' : (existingFinalBill.amountPaid > 0 ? 'Partially Paid' : 'Unpaid');
+      if (paymentMode) existingFinalBill.paymentMode = paymentMode;
+      if (remarks) existingFinalBill.remarks = existingFinalBill.remarks ? `${existingFinalBill.remarks} | ${remarks}` : remarks;
+      if (initialPayments.length > 0) {
+        existingFinalBill.payments = [...(existingFinalBill.payments || []), ...initialPayments.map((p, idx) => ({
+          ...p,
+          paymentNo: `PMT-${(existingFinalBill.payments?.length || 0) + idx + 1}`
+        }))];
+      }
+      existingFinalBill.updatedBy = req.user._id;
+      existingFinalBill.auditTrail.push({
+        action: 'Updated',
+        performedBy: req.user._id,
+        performedByName: req.user.username || req.user.name || 'Staff',
+        timestamp: new Date(),
+        remarks: `Additional charges merged into existing invoice ${existingFinalBill.invoiceNo}`
+      });
+      await existingFinalBill.save();
+      bill = existingFinalBill;
+    }
+
+    if (!bill && status === 'Draft') {
+      const existingDraft = await Billing.findOne(tenantFilter(req, { patientId, status: 'Draft' })).sort({ updatedAt: -1 });
+      if (existingDraft) {
+        existingDraft.billType = billType;
+        existingDraft.items = activeItems;
+        existingDraft.removedItems = removedItems;
+        existingDraft.subtotal = subtotal;
+        existingDraft.gstPercentage = finalGstPercentage;
+        existingDraft.gstAmount = gstAmt;
+        existingDraft.discountPercentage = toSafeNum(discountPercentage, 0);
+        existingDraft.discountAmount = discountAmt;
+        existingDraft.grandTotal = grandTotal;
+        existingDraft.remarks = remarks || '';
+        existingDraft.doctorName = doctorName || existingDraft.doctorName || '';
+        existingDraft.dueAmount = finalDueAmount;
+        existingDraft.patientDue = finalPatientDue;
+        existingDraft.updatedBy = req.user._id;
+        existingDraft.auditTrail.push({
+          action: 'Draft Updated',
+          performedBy: req.user._id,
+          performedByName: req.user.username || req.user.name || 'Staff',
+          timestamp: new Date(),
+          remarks: 'Draft charges updated'
+        });
+        await existingDraft.save();
+        bill = existingDraft;
+      }
+    }
+
+    if (!bill) {
+      bill = new Billing({
+        hospitalId: req.user.hospitalId,
+        patientId, uhid, patientName, patientMobile, patientGender, patientAge: safePatientAge, doctorName: doctorName || '',
+        billType,
+        items: activeItems,
+        subtotal,
+        gstPercentage: finalGstPercentage,
+        gstAmount: gstAmt,
+        discountPercentage: toSafeNum(discountPercentage, 0),
+        discountAmount: discountAmt,
+        grandTotal,
+        removedItems,
+        status: status === 'Final' ? 'Final' : 'Draft',
+        discountRequestStatus: discountRequestStatus || 'None',
+
+        // Payment Info
+        paymentMode: paymentMode || '',
+        transactionRef: transactionRef || '',
+        mixedPayments: mixedPayments || [],
+        remarks: remarks || '',
+        advanceAdjusted: finalAdvanceAdjusted,
+        insuranceAllocation: finalInsuranceAllocation,
+        tpaReceivable: finalTpaReceivable,
+        insuranceClaimAmount: rawClaimAmount,
+        insuranceApprovedAmount: rawApprovedAmount > 0 ? rawApprovedAmount : (effectiveAuthCap || 0),
+        tpaNonPayable: rawNonPayable,
+        tpaCopay: rawCopay,
+        tpaDeductible: rawDeductible,
+        patientDue: finalPatientDue,
+        amountPaid: finalAmountPaid,
+        dueAmount: finalDueAmount,
+        paymentStatus: finalPaymentStatus,
+        payments: initialPayments,
+        invoiceNo,
+        auditTrail,
+
+        createdBy: req.user._id,
+        updatedBy: req.user._id
+      });
+
+      await bill.save();
+    }
+
+    // Remove any leftover Draft bills for this patient once a Final invoice is saved
+    if (status === 'Final') {
+      await Billing.deleteMany(tenantFilter(req, { patientId, status: 'Draft' }));
+    }
 
     // Sync SameDayTreatment price, LabBill, Consultation, Visit, Prescription payment status on finalization
     if (status === 'Final') {
@@ -1845,14 +2133,14 @@ const createBill = async (req, res) => {
     res.status(201).json({ message: 'Bill created successfully', bill });
   } catch (error) {
     console.error('Create Bill Error:', error);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: error.message || 'Server error' });
   }
 };
 
 const updateBill = async (req, res) => {
   try {
     const { id } = req.params;
-    const { 
+    const {
       gstPercentage, discountPercentage, items, status,
       paymentMode, transactionRef, mixedPayments, remarks, advanceAdjusted, amountPaid, dueAmount, paymentStatus,
       doctorName, discountRequestStatus
@@ -1861,9 +2149,17 @@ const updateBill = async (req, res) => {
     const bill = await Billing.findOne(tenantFilter(req, { _id: id }));
     if (!bill) return res.status(404).json({ message: 'Bill not found' });
 
-    const transitionToFinal = status === 'Final' || (bill.status === 'Draft' && req.body.status === 'Final');
+    if (bill.status === 'Final') {
+      const HospitalSettings = require('../models/HospitalSettings');
+      const settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
+      if (!settings?.allowInvoiceEdit) {
+        return res.status(403).json({ message: 'Editing finalized invoices is disabled in Hospital Settings.' });
+      }
+    }
 
-    if (transitionToFinal || status === 'Final') {
+    const transitionToFinal = bill.status !== 'Final' && status === 'Final';
+
+    if (transitionToFinal) {
       if (!paymentMode && !bill.paymentMode) {
         return res.status(400).json({ message: 'Payment mode is required to finalize the bill' });
       }
@@ -1898,7 +2194,7 @@ const updateBill = async (req, res) => {
       bill.items = activeItems;
       bill.removedItems = removedItems;
     }
-    
+
     if (paymentMode !== undefined) bill.paymentMode = paymentMode;
     if (transactionRef !== undefined) bill.transactionRef = transactionRef;
     if (mixedPayments !== undefined) bill.mixedPayments = mixedPayments;
@@ -1922,7 +2218,7 @@ const updateBill = async (req, res) => {
 
     let computedSubtotal = 0;
     let computedGstAmount = 0;
-    
+
     bill.items.forEach(i => {
       const lineGross = parseFloat(i.price) * parseInt(i.quantity || 1);
       const lineDiscount = Math.min(lineGross, parseFloat(i.discountAmount || 0));
@@ -1930,7 +2226,7 @@ const updateBill = async (req, res) => {
       const gstAmt = baseAmount * (parseFloat(i.gstPercentage || 0) / 100);
       i.gstAmount = Number(gstAmt.toFixed(2));
       i.total = Number((baseAmount + gstAmt).toFixed(2));
-      
+
       computedSubtotal += baseAmount;
       computedGstAmount += gstAmt;
     });
@@ -1944,7 +2240,7 @@ const updateBill = async (req, res) => {
     bill.discountAmount = itemDiscountTotal + percentDiscountAmt;
     const discountedSubtotal = Math.max(0, computedSubtotal - percentDiscountAmt);
     const invoiceGstAmt = discountedSubtotal * (finalGstPercentage / 100);
-    
+
     bill.gstAmount = computedGstAmount + invoiceGstAmt;
     bill.grandTotal = discountedSubtotal + bill.gstAmount;
     bill.updatedBy = req.user._id;
@@ -1957,7 +2253,9 @@ const updateBill = async (req, res) => {
 
     // Add audit log
     const auditAction = transitionToFinal ? 'Finalized' : 'Updated';
-    let auditRemarks = transitionToFinal ? `Invoice finalized. Invoice No: ${invoiceNo}. Payment Mode: ${paymentMode}` : 'Draft invoice updated';
+    let auditRemarks = transitionToFinal
+      ? `Invoice finalized. Invoice No: ${invoiceNo}. Payment Mode: ${paymentMode}`
+      : (bill.status === 'Final' ? `Finalized invoice edited (${bill.invoiceNo || bill._id})` : 'Draft invoice updated');
     if (logs.length > 0) {
       auditRemarks += ` | Changes: ${logs.join(', ')}`;
     }
@@ -2060,7 +2358,7 @@ const getBillById = async (req, res) => {
 const getAllBills = async (req, res) => {
   try {
     const { billType, status, fromDate, toDate, searchQuery, search, invoiceNo, paymentMode, page = 1, limit = 20 } = req.query;
-    
+
     let query = {};
     if (req.user.hospitalId) {
       query.hospitalId = req.user.hospitalId;
@@ -2073,7 +2371,7 @@ const getAllBills = async (req, res) => {
         ...(clinicPatientIds?.length ? [{ patientId: { $in: clinicPatientIds } }] : [])
       ];
     }
-    
+
     if (billType) query.billType = billType;
     if (status) {
       if (status === 'Pending' || status === 'Unpaid') {
@@ -2158,21 +2456,45 @@ const createAdvance = async (req, res) => {
     const localDate = date || now.toLocaleDateString('sv-SE');
     const localTime = time || now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
+    // Generate unique sequential Advance Receipt Number
+    const todayDigits = localDate.replace(/-/g, '');
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const countToday = await AdvancePayment.countDocuments({
+      hospitalId: req.user.hospitalId,
+      createdAt: { $gte: startOfToday }
+    });
+    const receiptNo = `ADV-${todayDigits}-${String(countToday + 1).padStart(4, '0')}`;
+
     const advance = new AdvancePayment({
       hospitalId: req.user.hospitalId,
       patientId,
       uhid,
+      receiptNo,
       amount: Number(amount),
       date: localDate,
       time: localTime,
       paymentMode,
       remarks: remarks || '',
       collectedBy: req.user._id,
-      collectedByName: req.user.username || 'Staff'
+      collectedByName: req.user.doctorName || req.user.username || 'Staff'
     });
 
     await advance.save();
-    res.status(201).json({ message: 'Advance payment recorded successfully', advance });
+
+    // Attach patient summary to returned advance object for receipt rendering
+    const advanceObj = advance.toObject();
+    advanceObj.patient = {
+      _id: patient._id,
+      patientName: patient.patientName,
+      uhid: patient.uhid,
+      mobile: patient.mobile,
+      gender: patient.gender,
+      patientAge: patient.patientAge || (patient.dob ? Math.floor((new Date() - new Date(patient.dob)) / (365.25 * 24 * 60 * 60 * 1000)) : ''),
+      doctorName: patient.doctorName || ''
+    };
+
+    res.status(201).json({ message: 'Advance payment recorded successfully', advance: advanceObj });
   } catch (error) {
     console.error('Create Advance Error:', error);
     res.status(500).json({ message: 'Server error' });
@@ -2215,7 +2537,7 @@ const cancelBill = async (req, res) => {
     bill.dueAmount = 0;
     bill.amountPaid = 0;
     bill.advanceAdjusted = 0;
-    
+
     // Add audit log
     bill.auditTrail.push({
       action: 'Cancelled',
@@ -2247,30 +2569,30 @@ const getDashboardStats = async (req, res) => {
     const { startDate, endDate } = req.query;
 
     let startOfDate = new Date();
-    startOfDate.setHours(0,0,0,0);
+    startOfDate.setHours(0, 0, 0, 0);
     let endOfDate = new Date();
-    endOfDate.setHours(23,59,59,999);
+    endOfDate.setHours(23, 59, 59, 999);
 
     if (startDate) {
       startOfDate = new Date(startDate);
-      startOfDate.setHours(0,0,0,0);
+      startOfDate.setHours(0, 0, 0, 0);
     }
     if (endDate) {
       endOfDate = new Date(endDate);
-      endOfDate.setHours(23,59,59,999);
+      endOfDate.setHours(23, 59, 59, 999);
     } else if (startDate) {
       endOfDate = new Date(startDate);
-      endOfDate.setHours(23,59,59,999);
+      endOfDate.setHours(23, 59, 59, 999);
     }
 
     const startOfToday = new Date();
-    startOfToday.setHours(0,0,0,0);
+    startOfToday.setHours(0, 0, 0, 0);
     const endOfToday = new Date();
-    endOfToday.setHours(23,59,59,999);
+    endOfToday.setHours(23, 59, 59, 999);
 
     const startOfMonth = new Date();
     startOfMonth.setDate(1);
-    startOfMonth.setHours(0,0,0,0);
+    startOfMonth.setHours(0, 0, 0, 0);
 
     const tf = tenantFilter(req);
 
@@ -2332,7 +2654,7 @@ const getDashboardStats = async (req, res) => {
     let billsCompletedToday = 0;
     let paymentReceivedToday = 0;
     let outstandingToday = 0;
-    
+
     let paymentReceivedMonth = 0;
     let paymentPendingMonth = 0;
 
@@ -3211,7 +3533,7 @@ const validateCashlessSplit = async (req, res) => {
 
     // Balance consistency check: patientPayable + tpaReceivable must equal effectiveNetBill
     if (Math.abs((numPatientPayable + numTpaReceivable) - effectiveNetBill) > 0.05 &&
-        (numTotalHospitalBill > 0 && Math.abs((numAdvanceApplied + numPatientPayable + numTpaReceivable) - numTotalHospitalBill) > 0.05)) {
+      (numTotalHospitalBill > 0 && Math.abs((numAdvanceApplied + numPatientPayable + numTpaReceivable) - numTotalHospitalBill) > 0.05)) {
       return res.status(400).json({
         valid: false,
         message: `Split mismatch: Patient Payable (₹${numPatientPayable}) + TPA Receivable (₹${numTpaReceivable}) must equal Net Bill (₹${effectiveNetBill}).`
@@ -3271,4 +3593,4 @@ module.exports = {
   getDiscountRequests, approveDiscountRequest, rejectDiscountRequest,
   getPatientDues, getDuesList, recordDuePayment, addDueItem, removeDueItem,
   validateCashlessSplit
-};
+};
