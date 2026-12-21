@@ -2543,7 +2543,21 @@ const ConsultationPage = () => {
                 <h3 className="text-base font-extrabold">Patient Receipt & Digital Prescription Preview</h3>
               </div>
               
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-orange-200 bg-gray-800 border border-gray-700 rounded-lg px-2.5 py-1 cursor-pointer select-none" title="Hide PRESCRIPTION title, Patient Info & Examinations when already printed by Reception">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(printOptions.reuseReceptionPaper)}
+                    onChange={(e) => {
+                      const next = { ...printOptions, reuseReceptionPaper: e.target.checked };
+                      setPrintOptions(next);
+                      try { localStorage.setItem('doctor_print_rx_options', JSON.stringify(next)); } catch {}
+                    }}
+                    className="rounded text-orange-500 focus:ring-orange-500 h-3.5 w-3.5 cursor-pointer"
+                  />
+                  <span>Reuse Reception Paper</span>
+                </label>
+
                 <div className="flex items-center gap-1.5 text-xs font-bold text-gray-300">
                   <label>Language:</label>
                   <select 
