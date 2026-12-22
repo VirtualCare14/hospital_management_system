@@ -140,13 +140,12 @@ const createConsultation = async (req, res) => {
       }
     }
 
-    // 2. Prevent duplicate pending consultation for the same encounter on reopen/refresh
+    // 2. Prevent duplicate consultation for the same visit on reopen/resave
     let consultation = null;
     if (visit?._id) {
       consultation = await Consultation.findOne(tenantQuery(req, {
-        visitId: visit._id,
-        consultationStatus: 'pending'
-      }));
+        visitId: visit._id
+      })).sort({ updatedAt: -1 });
     }
 
     if (consultation) {
@@ -753,10 +752,22 @@ const getCompletedConsultations = async (req, res) => {
       })
       .sort({ consultationCompletedDate: -1, updatedAt: -1 });
 
-    let filtered = consultations;
+    // Keep only the latest completed consultation per UHID so the same patient does not create duplicate rows
+    const seenUhids = new Set();
+    const uniqueConsultations = [];
+    for (const c of consultations) {
+      const uhidKey = c.patientId?.uhid
+        ? String(c.patientId.uhid).trim().toUpperCase()
+        : String(c.patientId?._id || c._id);
+      if (seenUhids.has(uhidKey)) continue;
+      seenUhids.add(uhidKey);
+      uniqueConsultations.push(c);
+    }
+
+    let filtered = uniqueConsultations;
     if (search) {
       const q = search.trim().toLowerCase();
-      filtered = consultations.filter(c =>
+      filtered = uniqueConsultations.filter(c =>
         c.patientId?.patientName?.toLowerCase().includes(q) ||
         c.patientId?.uhid?.toLowerCase().includes(q)
       );

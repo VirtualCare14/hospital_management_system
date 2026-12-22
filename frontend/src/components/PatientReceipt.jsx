@@ -916,51 +916,76 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 {/* LEFT COLUMN: Clinical Content & Medicines */}
                 <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
                   {/* Patient Info */}
-                  <div style={{ marginBottom: '6px', padding: '5px 7px', border: '1px solid #000', borderRadius: '2px', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
+                  <div style={{
+                    marginBottom: isReusingPaper ? '14px' : '8px',
+                    padding: '6px 8px',
+                    border: '1px solid #000',
+                    borderRadius: '2px',
+                    minHeight: isReusingPaper ? '195px' : 'auto',
+                    boxSizing: 'border-box',
+                    visibility: isReusingPaper ? 'hidden' : 'visible'
+                  }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                       {t(activeLang, 'patientInfo')} & Appointment Details
                     </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '1.5px' }}>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Patient Name:</strong> {patient.patientName}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>UHID:</strong> {patient.uhid}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Mobile Number:</strong> {patient.mobile}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
                         </p>
                       </div>
+                      {isReusingPaper && (
+                        <>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>Consultation Fee</p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>Receipt No</p>
+                          </div>
+                        </>
+                      )}
+                      {patient.address && (
+                        <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>Address:</strong> {patient.address}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1213,7 +1238,6 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px', paddingRight: '12px' }}>
                 <div style={{ textAlign: 'center', minWidth: '160px', borderTop: '1px solid #000', paddingTop: '3px' }}>
                   <strong style={{ fontSize: '10px' }}>Doctor's Signature</strong>
-                  <p style={{ margin: '1px 0 0 0', fontSize: '9px', color: '#333' }}>{doctorNameStr}</p>
                 </div>
               </div>
             </div>
@@ -1222,19 +1246,17 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             <div style={{
               marginTop: 'auto',
               paddingTop: '6px',
-              borderTop: '1px solid #d1d5db',
+              borderTop: '1px solid #000',
               textAlign: 'center',
-              fontSize: '8.5px',
-              color: '#4b5563',
-              lineHeight: '1.3',
+              fontSize: '9.5px',
+              fontWeight: 'bold',
+              color: '#000000',
+              lineHeight: '1.35',
               pageBreakInside: 'avoid',
               width: '100%',
               boxSizing: 'border-box'
             }}>
-              {footerDeclaration && (
-                <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
-              )}
-              <p style={{ margin: footerDeclaration ? '2px 0 0 0' : '0' }}>Page 2 of 2</p>
+              <p style={{ margin: '0', fontWeight: 'bold', color: '#000000' }}>Page 2 of 2</p>
             </div>
           </div>
         </div>
@@ -1248,7 +1270,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
       width: '100%',
       maxWidth: '210mm',
       minHeight: isCustomLetterhead ? '297mm' : (isPatientSlipOnly || isPrescriptionFormat ? '280mm' : 'auto'),
-      padding: isCustomLetterhead ? 0 : (showUploadedLetterhead ? '0 8mm 8mm 8mm' : '6mm 8mm 8mm 8mm'),
+      padding: isCustomLetterhead ? 0 : (showUploadedLetterhead ? '0 10mm 10mm 10mm' : '8mm 10mm 10mm 10mm'),
       margin: '0 auto',
       marginTop: '0',
       backgroundColor: '#ffffff',
@@ -1281,9 +1303,9 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           <div style={{ visibility: isReusingPaper ? 'hidden' : 'visible' }}>
             {showUploadedLetterhead ? (
             <div style={{
-              width: 'calc(100% + 16mm)',
-              marginLeft: '-8mm',
-              marginRight: '-8mm',
+              width: 'calc(100% + 20mm)',
+              marginLeft: '-10mm',
+              marginRight: '-10mm',
               marginTop: '0',
               height: `${hospital?.letterheadHeaderHeight || 4.6}cm`,
               overflow: 'hidden',
@@ -1308,7 +1330,9 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               alignItems: 'center',
               borderBottom: '2.5px solid #000',
               paddingBottom: '14px',
-              marginBottom: '14px'
+              marginBottom: '14px',
+              minHeight: '95px',
+              boxSizing: 'border-box'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flex: 1, paddingRight: '20px' }}>
                 {resolvedLogo && (
@@ -1395,55 +1419,74 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 {/* LEFT COLUMN: Patient Info & Clinical Details */}
                 <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
                   {/* 1. Patient Information & Appointment Details */}
-                  <div style={{ marginBottom: '6px', padding: '5px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
+                  <div style={{
+                    marginBottom: isReusingPaper ? '14px' : '8px',
+                    padding: '6px 8px',
+                    border: '1px solid #000',
+                    borderRadius: '2px',
+                    backgroundColor: '#fff',
+                    minHeight: isReusingPaper ? '195px' : 'auto',
+                    boxSizing: 'border-box',
+                    visibility: isReusingPaper ? 'hidden' : 'visible'
+                  }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                       {t(activeLang, 'patientInfo')} & Appointment Details
                     </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '1.5px' }}>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Patient Name:</strong> {patient.patientName}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>UHID:</strong> {patient.uhid}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Mobile Number:</strong> {patient.mobile}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 4px 1px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
                         </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1px 0 1px 4px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
                           {patient.appointmentNumber ? ` | Token #${patient.appointmentNumber}` : ''}
                         </p>
                       </div>
+                      {isReusingPaper && (
+                        <>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>Consultation Fee</p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>Receipt No</p>
+                          </div>
+                        </>
+                      )}
                       {patient.address && (
-                        <div style={{ width: '100%', padding: '1px 0 1px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10px', lineHeight: '1.3' }}>
+                        <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                             <strong>Address:</strong> {patient.address}
                           </p>
                         </div>
@@ -1606,7 +1649,6 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto', marginBottom: '14px', paddingRight: '12px', boxSizing: 'border-box' }}>
                 <div style={{ textAlign: 'center', minWidth: '170px', borderTop: '1.5px solid #000', paddingTop: '4px' }}>
                   <strong style={{ fontSize: '11px', color: '#000' }}>Doctor's Signature</strong>
-                  <p style={{ margin: '2px 0 0 0', fontSize: '10px', fontWeight: 'bold', color: '#111827' }}>{doctorNameStr}</p>
                 </div>
               </div>
 
@@ -1766,21 +1808,22 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           )}
         </div>
 
-        {/* Hospital Settings Footer - Always at the Bottom of Printable Area */}
-        {footerDeclaration && (
+        {/* Hospital Settings Footer - Only on Reception Slip (not Doctor Prescription) */}
+        {footerDeclaration && isPatientSlipOnly && (
           <div style={{
             marginTop: 'auto',
             paddingTop: '6px',
-            borderTop: '1px solid #d1d5db',
+            borderTop: '1px solid #000',
             textAlign: 'center',
-            fontSize: '8.5px',
-            color: '#4b5563',
-            lineHeight: '1.3',
+            fontSize: '9.5px',
+            fontWeight: 'bold',
+            color: '#000000',
+            lineHeight: '1.35',
             pageBreakInside: 'avoid',
             width: '100%',
             boxSizing: 'border-box'
           }}>
-            <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{footerDeclaration}</p>
+            <p style={{ margin: '0', whiteSpace: 'pre-line', fontWeight: 'bold', color: '#000000' }}>{footerDeclaration}</p>
           </div>
         )}
       </div>
