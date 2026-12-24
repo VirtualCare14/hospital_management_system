@@ -21,6 +21,7 @@ import {
   Eye,
   ArrowLeft,
   FileText,
+  FileCheck2,
   Sparkles,
   ExternalLink,
   MoreHorizontal,
@@ -144,6 +145,11 @@ function DashboardContent() {
   const isSearchReportsView = searchParams.get('view') === 'search-reports';
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
+  const activeSectionParam = searchParams.get('section');
+  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities'].includes(activeSectionParam)
+    ? activeSectionParam
+    : 'lab-request';
+  const isSingleSection = true;
   const isPatientsView = searchParams.get('view') === 'patients';
   const isReferralDoctorsView = searchParams.get('view') === 'referral-doctors';
   const isCollectionCentresView = searchParams.get('view') === 'collection-centres';
@@ -4087,20 +4093,12 @@ Clinical Interpretation:
                 <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-150">
                   <button
                     type="button"
-                    onClick={() => handleSaveReport('draft')}
-                    disabled={savingReport}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                  >
-                    Save as Draft
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleSaveReport('completed')}
                     disabled={savingReport}
                     className="px-5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                   >
-                    {savingReport ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                    <span>Complete & Generate Report</span>
+                    {savingReport && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>Save only</span>
                   </button>
                 </div>
               </div>
@@ -6161,95 +6159,15 @@ Clinical Interpretation:
             </button>
             {/* Right Buttons */}
             <div className="flex items-center gap-3">
-              {/* Sign off Dropdown Group */}
-              <div className="flex items-center bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs overflow-hidden shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleSaveReport('signed_off')}
-                  disabled={savingReport}
-                  className="px-4 py-2 text-xs font-bold border-r border-blue-500 cursor-pointer flex items-center gap-1.5"
-                >
-                  {savingReport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>✒️</span>}
-                  <span>Sign off</span>
-                </button>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowSignOffDropdown(!showSignOffDropdown)}
-                    className="p-2 hover:bg-blue-800 text-white cursor-pointer h-full"
-                  >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                  {showSignOffDropdown && (
-                    <div className="absolute right-0 bottom-full mb-2 w-36 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 z-50 text-xs font-semibold text-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSignOffDropdown(false);
-                          if (matchedBill) {
-                            handleOpenReceiptView({
-                              rawBill: matchedBill,
-                              regNo: selectedRequest.labId,
-                              patientName: selectedRequest.patientId?.patientName,
-                              ageSex: `${selectedRequest.patientId?.age} YRS/${selectedRequest.patientId?.gender?.[0]}`,
-                              referredBy: selectedRequest.remarks || 'Self',
-                              tests: testNames.join(', ')
-                            });
-                          } else {
-                            alert('No billing record associated with this request.');
-                          }
-                        }}
-                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer border-b border-slate-100"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-slate-500" />
-                        <span>View bill</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSignOffDropdown(false);
-                          router.push(`/new-bill?patientId=${selectedRequest.patientId?._id || ''}&labId=${selectedRequest.labId || ''}`);
-                        }}
-                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer border-b border-slate-100"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Modify case</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSignOffDropdown(false);
-                          handleOpenReportPrint(selectedRequest);
-                        }}
-                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Browse print</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Final Button */}
+              {/* Save only */}
               <button
                 type="button"
                 onClick={() => handleSaveReport('completed')}
                 disabled={savingReport}
-                className="px-5 py-2 bg-orange-100 hover:bg-orange-200 border border-orange-200 text-orange-700 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                className="px-5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
               >
-                {savingReport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>✓</span>}
-                <span>Final</span>
-              </button>
-
-              {/* Save Only (Draft) */}
-              <button
-                type="button"
-                onClick={() => handleSaveReport('draft')}
-                disabled={savingReport}
-                className="px-5 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Save only
+                {savingReport && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Save only</span>
               </button>
             </div>
           </div>
@@ -8232,7 +8150,7 @@ Clinical Interpretation:
                 className="px-3.5 py-2 border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
               >
                 <Receipt className="w-3.5 h-3.5 text-slate-500" />
-                <span>+ New Bill</span>
+                <span>Create Report</span>
               </button>
             </div>
           </div>
@@ -8612,7 +8530,7 @@ Clinical Interpretation:
                 className="px-3.5 py-2 border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all"
               >
                 <Receipt className="w-3.5 h-3.5 text-slate-500" />
-                <span>+ New Bill</span>
+                <span>Create Report</span>
               </button>
             </div>
           </div>
@@ -10333,35 +10251,28 @@ Clinical Interpretation:
       <div className="space-y-5 pb-12 bg-slate-50/50 min-h-screen">
         
         {/* HEADER TITLE */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
               Dashboard Overview
             </h1>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
+            <p className="text-sm text-slate-500 font-medium mt-0.5">
               Welcome back. Here is your daily lab performance and request summary.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.push('/new-bill')}
-            className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>+ New Bill</span>
-          </button>
         </div>
 
         {/* TOP DASHBOARD CARDS - MATCHING REFERENCE DESIGN */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1 items-stretch">
+        <div className={`grid grid-cols-1 ${isSingleSection ? '' : 'md:grid-cols-2'} gap-5 pt-1 items-stretch`}>
           
           {/* CARD 1: Payments due */}
+          {(!isSingleSection || activeSection === 'payments-due') && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-800 tracking-tight">Payments due</h2>
+                  <h2 className="text-lg font-bold text-slate-800 tracking-tight">Payments due</h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-red-100 text-red-700">
                     ₹{totalDueAmount.toLocaleString('en-IN')}
                   </span>
@@ -10394,7 +10305,11 @@ Clinical Interpretation:
                     <span className="font-extrabold text-red-600">Total ₹{totalDueAmount.toLocaleString('en-IN')}</span>
                   </div>
                   {filteredDueBills.slice(0, 8).map((bill) => (
-                    <div key={bill._id} className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-150 text-xs transition-colors">
+                    <div
+                      key={bill._id}
+                      onClick={() => router.push('/dashboard?view=due-reports')}
+                      className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
+                    >
                       <div className="min-w-0 flex-1 pr-2">
                         <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
                         <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
@@ -10408,13 +10323,6 @@ Clinical Interpretation:
                           <span className="font-extrabold text-red-600 block text-sm">₹{(bill.dueAmount || bill.totalAmount || 0).toLocaleString('en-IN')}</span>
                           <span className="text-[10px] text-slate-400 font-semibold">{bill.paymentStatus || 'Unpaid'}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPaymentModal(bill)}
-                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer shadow-2xs transition-colors"
-                        >
-                          Collect
-                        </button>
                       </div>
                     </div>
                   ))}
@@ -10435,14 +10343,16 @@ Clinical Interpretation:
               </button>
             </div>
           </div>
+          )}
 
           {/* CARD 2: Recent transactions */}
+          {(!isSingleSection || activeSection === 'recent-transactions') && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-800 tracking-tight">Recent transactions</h2>
+                  <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent transactions</h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
                     {labBills.length} Total
                   </span>
@@ -10473,13 +10383,17 @@ Clinical Interpretation:
                     className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Create Bill</span>
+                    <span>Create Report</span>
                   </button>
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
                   {labBills.slice(0, 8).map((bill) => (
-                    <div key={bill._id} className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-150 text-xs transition-colors">
+                    <div
+                      key={bill._id}
+                      onClick={() => router.push('/dashboard?view=transactions')}
+                      className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
+                    >
                       <div className="min-w-0 flex-1 pr-2">
                         <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
                         <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
@@ -10513,14 +10427,16 @@ Clinical Interpretation:
               </button>
             </div>
           </div>
+          )}
 
           {/* CARD 3: Recent activities (Tracking of lab module) */}
+          {(!isSingleSection || activeSection === 'recent-activities') && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-800 tracking-tight">Recent activities</h2>
+                  <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent activities</h2>
                   <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100/90 text-amber-800 inline-flex items-center gap-1">
                     <span>★</span>
                     <span>Lab Audit</span>
@@ -10584,8 +10500,10 @@ Clinical Interpretation:
               </button>
             </div>
           </div>
+          )}
 
           {/* CARD 4: Lab request (Orders from OPD & IPD modules) - EXPANDED HEIGHT & FULL LIST */}
+          {(!isSingleSection || activeSection === 'lab-request') && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
             {/* Header */}
             {(() => {
@@ -10595,7 +10513,7 @@ Clinical Interpretation:
                   <div className="flex items-start justify-between border-b border-slate-100 pb-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <h2 className="text-base font-bold text-slate-800 tracking-tight">Lab request</h2>
+                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Lab request</h2>
                         <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
                           <FlaskConical className="w-3 h-3 text-blue-600" />
                           <span>{opdIpdList.length} OPD/IPD</span>
@@ -10655,7 +10573,8 @@ Clinical Interpretation:
                           .map((item) => (
                             <div 
                               key={item.id} 
-                              className="p-3 bg-slate-50 hover:bg-slate-100/90 rounded-xl border border-slate-150 text-xs transition-all space-y-2"
+                              onClick={() => (item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? handleOpenReportPrint(item.rawRequest) : handleOpenProcessRequest(item.rawRequest)}
+                              className="p-3 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-all space-y-2 cursor-pointer"
                             >
                               {/* Top Line: Patient name, source badge, reg no, time */}
                               <div className="flex items-center justify-between gap-2">
@@ -10688,32 +10607,33 @@ Clinical Interpretation:
                                   <span className="text-slate-400">Ref:</span> <strong className="text-slate-700">{item.referredBy}</strong>
                                 </div>
 
-                                <div className="flex items-center gap-2 shrink-0">
-                                  {item.statusCategory === 'create_bill' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCreateBillFromOpd(item)}
-                                      className="px-3 py-1 bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold rounded-lg cursor-pointer shadow-2xs transition-colors flex items-center gap-1"
-                                    >
-                                      <Receipt className="w-3 h-3" />
-                                      <span>Create bill</span>
-                                    </button>
-                                  ) : (item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenReportPrint(item.rawRequest)}
-                                      className="px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                    >
-                                      <Printer className="w-3 h-3" />
-                                      <span>View report</span>
-                                    </button>
+                                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  {(item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenReportPrint(item.rawRequest)}
+                                        className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                      >
+                                        <Printer className="w-3.5 h-3.5" />
+                                        <span>View report</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenProcessRequest(item.rawRequest)}
+                                        className="px-2.5 py-1 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                        <span>Edit</span>
+                                      </button>
+                                    </>
                                   ) : (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenProcessRequest(item.rawRequest)}
-                                      className="px-2.5 py-1 text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                      className="px-3 py-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
                                     >
-                                      <Edit3 className="w-3 h-3" />
+                                      <Edit3 className="w-3.5 h-3.5" />
                                       <span>Enter results</span>
                                     </button>
                                   )}
@@ -10764,6 +10684,138 @@ Clinical Interpretation:
               );
             })()}
           </div>
+          )}
+
+          {/* CARD 5: Complete lab report (Completed / Signed off reports) */}
+          {(!isSingleSection || activeSection === 'complete-lab-report') && (
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+            {(() => {
+              const completedList = rawReportsList.filter(
+                item => item.statusCategory === 'final' || item.statusCategory === 'signed_off' || item.reportStatus === 'Completed' || item.reportStatus === 'Signed off'
+              );
+              return (
+                <>
+                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Complete lab report</h2>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                          {completedList.length} Done
+                        </span>
+                      </div>
+                      <p className="text-sm text-slate-400 font-medium mt-0.5">Completed &amp; signed-off lab reports ready to view or print</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboard?view=todays-reports')}
+                      className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer shrink-0"
+                    >
+                      View all ({completedList.length})
+                    </button>
+                  </div>
+
+                  <div className="flex-1 py-4 flex flex-col justify-start">
+                    {completedList.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+                          <FileCheck2 className="w-6 h-6" />
+                        </div>
+                        <p className="text-sm font-bold text-slate-700">No completed lab reports yet</p>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">Reports marked Completed or Signed off will appear here.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                        {completedList.slice(0, 12).map((item) => (
+                          <div
+                            key={item.id || item.labId}
+                            onClick={() => handleOpenReportPrint(item.rawRequest)}
+                            className="p-3.5 bg-slate-50 hover:bg-emerald-50/60 rounded-xl border border-slate-150 hover:border-emerald-300 text-sm transition-colors space-y-2 cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-bold text-slate-900 truncate">{item.patientName}</span>
+                                <span className="text-xs text-slate-500 font-medium shrink-0">{item.ageSex}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${
+                                  item.source === 'IPD'
+                                    ? 'bg-purple-100 text-purple-700'
+                                    : item.source === 'OPD'
+                                      ? 'bg-blue-100 text-blue-700'
+                                      : 'bg-orange-100 text-orange-700'
+                                }`}>
+                                  {item.source || 'LAB'}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 shrink-0">
+                                  {item.reportStatus || 'Completed'}
+                                </span>
+                              </div>
+                              <span className="font-mono font-bold text-[10px] text-slate-500 shrink-0">
+                                #LAB{item.labId}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-700 min-w-0">
+                                <FlaskConical className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span className="font-bold text-slate-800 truncate">{item.tests}</span>
+                              </div>
+                              <span className="text-[10px] text-slate-400 font-medium shrink-0">
+                                {formatTimeAgo(item.createdAtDate)}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                              <div className="text-[10px] text-slate-500 font-medium truncate">
+                                <span className="text-slate-400">Ref:</span> <strong className="text-slate-700">{item.referredBy}</strong>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenReportPrint(item.rawRequest)}
+                                  className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>View report</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenProcessRequest(item.rawRequest)}
+                                  className="px-2.5 py-1 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenReportPrint(item.rawRequest)}
+                                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 hover:bg-slate-200/60 rounded-md cursor-pointer transition-colors"
+                                  title="View details"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span>Showing {Math.min(12, completedList.length)} of {completedList.length} completed report(s)</span>
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboard?view=todays-reports')}
+                      className="font-bold text-emerald-600 hover:underline cursor-pointer flex items-center gap-1"
+                    >
+                      <span>View all in Today&apos;s Reports</span>
+                      <span>→</span>
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+          )}
 
         </div>
 
