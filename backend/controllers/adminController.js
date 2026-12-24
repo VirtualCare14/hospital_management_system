@@ -394,8 +394,16 @@ const createDepartment = async (req, res) => {
 // @access  Private
 const getDepartments = async (req, res) => {
   try {
-    const departments = await Department.find(hospitalFilter(req));
-    res.status(200).json(departments);
+    const departments = await Department.find(hospitalFilter(req)).sort({ departmentName: 1 });
+    const seen = new Set();
+    const unique = [];
+    for (const d of departments) {
+      const key = String(d.departmentName || '').trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      unique.push(d);
+    }
+    res.status(200).json(unique);
   } catch (error) {
     console.error('Get Departments Error:', error);
     res.status(500).json({ message: 'Server error' });
@@ -472,7 +480,8 @@ const getDoctors = async (req, res) => {
       query.isActive = { $ne: false };
     }
     if (department) {
-      query.department = department;
+      const escapedDept = String(department).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.department = { $regex: `^${escapedDept}$`, $options: 'i' };
     }
     const doctors = await User.find(query).select('-password -currentSessionId').sort({ doctorName: 1, username: 1 });
     res.status(200).json(doctors);
