@@ -204,7 +204,7 @@ export default function PaymentDetails({
           ) : (
             <>
               <CheckCircle2 className="w-4 h-4" />
-              <span>Create Bill</span>
+              <span>Create Report</span>
             </>
           )}
         </button>

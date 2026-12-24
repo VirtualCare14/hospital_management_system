@@ -80,6 +80,13 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
       isExpandable: false
     },
     {
+      id: 'create-bill',
+      label: 'Create Report',
+      icon: Plus,
+      href: '/new-bill',
+      isExpandable: false
+    },
+    {
       id: 'business',
       label: 'Business',
       icon: TrendingUp,
@@ -200,23 +207,8 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
         `}
       >
-        {/* Top CTA: + New Bill Button */}
-        <div className="p-3.5">
-          <button
-            type="button"
-            onClick={() => {
-              router.push('/new-bill');
-              if (closeMobileSidebar) closeMobileSidebar();
-            }}
-            className="w-full h-11 bg-orange-500 hover:bg-orange-600 active:scale-[0.99] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-orange-500/25 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>New Bill</span>
-          </button>
-        </div>
-
         {/* Sidebar Nav Items */}
-        <nav className="flex-1 px-3 py-1 space-y-1 text-sm font-medium">
+        <nav className="flex-1 px-3 py-3 space-y-1 text-[15px] font-medium">
           {navItems.map((item) => {
             const Icon = item.icon;
             const visibleSubItems = (item.subItems || []).filter(sub => isAdminUser || (!sub.href || !sub.href.startsWith('/admin')));
@@ -236,7 +228,7 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
                   href={item.href}
                   onClick={closeMobileSidebar}
                   className={`
-                    flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm font-semibold
+                    flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-[15px] font-semibold
                     ${isActiveDirect
                       ? 'bg-orange-50 text-orange-600 font-bold border-l-4 border-orange-500 shadow-2xs'
                       : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'

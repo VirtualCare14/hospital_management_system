@@ -1,11 +1,58 @@
 'use client';
 
-import { useState } from 'react';
-import { Search, Plus, X, User, Phone, Mail, MapPin, CreditCard, Clock } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Search, Plus, X, User, Phone, Mail, MapPin, CreditCard, Clock, CheckCircle2 } from 'lucide-react';
 import api from '../lib/api';
+
+const parsePatientIntoForm = (p, prev) => {
+  const rawName = (p.patientName || `${p.firstName || ''} ${p.lastName || ''}`).trim();
+  let title = p.title || 'Mr.';
+  let cleanName = rawName;
+  const titleMatch = rawName.match(/^(Mr\.|Mrs\.|Smt\.|Kumari|Shri\.|Miss\.|Master|Mohd\.|Baby of|Baby|Wife of|Mother of|Son of|Daughter of|Ms\.|Miss\.\/Mrs\.|Selvi|Sk\.|PROF|Dr\.)\s+/i);
+  if (titleMatch) {
+    title = titleMatch[1];
+    cleanName = rawName.slice(titleMatch[0].length).trim();
+  } else if (p.gender === 'Female' && !p.title) {
+    title = 'Mrs.';
+  }
+  const parts = cleanName.split(' ').filter(Boolean);
+  const firstName = parts[0] || p.firstName || '';
+  const lastName = parts.slice(1).join(' ') || p.lastName || '';
+
+  let ageStr = '';
+  if (p.age !== undefined && p.age !== null && p.age !== '') {
+    ageStr = String(p.age);
+  } else if (p.dob) {
+    const bYear = new Date(p.dob).getFullYear();
+    const cAge = new Date().getFullYear() - bYear;
+    if (cAge >= 0 && cAge <= 150) ageStr = String(cAge);
+  }
+
+  return {
+    ...prev,
+    patientId: p._id || p.patientId || null,
+    uhid: p.uhid || prev.uhid || '',
+    mobileNumber: (p.mobile || p.mobileNumber || prev.mobileNumber || '').replace(/^\+91/, ''),
+    title,
+    firstName,
+    lastName,
+    gender: p.gender || prev.gender || 'Male',
+    ageYears: ageStr || prev.ageYears || '',
+    email: p.email || prev.email || '',
+    address: p.address && p.address !== 'Not specified' ? p.address : (prev.address || ''),
+    aadhaar: p.aadhaar || p.aadhaarNumber || prev.aadhaar || '',
+    history: p.history || prev.history || ''
+  };
+};
 
 export default function PatientDetails({ patientData, setPatientData }) {
   const [searching, setSearching] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState(null); // { type: 'found' | 'new', text: string }
+  const [nameSuggestions, setNameSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const suggestionTimerRef = useRef(null);
+  const uhidTimerRef = useRef(null);
+  const containerRef = useRef(null);
 
   // Toggle optional field chips
   const [showFields, setShowFields] = useState({
@@ -15,71 +62,202 @@ export default function PatientDetails({ patientData, setPatientData }) {
     history: false
   });
 
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const toggleField = (field) => {
     setShowFields(prev => ({ ...prev, [field]: !prev[field] }));
   };
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setPatientData(prev => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
+  const applyFoundPatient = (p) => {
+    setPatientData(prev => parsePatientIntoForm(p, prev));
+    if (p.email) setShowFields(prev => ({ ...prev, email: true }));
+    if (p.address && p.address !== 'Not specified') setShowFields(prev => ({ ...prev, address: true }));
+    if (p.aadhaar || p.aadhaarNumber) setShowFields(prev => ({ ...prev, aadhaar: true }));
+    if (p.history) setShowFields(prev => ({ ...prev, history: true }));
+    setLookupStatus({
+      type: 'found',
+      text: `Auto-filled: ${p.patientName || p.firstName || 'Patient'} (${p.uhid || p.mobile || 'Linked'})`
+    });
+    setShowSuggestions(false);
+    setNameSuggestions([]);
   };
 
-  const handlePhoneSearch = async () => {
-    if (!patientData.mobileNumber || patientData.mobileNumber.length < 5) return;
+  const lookupByTerm = async ({ mobile, search }) => {
+    const cleanMobile = mobile ? String(mobile).replace(/\D/g, '') : '';
+    const cleanSearch = search ? String(search).trim() : '';
+    if ((!cleanMobile || cleanMobile.length < 5) && (!cleanSearch || cleanSearch.length < 3)) {
+      return null;
+    }
+
     setSearching(true);
     try {
-      const res = await api.get(`/patients/lookup?mobile=${encodeURIComponent(patientData.mobileNumber)}`);
-      if (res && res.patient) {
-        const p = res.patient;
-        setPatientData(prev => ({
-          ...prev,
-          patientId: p._id,
-          uhid: p.uhid || '',
-          title: p.title || 'Mr.',
-          firstName: p.patientName ? p.patientName.split(' ')[0] : (p.firstName || ''),
-          lastName: p.patientName ? p.patientName.split(' ').slice(1).join(' ') : (p.lastName || ''),
-          gender: p.gender || 'Male',
-          ageYears: p.age ? String(p.age) : '30',
-          email: p.email || prev.email,
-          address: p.address || prev.address,
-          aadhaar: p.aadhaarNumber || prev.aadhaar,
-          history: p.history || prev.history
-        }));
-        if (p.email) setShowFields(prev => ({ ...prev, email: true }));
-        if (p.address) setShowFields(prev => ({ ...prev, address: true }));
-        if (p.aadhaarNumber) setShowFields(prev => ({ ...prev, aadhaar: true }));
+      const qs = cleanMobile
+        ? `mobile=${encodeURIComponent(cleanMobile)}`
+        : `search=${encodeURIComponent(cleanSearch)}`;
+      const res = await api.get(`/patients/lookup?${qs}`);
+      if (res && res.found && res.patient) {
+        applyFoundPatient(res.patient);
+        return res.patient;
       }
-    } catch (err) {
-      console.log('No patient found with this mobile number, fill manually.');
+
+      // Fallback to registrations list (matches ReceptionLabBilling workflow)
+      const listTerm = cleanMobile || cleanSearch;
+      const listRes = await api.get(`/patients/registrations/list?search=${encodeURIComponent(listTerm)}&limit=1`);
+      const regFound = listRes?.registrations?.[0];
+      if (regFound) {
+        applyFoundPatient(regFound);
+        return regFound;
+      }
+
+      setLookupStatus({
+        type: 'new',
+        text: 'No existing patient found — fill details to create a new bill'
+      });
+      return null;
+    } catch {
+      return null;
     } finally {
       setSearching(false);
     }
   };
 
+  const fetchNameSuggestions = async (query) => {
+    const q = String(query || '').trim();
+    if (q.length < 3) {
+      setNameSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+    try {
+      const listRes = await api.get(`/patients/registrations/list?search=${encodeURIComponent(q)}&limit=6`);
+      let matches = Array.isArray(listRes?.registrations) ? listRes.registrations : [];
+      if (matches.length === 0) {
+        const res = await api.get(`/patients/lookup?search=${encodeURIComponent(q)}`);
+        if (res?.found && res.patient) {
+          matches = [res.patient];
+        }
+      }
+      setNameSuggestions(matches);
+      setShowSuggestions(matches.length > 0);
+    } catch {
+      setNameSuggestions([]);
+      setShowSuggestions(false);
+    }
+  };
+
+  const handleChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    const nextVal = type === 'checkbox' ? checked : value;
+
+    setPatientData(prev => {
+      const updated = {
+        ...prev,
+        [name]: nextVal
+      };
+      // If user edits UHID manually after linking, unlink old patientId
+      if (name === 'uhid' && prev.patientId && value.trim() !== (prev.uhid || '').trim()) {
+        updated.patientId = null;
+      }
+      return updated;
+    });
+
+    if (name === 'mobileNumber') {
+      const digits = value.replace(/\D/g, '');
+      if (digits.length === 10) {
+        lookupByTerm({ mobile: digits });
+      }
+    } else if (name === 'uhid') {
+      if (uhidTimerRef.current) clearTimeout(uhidTimerRef.current);
+      if (value.trim().length >= 4) {
+        uhidTimerRef.current = setTimeout(() => {
+          lookupByTerm({ search: value.trim() });
+        }, 450);
+      }
+    } else if (name === 'firstName') {
+      if (suggestionTimerRef.current) clearTimeout(suggestionTimerRef.current);
+      if (value.trim().length >= 3) {
+        suggestionTimerRef.current = setTimeout(() => {
+          fetchNameSuggestions(value.trim());
+        }, 350);
+      } else {
+        setNameSuggestions([]);
+        setShowSuggestions(false);
+      }
+    }
+  };
+
+  const handlePhoneSearch = () => lookupByTerm({ mobile: patientData.mobileNumber });
+  const handleUhidSearch = () => lookupByTerm({ search: patientData.uhid });
+
+  const handleClearLinkedPatient = () => {
+    setPatientData(prev => ({
+      ...prev,
+      patientId: null,
+      uhid: ''
+    }));
+    setLookupStatus(null);
+  };
+
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
-          <User className="w-4 h-4 text-orange-500" />
-          <span>Patient Details</span>
-        </h2>
-        {patientData.uhid && (
-          <span className="px-2.5 py-0.5 bg-orange-50 text-orange-700 rounded-md text-xs font-semibold border border-orange-200">
-            UHID: {patientData.uhid}
-          </span>
-        )}
+    <div ref={containerRef} className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
+            <User className="w-4 h-4 text-orange-500" />
+            <span>Patient Details</span>
+          </h2>
+          {searching && (
+            <span className="text-[11px] font-medium text-orange-600 animate-pulse">
+              Searching patient...
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {lookupStatus && (
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold border ${
+                lookupStatus.type === 'found'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200'
+              }`}
+            >
+              {lookupStatus.type === 'found' && <CheckCircle2 className="w-3 h-3" />}
+              <span>{lookupStatus.text}</span>
+            </span>
+          )}
+          {patientData.uhid && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-orange-50 text-orange-700 rounded-md text-xs font-semibold border border-orange-200">
+              <span>UHID: {patientData.uhid}</span>
+              {patientData.patientId && (
+                <button
+                  type="button"
+                  onClick={handleClearLinkedPatient}
+                  title="Unlink existing patient"
+                  className="text-orange-500 hover:text-orange-800 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Row 1: Mobile Search, Title, First Name, Last Name */}
+      {/* Row 1: Mobile Search, UHID Search, Title, First Name (Autocomplete), Last Name */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
         {/* Mobile Number */}
-        <div className="md:col-span-4">
+        <div className="md:col-span-3">
           <label className="lab-label">Mobile Number</label>
           <div className="flex items-center">
-            <span className="h-9 px-2.5 bg-slate-100 border border-r-0 border-slate-200 rounded-l-lg text-xs font-semibold text-slate-600 flex items-center">
+            <span className="h-9 px-2 bg-slate-100 border border-r-0 border-slate-200 rounded-l-lg text-xs font-semibold text-slate-600 flex items-center">
               +91
             </span>
             <div className="relative flex-1">
@@ -89,17 +267,44 @@ export default function PatientDetails({ patientData, setPatientData }) {
                 value={patientData.mobileNumber || ''}
                 onChange={handleChange}
                 onBlur={handlePhoneSearch}
-                placeholder="Enter mobile no."
-                className="w-full h-9 pl-3 pr-8 bg-white border border-slate-200 rounded-r-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handlePhoneSearch(); } }}
+                placeholder="10-digit mobile"
+                className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-r-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               />
               <button
                 type="button"
                 onClick={handlePhoneSearch}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500"
+                title="Search by Mobile"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500 cursor-pointer"
               >
                 <Search className={`w-3.5 h-3.5 ${searching ? 'animate-spin text-orange-500' : ''}`} />
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* UHID */}
+        <div className="md:col-span-2">
+          <label className="lab-label">UHID</label>
+          <div className="relative">
+            <input
+              type="text"
+              name="uhid"
+              value={patientData.uhid || ''}
+              onChange={handleChange}
+              onBlur={handleUhidSearch}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleUhidSearch(); } }}
+              placeholder="Enter UHID"
+              className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+            />
+            <button
+              type="button"
+              onClick={handleUhidSearch}
+              title="Search by UHID"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
@@ -135,22 +340,48 @@ export default function PatientDetails({ patientData, setPatientData }) {
           </select>
         </div>
 
-        {/* First Name */}
-        <div className="md:col-span-3">
+        {/* First Name (with existing patient autocomplete) */}
+        <div className="md:col-span-3 relative">
           <label className="lab-label lab-label-required">First Name</label>
           <input
             type="text"
             name="firstName"
             required
+            autoComplete="off"
             value={patientData.firstName || ''}
             onChange={handleChange}
-            placeholder="First name"
+            onFocus={() => { if (nameSuggestions.length > 0) setShowSuggestions(true); }}
+            placeholder="First name (auto-fetches)"
             className="lab-input"
           />
+          {showSuggestions && nameSuggestions.length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+              {nameSuggestions.map((p) => (
+                <button
+                  key={p._id || p.uhid}
+                  type="button"
+                  onClick={() => applyFoundPatient(p)}
+                  className="w-full text-left px-3 py-2 hover:bg-orange-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 truncate">{p.patientName}</span>
+                    {p.uhid && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200 shrink-0">
+                        {p.uhid}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {p.mobile || 'No mobile'} {p.gender ? `• ${p.gender}` : ''}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Last Name */}
-        <div className="md:col-span-3">
+        <div className="md:col-span-2">
           <label className="lab-label">Last Name</label>
           <input
             type="text"
