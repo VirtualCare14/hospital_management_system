@@ -720,6 +720,16 @@ const ConsultationPage = () => {
     }
   };
 
+  const saveCustomSymptom = async (rawName) => {
+    const trimmed = String(rawName || '').trim();
+    if (!trimmed) return;
+    try {
+      await client.post('/consultation/symptoms', { name: trimmed });
+    } catch {
+      // Non-blocking background autosave
+    }
+  };
+
   const updateSymptom = async (index, field, value) => {
     const next = symptoms.map((item, idx) => idx === index ? { ...item, [field]: value } : item);
     setSymptoms(next);
@@ -749,6 +759,17 @@ const ConsultationPage = () => {
   };
 
   const handleSymptomKeyDown = (e, index) => {
+    if (e.key === 'Enter' && (activeSymptomIndex !== index || !suggestions || suggestions.length === 0 || symptomHighlightedIndex < 0)) {
+      const currentName = symptoms[index]?.symptom;
+      if (currentName && currentName.trim()) {
+        saveCustomSymptom(currentName);
+      }
+      setSuggestions([]);
+      setActiveSymptomIndex(null);
+      setSymptomHighlightedIndex(-1);
+      return;
+    }
+
     if (activeSymptomIndex !== index || !suggestions || suggestions.length === 0) return;
 
     if (e.key === 'ArrowDown') {
@@ -778,6 +799,9 @@ const ConsultationPage = () => {
     if (symptoms.length > 0 && (!last?.symptom || !last.symptom.trim())) {
       toast.error('Please enter symptom name before adding another row.');
       return;
+    }
+    if (last?.symptom?.trim()) {
+      saveCustomSymptom(last.symptom);
     }
     setSymptoms([...symptoms, { symptom: '', durationDays: '', durationUnit: 'Days', pastHistory: '', remarks: '' }]);
   };
@@ -1414,6 +1438,15 @@ const ConsultationPage = () => {
                       onFocus={() => {
                         setActiveSymptomIndex(index);
                         setSymptomHighlightedIndex(-1);
+                      }}
+                      onBlur={() => {
+                        const val = item.symptom;
+                        if (val && val.trim()) {
+                          saveCustomSymptom(val);
+                        }
+                        setTimeout(() => {
+                          setActiveSymptomIndex((prev) => (prev === index ? null : prev));
+                        }, 180);
                       }}
                       onKeyDown={(e) => handleSymptomKeyDown(e, index)}
                     />

@@ -119,6 +119,8 @@ const Sidebar = () => {
     { to: '/reception/patients', label: 'Patient List', icon: Users },
     { to: '/reception/follow-ups', label: 'Patient Follow-Ups Tracking', icon: CalendarCheck },
     { to: '/reception/abha', label: 'ABHA Services', icon: Fingerprint },
+    { to: '/reception/print-prescription', label: 'Print Prescription', icon: Printer },
+    { to: '/reception/admit-patient', label: 'Admit Patient', icon: Bed },
   ];
 
   const doctorLinks = [

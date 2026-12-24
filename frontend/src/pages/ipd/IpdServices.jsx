@@ -720,7 +720,6 @@ const IpdServices = () => {
                                   <button key={t._id} type="button" onClick={() => { handleLabTestSelect(t.title || t.test); setLabTestSearch(''); }}
                                     className="w-full text-left p-2.5 hover:bg-orange-50 text-xs flex justify-between items-center">
                                     <div><p className="font-bold text-gray-800">{t.title || t.test}</p><p className="text-gray-400 text-[10px]">{t.category}</p></div>
-                                    <span className="font-bold text-green-700">₹{(t.totalAmount || t.basePrice || 0).toFixed(2)}</span>
                                   </button>
                                 ))}
                               </div>
@@ -742,10 +741,6 @@ const IpdServices = () => {
                                 <span className="font-bold text-gray-800">{labTestForm.testName}</span>
                                 {labTestForm.testCategory && <span className="block text-xs text-gray-500">{labTestForm.testCategory}</span>}
                               </div>
-                              <div className="text-right">
-                                <span className="block text-[10px] font-bold uppercase text-blue-600">Price</span>
-                                <span className="font-black text-blue-700 text-lg">₹{parseFloat(labTestForm.testPrice || '0').toFixed(2)}</span>
-                              </div>
                             </div>
                           </div>
                         )}
@@ -758,20 +753,19 @@ const IpdServices = () => {
                   )}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
-                      <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Test Name</th><th className="p-3">Category</th><th className="p-3">Price</th><th className="p-3">Report Status</th><th className="p-3">Report Date</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
+                      <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Test Name</th><th className="p-3">Category</th><th className="p-3">Report Status</th><th className="p-3">Report Date</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
                       <tbody className="divide-y divide-orange-50">
                         {labTestsLoading ? (
                           <tr>
-                            <td colSpan="9" className="p-8">
-                              <SkeletonTable rows={4} columns={9} className="w-full" />
+                            <td colSpan="8" className="p-8">
+                              <SkeletonTable rows={4} columns={8} className="w-full" />
                             </td>
                           </tr>
-                        ) : labTests.length === 0 ? <tr><td colSpan="9" className="p-8 text-center text-gray-400"><FlaskConical className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No lab tests ordered yet</p></td></tr>
+                        ) : labTests.length === 0 ? <tr><td colSpan="8" className="p-8 text-center text-gray-400"><FlaskConical className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No lab tests ordered yet</p></td></tr>
                         : labTests.map(t => (
                           <tr key={t._id} className="hover:bg-orange-50/20">
                             <td className="p-3 pl-4 text-xs">{t.date}</td><td className="p-3 text-xs">{t.time}</td>
                             <td className="p-3 font-bold text-gray-800">{t.testName}</td><td className="p-3 text-xs">{t.testCategory || '-'}</td>
-                            <td className="p-3 font-bold text-green-700">₹{t.testPrice.toFixed(2)}</td>
                             <td className="p-3">
                               <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${reportStatusColors[t.reportStatus] || 'bg-gray-100 text-gray-700'}`}>
                                 {t.reportStatus === 'Completed' || t.reportStatus === 'Approved' ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}

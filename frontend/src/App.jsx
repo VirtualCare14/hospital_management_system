@@ -16,6 +16,7 @@ import PatientFollowUps from './pages/reception/PatientFollowUps.jsx';
 import AbhaDashboard from './pages/reception/abha/AbhaDashboard.jsx';
 import ReceptionLabBilling from './pages/reception/ReceptionLabBilling.jsx';
 import VisitingSpecialists from './pages/reception/VisitingSpecialists.jsx';
+import ReceptionPrintPrescription from './pages/reception/ReceptionPrintPrescription.jsx';
 import DoctorDashboard from './pages/doctor/DoctorDashboard.jsx';
 import DoctorPatientList from './pages/doctor/DoctorPatientList.jsx';
 import CompletedConsultations from './pages/doctor/CompletedConsultations.jsx';
@@ -108,6 +109,8 @@ function App() {
             <Route path="/reception/patients/:id" element={<PatientDetails />} />
             <Route path="/reception/follow-ups" element={<PatientFollowUps />} />
             <Route path="/reception/abha" element={<AbhaDashboard />} />
+            <Route path="/reception/print-prescription" element={<ReceptionPrintPrescription />} />
+            <Route path="/reception/admit-patient" element={<IpdAdmission />} />
             <Route path="/reception/lab-billing" element={<ReceptionLabBilling />} />
             <Route path="/reception/visiting-specialists" element={<VisitingSpecialists />} />
           </Route>

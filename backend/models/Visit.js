@@ -204,6 +204,24 @@ const visitSchema = new mongoose.Schema({
   refundMode: {
     type: String,
     default: 'Cash'
+  },
+  // OPD Slip Validity & Revisit Tracking
+  isRevisit: {
+    type: Boolean,
+    default: false
+  },
+  revisitType: {
+    type: String,
+    enum: ['None', 'Free Revisit', 'Revisit Billed'],
+    default: 'None'
+  },
+  daysSinceLastPaidVisit: {
+    type: Number,
+    default: null
+  },
+  validityDaysApplied: {
+    type: Number,
+    default: 0
   }
 }, { timestamps: true });
 

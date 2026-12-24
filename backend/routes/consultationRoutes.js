@@ -5,6 +5,7 @@ const {
   updateConsultation,
   getConsultationsByPatientId,
   getSymptomsAutocomplete,
+  saveSymptomAutocomplete,
   getDoctorAppointments,
   getCompletedConsultations,
   getAllPatientConsultations,
@@ -21,6 +22,7 @@ router.get('/completed', authMiddleware, getCompletedConsultations);
 router.get('/completed/:consultationId', authMiddleware, getCompletedConsultationDetails);
 router.get('/patient/:patientId/all', authMiddleware, getAllPatientConsultations);
 router.get('/symptoms/autocomplete', authMiddleware, getSymptomsAutocomplete);
+router.post('/symptoms', authMiddleware, saveSymptomAutocomplete);
 router.get('/:patientId', authMiddleware, getConsultationsByPatientId);
 
 module.exports = router;

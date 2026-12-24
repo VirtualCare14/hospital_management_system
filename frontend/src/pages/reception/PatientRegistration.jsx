@@ -235,6 +235,7 @@ const PatientRegistration = () => {
   const [isPastDateSelected, setIsPastDateSelected] = useState(false);
 
   const [bookedSlots, setBookedSlots] = useState([]);
+  const [slipValidityData, setSlipValidityData] = useState(null);
   const [registeredPatient, setRegisteredPatient] = useState(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [showVitals, setShowVitals] = useState(false);
@@ -242,7 +243,11 @@ const PatientRegistration = () => {
   const bpInputRef = useRef(null);
   const lastBpValueRef = useRef('');
 
-  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm();
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
+    defaultValues: {
+      referralSource: 'Walk-in'
+    }
+  });
   const department = watch('department');
   const doctorId = watch('doctorId');
   const appointmentDate = watch('appointmentDate');
@@ -641,11 +646,16 @@ const PatientRegistration = () => {
   const performLookup = async (params) => {
     setLookingUp(true);
     setPatientDuesData(null);
+    setSlipValidityData(null);
     try {
       const { data } = await client.get('/patients/lookup', { params });
       if (data.found && data.patient) {
         setExistingPatientData(data.patient);
         setIsExistingPatient(true);
+        setSlipValidityData(data.slipValidity || null);
+        if (data.slipValidity?.isFreeRevisit) {
+          setValue('opdFee', 0);
+        }
 
         if (data.patient.patientName) setValue('patientName', data.patient.patientName);
         if (data.patient.mobile) setValue('mobile', data.patient.mobile);
@@ -671,11 +681,13 @@ const PatientRegistration = () => {
         setExistingPatientData(false);
         setIsExistingPatient(false);
         setPatientDuesData(null);
+        setSlipValidityData(null);
       }
     } catch (err) {
       setExistingPatientData(false);
       setIsExistingPatient(false);
       setPatientDuesData(null);
+      setSlipValidityData(null);
     } finally {
       setLookingUp(false);
     }
@@ -718,7 +730,9 @@ const PatientRegistration = () => {
 
   useEffect(() => {
     if (selectedDoctorObj) {
-      const fee = selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0;
+      const fee = slipValidityData?.isFreeRevisit
+        ? 0
+        : (selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
       setValue('opdFee', fee);
       setValue('discountType', 'none');
       setValue('discountValue', 0);
@@ -915,9 +929,11 @@ const PatientRegistration = () => {
       setIsMlc(false);
       setSplitAmount1('');
       setSplitAmount2('');
+      setSlipValidityData(null);
       lastBpValueRef.current = '';
       const today = new Date().toISOString().split('T')[0];
       setValue('appointmentDate', today);
+      setValue('referralSource', 'Walk-in');
       setBookedSlots([]);
       setSelectedVisitingId('');
       setSpecialityText('');
@@ -1205,6 +1221,27 @@ const PatientRegistration = () => {
           </div>
         )}
 
+        {isExistingPatient && slipValidityData?.hasPreviousPaidVisit && slipValidityData?.validityDays > 0 && (
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border ${
+            slipValidityData.isFreeRevisit
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-amber-50 border-amber-300 text-amber-900'
+          }`}>
+            <div className="flex items-center gap-2.5">
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
+                slipValidityData.isFreeRevisit ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+              }`}>
+                {slipValidityData.isFreeRevisit ? 'Free Revisit' : 'Revisit Billed'}
+              </span>
+              <p className="text-xs font-extrabold">
+                {slipValidityData.isFreeRevisit
+                  ? `Valid under ${slipValidityData.validityDays}-day slip validity (Day ${slipValidityData.daysSinceLastPaidVisit} of ${slipValidityData.validityDays}). Consultation fee is ₹0 (Free).`
+                  : `Slip validity of ${slipValidityData.validityDays} days expired (${slipValidityData.daysSinceLastPaidVisit} days since last paid slip). Please cut a new slip and collect payment.`}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Full Width 3-Column Layout for Sections 1, 2, and 3 in Same Row */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-6 w-full">
           {/* Column 1: Patient Personal Details */}
@@ -1332,22 +1369,27 @@ const PatientRegistration = () => {
               </div>
 
               {/* Address */}
-              <Field label="Address" icon={MapPin} error={errors.address?.message}>
+              <Field label="Address" icon={MapPin} required error={errors.address?.message}>
                 <textarea
                   className="input pl-9 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 min-h-20 shadow-2xs"
                   placeholder="Enter full address"
                   rows={2}
-                  {...register('address')}
+                  {...register('address', {
+                    required: 'Address is required',
+                    validate: (v) => (v && v.trim().length > 0) || 'Address is required'
+                  })}
                 />
               </Field>
 
               {/* How Did You Hear About Us? */}
-              <Field label="How Did You Hear About Us?" icon={Users} error={errors.referralSource?.message}>
+              <Field label="How Did You Hear About Us?" icon={Users} required error={errors.referralSource?.message}>
                 <select
                   className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
-                  {...register('referralSource')}
+                  {...register('referralSource', {
+                    required: 'Please select how the patient heard about us'
+                  })}
                 >
-                  <option value="">Select source (Optional)</option>
+                  <option value="">Select source</option>
                   <option value="Google Search">Google Search</option>
                   <option value="Social Media">Social Media</option>
                   <option value="Doctor Reference">Doctor Reference</option>

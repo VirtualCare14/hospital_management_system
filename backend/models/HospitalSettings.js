@@ -217,6 +217,11 @@ const hospitalSettingsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  slipValidityDays: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   medicationGracePeriod: {
     type: Number,
     default: 30
