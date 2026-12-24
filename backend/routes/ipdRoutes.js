@@ -6,7 +6,8 @@ const {
   dischargePatient,
   allocateBed,
   changeBed,
-  updateAdmissionDate
+  updateAdmissionDate,
+  updateAdmissionMlcFlag
 } = require('../controllers/ipdController');
 const authMiddleware = require('../middleware/authMiddleware');
 
@@ -16,6 +17,7 @@ router.post('/admissions/:id/discharge', authMiddleware, dischargePatient);
 router.put('/admissions/:id/allocate-bed', authMiddleware, allocateBed);
 router.put('/admissions/:id/change-bed', authMiddleware, changeBed);
 router.put('/admissions/:id/admission-date', authMiddleware, updateAdmissionDate);
+router.patch('/admissions/:id/mlc-flag', authMiddleware, updateAdmissionMlcFlag);
 
 
 module.exports = router;

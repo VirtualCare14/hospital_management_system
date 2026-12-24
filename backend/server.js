@@ -84,6 +84,7 @@ app.use('/api/tpa', require('./routes/tpaMasterRoutes'));
 app.use('/api/tpa/patient-insurance', require('./routes/patientInsuranceRoutes'));
 app.use('/api/tpa/pre-auth', require('./routes/preAuthorizationRoutes'));
 app.use('/api/tpa/claims', require('./routes/tpaClaimRoutes'));
+app.use('/api/mlc', require('./routes/mlcRoutes'));
 
 // Basic health check route
 app.get('/', (req, res) => {

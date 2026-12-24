@@ -450,6 +450,24 @@ const IpdPatientList = () => {
                             {patient.patientName || 'N/A'}
                           </span>
                         </button>
+                        {(admission.isMlc || admission.mlcDocStatus) && (
+                          <div className="flex flex-wrap items-center gap-1 mt-1 pl-8">
+                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 text-[10px] font-black uppercase">
+                              MLC CASE
+                            </span>
+                            {admission.mlcDocStatus && (
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                admission.mlcDocStatus === 'Completed'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : admission.mlcDocStatus === 'In Progress'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-red-50 text-red-700 border-red-200'
+                              }`}>
+                                {admission.mlcDocStatus}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3">
                         <span className="font-mono text-orange-700 text-xs font-bold">

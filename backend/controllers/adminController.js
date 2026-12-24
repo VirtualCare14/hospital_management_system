@@ -1802,11 +1802,58 @@ const saveClinicSettings = async (req, res) => {
 };
 
 // @desc    Get comprehensive doctor tracking stats for admin dashboard
+// @desc    Get live tracking & performance stats for all doctors (supports weekly, monthly, custom date range)
 // @route   GET /api/admin/doctor-tracking
 // @access  Private/Admin
 const getDoctorTracking = async (req, res) => {
   try {
     const filter = hospitalFilter(req);
+    const { period = 'all', fromDate, toDate } = req.query;
+
+    const formatYmdIst = (d) => {
+      const ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+      return ist.toISOString().slice(0, 10);
+    };
+
+    let resolvedPeriod = ['all', 'weekly', 'monthly', 'custom'].includes(period) ? period : 'all';
+    let resolvedFrom = fromDate ? String(fromDate).trim() : '';
+    let resolvedTo = toDate ? String(toDate).trim() : '';
+
+    if (resolvedPeriod === 'weekly' && !resolvedFrom && !resolvedTo) {
+      const now = new Date();
+      const start = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+      resolvedFrom = formatYmdIst(start);
+      resolvedTo = formatYmdIst(now);
+    } else if (resolvedPeriod === 'monthly' && !resolvedFrom && !resolvedTo) {
+      const now = new Date();
+      const start = new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000);
+      resolvedFrom = formatYmdIst(start);
+      resolvedTo = formatYmdIst(now);
+    }
+
+    const isFiltered = resolvedPeriod !== 'all' || Boolean(resolvedFrom || resolvedTo);
+    let rangeFilter = null;
+    if (isFiltered) {
+      rangeFilter = {};
+      if (resolvedFrom) {
+        const startDt = new Date(`${resolvedFrom}T00:00:00.000+05:30`);
+        if (Number.isNaN(startDt.getTime())) {
+          return res.status(400).json({ message: 'Invalid fromDate format. Use YYYY-MM-DD.' });
+        }
+        rangeFilter.$gte = startDt;
+      }
+      if (resolvedTo) {
+        const endDt = new Date(`${resolvedTo}T23:59:59.999+05:30`);
+        if (Number.isNaN(endDt.getTime())) {
+          return res.status(400).json({ message: 'Invalid toDate format. Use YYYY-MM-DD.' });
+        }
+        rangeFilter.$lte = endDt;
+      }
+      if (rangeFilter.$gte && rangeFilter.$lte && rangeFilter.$gte > rangeFilter.$lte) {
+        return res.status(400).json({ message: 'fromDate cannot be after toDate.' });
+      }
+    }
+
     const doctors = await User.find(hospitalFilter(req, {
       $or: [
         { role: { $in: ['doctor', 'nursing', 'clinic', 'Doctor'] } },
@@ -1821,25 +1868,32 @@ const getDoctorTracking = async (req, res) => {
 
     const doctorIds = doctors.map(d => d._id);
 
-    // Also include Visiting Specialists so their recorded visits appear in Doctor Tracking
-    const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
-    const visitingSpecialists = await VisitingDoctorSchedule.find(hospitalFilter(req, { status: 'Active' })).sort({ doctorName: 1 });
-    const visitingIds = visitingSpecialists.map(s => s._id);
+    const periodVisitQuery = { ...filter, doctorId: { $in: doctorIds } };
+    const periodIpdQuery = { ...filter, doctorInCharge: { $in: doctorIds } };
+    const periodConsultQuery = { ...filter, doctorId: { $in: doctorIds } };
+    if (rangeFilter) {
+      periodVisitQuery.registrationDate = rangeFilter;
+      periodIpdQuery.admissionDate = rangeFilter;
+      periodConsultQuery.createdAt = rangeFilter;
+    }
 
-    // Fetch visits, IPD admissions, and consultations for all doctors + visiting specialists
-    const [allVisits, todayVisits, activeIpds, dischargedIpds, allConsultations, visitingAllVisits, visitingTodayVisits] = await Promise.all([
+    // Fetch visits, IPD admissions, consultations, and hospital letterhead info
+    const [allVisits, todayVisits, activeIpds, dischargedIpds, allConsultations, periodVisits, periodIpds, periodConsultations, hospitalSettings, hospitalDoc] = await Promise.all([
       Visit.find({ ...filter, doctorId: { $in: doctorIds } }).select('doctorId consultationStatus registrationDate patientId'),
       Visit.find({ ...filter, doctorId: { $in: doctorIds }, registrationDate: { $gte: todayStart, $lt: todayEnd } }).select('doctorId consultationStatus'),
       IpdAdmission.find({ ...filter, doctorInCharge: { $in: doctorIds }, status: 'Admitted' }).select('doctorInCharge patientId ipdNumber'),
       IpdAdmission.find({ ...filter, doctorInCharge: { $in: doctorIds }, status: 'Discharged' }).select('doctorInCharge'),
       Consultation.find({ ...filter, doctorId: { $in: doctorIds } }).select('doctorId patientId createdAt'),
-      visitingIds.length > 0 ? Visit.find({ ...filter, visitingScheduleId: { $in: visitingIds } }).select('visitingScheduleId consultationStatus registrationDate patientId') : [],
-      visitingIds.length > 0 ? Visit.find({ ...filter, visitingScheduleId: { $in: visitingIds }, registrationDate: { $gte: todayStart, $lt: todayEnd } }).select('visitingScheduleId consultationStatus') : []
+      rangeFilter ? Visit.find(periodVisitQuery).select('doctorId consultationStatus registrationDate patientId') : Promise.resolve(null),
+      rangeFilter ? IpdAdmission.find(periodIpdQuery).select('doctorInCharge patientId status admissionDate') : Promise.resolve(null),
+      rangeFilter ? Consultation.find(periodConsultQuery).select('doctorId patientId createdAt') : Promise.resolve(null),
+      HospitalSettings.findOne(filter).select('hospitalName hospitalHeading address mobileNumbers'),
+      req.user?.hospitalId ? Hospital.findById(req.user.hospitalId).select('name') : Promise.resolve(null)
     ]);
 
     const trackingList = doctors.map(doc => {
       const docIdStr = doc._id.toString();
-      
+
       const docVisits = allVisits.filter(v => v.doctorId && v.doctorId.toString() === docIdStr);
       const docTodayVisits = todayVisits.filter(v => v.doctorId && v.doctorId.toString() === docIdStr);
       const docActiveIpd = activeIpds.filter(ipd => ipd.doctorInCharge && ipd.doctorInCharge.toString() === docIdStr);
@@ -1850,11 +1904,29 @@ const getDoctorTracking = async (req, res) => {
       const todayCompleted = docTodayVisits.filter(v => v.consultationStatus === 'completed').length;
       const totalPending = docVisits.filter(v => v.consultationStatus !== 'completed').length;
       const totalCompleted = docVisits.filter(v => v.consultationStatus === 'completed').length;
-      
+
       const uniquePatients = new Set([
         ...docVisits.map(v => v.patientId ? v.patientId.toString() : null),
         ...docActiveIpd.map(i => i.patientId ? i.patientId.toString() : null),
         ...docConsultations.map(c => c.patientId ? c.patientId.toString() : null)
+      ].filter(Boolean));
+
+      const docPeriodVisits = rangeFilter
+        ? periodVisits.filter(v => v.doctorId && v.doctorId.toString() === docIdStr)
+        : docVisits;
+      const docPeriodIpds = rangeFilter
+        ? periodIpds.filter(ipd => ipd.doctorInCharge && ipd.doctorInCharge.toString() === docIdStr)
+        : [...docActiveIpd, ...docDischargedIpd];
+      const docPeriodConsults = rangeFilter
+        ? periodConsultations.filter(c => c.doctorId && c.doctorId.toString() === docIdStr)
+        : docConsultations;
+
+      const periodPending = docPeriodVisits.filter(v => v.consultationStatus !== 'completed').length;
+      const periodCompleted = docPeriodVisits.filter(v => v.consultationStatus === 'completed').length;
+      const periodUniquePatients = new Set([
+        ...docPeriodVisits.map(v => v.patientId ? v.patientId.toString() : null),
+        ...docPeriodIpds.map(i => i.patientId ? i.patientId.toString() : null),
+        ...docPeriodConsults.map(c => c.patientId ? c.patientId.toString() : null)
       ].filter(Boolean));
 
       return {
@@ -1878,62 +1950,49 @@ const getDoctorTracking = async (req, res) => {
           totalCompleted,
           activeIpdCount: docActiveIpd.length,
           dischargedIpdCount: docDischargedIpd.length,
-          totalPatientsTreated: uniquePatients.size
+          totalPatientsTreated: uniquePatients.size,
+          periodVisits: docPeriodVisits.length,
+          periodCompleted,
+          periodPending,
+          periodIpdAdmitted: rangeFilter ? docPeriodIpds.length : docActiveIpd.length,
+          periodDischargedIpd: rangeFilter ? docPeriodIpds.filter(i => i.status === 'Discharged').length : docDischargedIpd.length,
+          periodPatientsTreated: rangeFilter ? periodUniquePatients.size : uniquePatients.size
         }
       };
     });
-
-    const visitingTrackingList = visitingSpecialists.map(sched => {
-      const schedIdStr = sched._id.toString();
-      const sVisits = visitingAllVisits.filter(v => v.visitingScheduleId && v.visitingScheduleId.toString() === schedIdStr);
-      const sTodayVisits = visitingTodayVisits.filter(v => v.visitingScheduleId && v.visitingScheduleId.toString() === schedIdStr);
-      const uniquePatients = new Set(sVisits.map(v => v.patientId ? v.patientId.toString() : null).filter(Boolean));
-      const todayPending = sTodayVisits.filter(v => v.consultationStatus !== 'completed').length;
-      const todayCompleted = sTodayVisits.filter(v => v.consultationStatus === 'completed').length;
-      const totalPending = sVisits.filter(v => v.consultationStatus !== 'completed').length;
-      const totalCompleted = sVisits.filter(v => v.consultationStatus === 'completed').length;
-
-      return {
-        _id: sched._id,
-        doctorName: sched.doctorName,
-        username: 'visiting_specialist',
-        role: 'Visiting Specialist',
-        isVisitingSpecialist: true,
-        department: sched.department || 'General',
-        specialization: sched.speciality || 'Visiting Specialist',
-        opdFees: sched.consultationFee || 0,
-        mobile: '',
-        availableSlots: [],
-        slotGap: sched.slotDuration || 15,
-        isActive: sched.status === 'Active',
-        stats: {
-          todayTotal: sTodayVisits.length,
-          todayPending,
-          todayCompleted,
-          totalVisits: sVisits.length,
-          totalPending,
-          totalCompleted,
-          activeIpdCount: 0,
-          dischargedIpdCount: 0,
-          totalPatientsTreated: uniquePatients.size
-        }
-      };
-    });
-
-    const combinedTrackingList = [...trackingList, ...visitingTrackingList];
 
     const summaryTotals = {
-      totalDoctors: doctors.length + visitingSpecialists.length,
-      activeDoctors: doctors.filter(d => d.isActive !== false).length + visitingSpecialists.length,
-      todayTotalVisits: todayVisits.length + visitingTodayVisits.length,
-      todayPendingVisits: todayVisits.filter(v => v.consultationStatus !== 'completed').length + visitingTodayVisits.filter(v => v.consultationStatus !== 'completed').length,
-      todayCompletedVisits: todayVisits.filter(v => v.consultationStatus === 'completed').length + visitingTodayVisits.filter(v => v.consultationStatus === 'completed').length,
-      totalActiveIpd: activeIpds.length
+      totalDoctors: doctors.length,
+      activeDoctors: doctors.filter(d => d.isActive !== false).length,
+      todayTotalVisits: todayVisits.length,
+      todayPendingVisits: todayVisits.filter(v => v.consultationStatus !== 'completed').length,
+      todayCompletedVisits: todayVisits.filter(v => v.consultationStatus === 'completed').length,
+      totalActiveIpd: activeIpds.length,
+      periodTotalVisits: rangeFilter ? periodVisits.length : allVisits.length,
+      periodCompletedVisits: rangeFilter
+        ? periodVisits.filter(v => v.consultationStatus === 'completed').length
+        : allVisits.filter(v => v.consultationStatus === 'completed').length,
+      periodPendingVisits: rangeFilter
+        ? periodVisits.filter(v => v.consultationStatus !== 'completed').length
+        : allVisits.filter(v => v.consultationStatus !== 'completed').length,
+      periodTotalIpd: rangeFilter ? periodIpds.length : activeIpds.length
     };
 
     res.status(200).json({
-      doctors: combinedTrackingList,
-      summary: summaryTotals
+      doctors: trackingList,
+      summary: summaryTotals,
+      hospital: {
+        name: hospitalSettings?.hospitalName || hospitalDoc?.name || 'Hospital',
+        heading: hospitalSettings?.hospitalHeading || '',
+        address: hospitalSettings?.address || '',
+        phone: Array.isArray(hospitalSettings?.mobileNumbers) ? hospitalSettings.mobileNumbers.filter(Boolean).join(', ') : ''
+      },
+      reportPeriod: {
+        period: resolvedPeriod,
+        fromDate: resolvedFrom || null,
+        toDate: resolvedTo || null,
+        isFiltered: Boolean(rangeFilter)
+      }
     });
   } catch (error) {
     console.error('Get Doctor Tracking Error:', error);
@@ -1949,22 +2008,7 @@ const getDoctorDetailedTracking = async (req, res) => {
     const { doctorId } = req.params;
     const { fromDate, toDate, preset } = req.query;
 
-    let doctor = await User.findOne(hospitalFilter(req, { _id: doctorId })).select('-password -currentSessionId');
-    let isVisitingSpecialist = false;
-    if (!doctor) {
-      const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
-      const sched = await VisitingDoctorSchedule.findOne(hospitalFilter(req, { _id: doctorId }));
-      if (sched) {
-        isVisitingSpecialist = true;
-        doctor = {
-          _id: sched._id,
-          doctorName: sched.doctorName,
-          department: sched.department,
-          specialization: sched.speciality || 'Visiting Specialist',
-          role: 'Visiting Specialist'
-        };
-      }
-    }
+    const doctor = await User.findOne(hospitalFilter(req, { _id: doctorId })).select('-password -currentSessionId');
     if (!doctor) {
       return res.status(404).json({ message: 'Doctor not found' });
     }
@@ -2003,7 +2047,7 @@ const getDoctorDetailedTracking = async (req, res) => {
       labRequestQuery.bookingDate = dateFilter;
     }
 
-    const visitQuery = hospitalFilter(req, isVisitingSpecialist ? { visitingScheduleId: doctorId } : { doctorId });
+    const visitQuery = hospitalFilter(req, { doctorId });
     if (Object.keys(dateFilter).length > 0) {
       visitQuery.registrationDate = dateFilter;
     }

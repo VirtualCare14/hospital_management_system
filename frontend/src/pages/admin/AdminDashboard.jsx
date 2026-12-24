@@ -24,13 +24,15 @@ import {
   Eye,
   Filter,
   FlaskConical,
-  Loader2
+  Loader2,
+  Download
 } from 'lucide-react';
 import client from '../../api/client';
 import { useHeader } from '../../context/HeaderContext';
 import SkeletonCard from '../../components/Skeleton/SkeletonCard';
 import StatCard from '../../components/StatCard.jsx';
 import PaginationFooter from '../../components/PaginationFooter';
+import { generateAllDoctorsReportPdf } from '../../utils/doctorTrackingPdf';
 import toast from 'react-hot-toast';
 
 const ageFromDob = (dob) => {
@@ -303,6 +305,40 @@ const AdminDashboard = () => {
   const [doctorTrackingPage, setDoctorTrackingPage] = useState(1);
   const [doctorTrackingPageSize, setDoctorTrackingPageSize] = useState(10);
   const [selectedDoctorModal, setSelectedDoctorModal] = useState(null);
+  const [doctorReportPeriod, setDoctorReportPeriod] = useState('all'); // 'all' | 'weekly' | 'monthly' | 'custom'
+  const [doctorReportFrom, setDoctorReportFrom] = useState('');
+  const [doctorReportTo, setDoctorReportTo] = useState('');
+
+  const toYmdLocal = (d) => {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const formatDmyDisplay = (ymd) => {
+    if (!ymd) return '';
+    const p = String(ymd).slice(0, 10).split('-');
+    return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : ymd;
+  };
+
+  const fetchDoctorTracking = useCallback((period = 'all', fromDate = '', toDate = '') => {
+    setDoctorTrackingLoading(true);
+    const params = { period };
+    if (period !== 'all') {
+      if (fromDate) params.fromDate = fromDate;
+      if (toDate) params.toDate = toDate;
+    }
+    client.get('/admin/doctor-tracking', { params })
+      .then((res) => {
+        setDoctorTrackingData(res.data);
+      })
+      .catch((err) => {
+        console.error(err);
+        toast.error(err?.response?.data?.message || 'Failed to load doctor tracking data');
+      })
+      .finally(() => setDoctorTrackingLoading(false));
+  }, []);
 
   // Doctor Detailed Modal Tracking State (Medicines & Labs with Date Filter)
   const [doctorDetailPreset, setDoctorDetailPreset] = useState('today'); // 'today' | '7days' | '1month' | 'custom'
@@ -367,18 +403,82 @@ const AdminDashboard = () => {
   // Fetch doctor tracking data when tab is opened
   useEffect(() => {
     if (activeTab === 'doctorTracking') {
-      setDoctorTrackingLoading(true);
-      client.get('/admin/doctor-tracking')
-        .then((res) => {
-          setDoctorTrackingData(res.data);
-        })
-        .catch((err) => {
-          console.error(err);
-          toast.error('Failed to load doctor tracking data');
-        })
-        .finally(() => setDoctorTrackingLoading(false));
+      fetchDoctorTracking(doctorReportPeriod, doctorReportFrom, doctorReportTo);
     }
   }, [activeTab]);
+
+  const handleDoctorPeriodSelect = (nextPeriod) => {
+    setDoctorReportPeriod(nextPeriod);
+    setDoctorTrackingPage(1);
+    const now = new Date();
+    if (nextPeriod === 'all') {
+      setDoctorReportFrom('');
+      setDoctorReportTo('');
+      fetchDoctorTracking('all', '', '');
+    } else if (nextPeriod === 'weekly') {
+      const start = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+      const from = toYmdLocal(start);
+      const to = toYmdLocal(now);
+      setDoctorReportFrom(from);
+      setDoctorReportTo(to);
+      fetchDoctorTracking('weekly', from, to);
+    } else if (nextPeriod === 'monthly') {
+      const start = new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000);
+      const from = toYmdLocal(start);
+      const to = toYmdLocal(now);
+      setDoctorReportFrom(from);
+      setDoctorReportTo(to);
+      fetchDoctorTracking('monthly', from, to);
+    } else if (nextPeriod === 'custom') {
+      const start = doctorReportFrom || toYmdLocal(new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000));
+      const end = doctorReportTo || toYmdLocal(now);
+      setDoctorReportFrom(start);
+      setDoctorReportTo(end);
+    }
+  };
+
+  const handleApplyCustomDoctorRange = () => {
+    if (!doctorReportFrom || !doctorReportTo) {
+      toast.error('Please select both From and To dates');
+      return;
+    }
+    if (doctorReportFrom > doctorReportTo) {
+      toast.error('From date cannot be after To date');
+      return;
+    }
+    setDoctorTrackingPage(1);
+    fetchDoctorTracking('custom', doctorReportFrom, doctorReportTo);
+  };
+
+  const handleDownloadAllDoctorsPdf = () => {
+    if (!doctorTrackingData) {
+      toast.error('Doctor tracking data is not loaded yet');
+      return;
+    }
+    try {
+      const userObj = (() => {
+        try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
+      })();
+      generateAllDoctorsReportPdf({
+        doctors: filteredDoctors,
+        summary: doctorTrackingData?.summary || {},
+        reportPeriod: doctorTrackingData?.reportPeriod || {
+          period: doctorReportPeriod,
+          fromDate: doctorReportFrom || null,
+          toDate: doctorReportTo || null,
+          isFiltered: doctorReportPeriod !== 'all'
+        },
+        departmentFilter: doctorDeptFilter,
+        searchQuery: doctorSearch,
+        hospitalName: doctorTrackingData?.hospital?.name || userObj?.hospitalName || 'Hospital',
+        hospitalInfo: doctorTrackingData?.hospital || null
+      });
+      toast.success(`Downloaded PDF report for ${filteredDoctors.length} doctor(s)`);
+    } catch (err) {
+      console.error('PDF export error:', err);
+      toast.error('Failed to generate PDF report');
+    }
+  };
 
   useEffect(() => {
     setDoctorTrackingPage(1);
@@ -711,8 +811,8 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-              {/* Search & Department Filter Box */}
-              <div className="card p-5 border border-orange-100 shadow-sm rounded-2xl bg-white">
+              {/* Search, Department Filter & PDF Report Controls */}
+              <div className="card p-5 border border-orange-100 shadow-sm rounded-2xl bg-white space-y-4">
                 <div className="grid gap-4 md:grid-cols-[1fr_250px]">
                   <div className="relative">
                     <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-orange-400" />
@@ -739,15 +839,92 @@ const AdminDashboard = () => {
                     </select>
                   </div>
                 </div>
+
+                {/* Quick Report Period Selector + All Doctors PDF Download */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-orange-100">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1 mr-1">
+                      <Calendar className="h-3.5 w-3.5 text-orange-500" />
+                      Report Period:
+                    </span>
+                    {[
+                      { id: 'all', label: 'All Time' },
+                      { id: 'weekly', label: 'Weekly (7 Days)' },
+                      { id: 'monthly', label: 'Monthly (30 Days)' },
+                      { id: 'custom', label: 'Custom Range' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleDoctorPeriodSelect(opt.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          doctorReportPeriod === opt.id
+                            ? 'bg-orange-500 text-white shadow-sm'
+                            : 'bg-orange-50 text-orange-800 hover:bg-orange-100 border border-orange-200/70'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+
+                    {doctorReportPeriod === 'custom' && (
+                      <div className="flex flex-wrap items-center gap-2 ml-1">
+                        <input
+                          type="date"
+                          value={doctorReportFrom}
+                          onChange={(e) => setDoctorReportFrom(e.target.value)}
+                          className="input py-1 px-2.5 text-xs font-semibold w-auto"
+                          aria-label="Report From Date"
+                        />
+                        <span className="text-xs font-bold text-gray-400">to</span>
+                        <input
+                          type="date"
+                          value={doctorReportTo}
+                          onChange={(e) => setDoctorReportTo(e.target.value)}
+                          className="input py-1 px-2.5 text-xs font-semibold w-auto"
+                          aria-label="Report To Date"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCustomDoctorRange}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-gray-900 text-white hover:bg-gray-800 transition cursor-pointer"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    )}
+
+                    {doctorTrackingData?.reportPeriod?.isFiltered && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                        {formatDmyDisplay(doctorTrackingData.reportPeriod.fromDate)} to {formatDmyDisplay(doctorTrackingData.reportPeriod.toDate)}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadAllDoctorsPdf}
+                    disabled={doctorTrackingLoading || filteredDoctors.length === 0}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-sm hover:from-orange-600 hover:to-orange-700 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download All Doctors PDF ({filteredDoctors.length})
+                  </button>
+                </div>
               </div>
 
               {/* Doctors Tracking Table */}
               <div className="card overflow-hidden rounded-2xl border border-orange-100 shadow-sm bg-white">
-                <div className="border-b border-orange-100 p-5 bg-gradient-to-r from-orange-50/50 to-white flex items-center justify-between">
+                <div className="border-b border-orange-100 p-5 bg-gradient-to-r from-orange-50/50 to-white flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-bold text-gray-800 text-lg flex items-center gap-2">
                     <Stethoscope className="h-5 w-5 text-orange-600" />
                     Doctor Performance & Live Tracking ({filteredDoctors.length})
                   </h2>
+                  {doctorTrackingData?.reportPeriod?.isFiltered && (
+                    <span className="text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 px-3 py-1 rounded-full">
+                      Showing {doctorReportPeriod === 'weekly' ? 'Weekly' : doctorReportPeriod === 'monthly' ? 'Monthly' : 'Custom'} Stats
+                    </span>
+                  )}
                 </div>
 
                 {filteredDoctors.length === 0 ? (
@@ -764,14 +941,26 @@ const AdminDashboard = () => {
                             <th className="p-4">Department</th>
                             <th className="p-4">Status</th>
                             <th className="p-4">Today's OPD Load</th>
-                            <th className="p-4">All-time OPD</th>
-                            <th className="p-4">IPD Admitted</th>
+                            <th className="p-4">
+                              {doctorTrackingData?.reportPeriod?.isFiltered
+                                ? `${doctorReportPeriod === 'weekly' ? 'Weekly' : doctorReportPeriod === 'monthly' ? 'Monthly' : 'Period'} OPD`
+                                : 'All-time OPD'}
+                            </th>
+                            <th className="p-4">
+                              {doctorTrackingData?.reportPeriod?.isFiltered ? 'Period IPD' : 'IPD Admitted'}
+                            </th>
                             <th className="p-4">Total Treated</th>
                             <th className="p-4 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {paginatedDoctors.map((doc) => (
+                          {paginatedDoctors.map((doc) => {
+                            const isPeriodFiltered = Boolean(doctorTrackingData?.reportPeriod?.isFiltered);
+                            const opdVisits = isPeriodFiltered ? (doc.stats?.periodVisits || 0) : (doc.stats?.totalVisits || 0);
+                            const opdCompleted = isPeriodFiltered ? (doc.stats?.periodCompleted || 0) : (doc.stats?.totalCompleted || 0);
+                            const ipdCount = isPeriodFiltered ? (doc.stats?.periodIpdAdmitted || 0) : (doc.stats?.activeIpdCount || 0);
+                            const treatedCount = isPeriodFiltered ? (doc.stats?.periodPatientsTreated || 0) : (doc.stats?.totalPatientsTreated || 0);
+                            return (
                             <tr key={doc._id} className="border-t border-orange-50/60 hover:bg-orange-50/10 transition duration-150">
                               <td className="p-4">
                                 <div className="flex items-center gap-3">
@@ -817,20 +1006,20 @@ const AdminDashboard = () => {
                               </td>
                               <td className="p-4">
                                 <div className="text-xs">
-                                  <p className="font-bold text-gray-800">{doc.stats?.totalVisits || 0} visits</p>
-                                  <p className="text-[10px] text-green-600 font-semibold">{doc.stats?.totalCompleted || 0} completed</p>
+                                  <p className="font-bold text-gray-800">{opdVisits} visits</p>
+                                  <p className="text-[10px] text-green-600 font-semibold">{opdCompleted} completed</p>
                                 </div>
                               </td>
                               <td className="p-4">
                                 <span className={`inline-block px-2.5 py-0.5 rounded-lg text-xs font-bold ${
-                                  (doc.stats?.activeIpdCount || 0) > 0 ? 'bg-indigo-100 text-indigo-700 border border-indigo-200' : 'text-gray-400'
+                                  ipdCount > 0 ? 'bg-indigo-100 text-indigo-700 border border-indigo-200' : 'text-gray-400'
                                 }`}>
-                                  {doc.stats?.activeIpdCount || 0} Inpatients
+                                  {ipdCount} {isPeriodFiltered ? 'Admissions' : 'Inpatients'}
                                 </span>
                               </td>
                               <td className="p-4">
                                 <div className="text-xs">
-                                  <p className="font-bold text-gray-900">{doc.stats?.totalPatientsTreated || 0} patients</p>
+                                  <p className="font-bold text-gray-900">{treatedCount} patients</p>
                                   <p className="text-[10px] text-gray-500 font-medium">OPD Fee: ₹{doc.opdFees || 0}</p>
                                 </div>
                               </td>
@@ -843,7 +1032,8 @@ const AdminDashboard = () => {
                                 </button>
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

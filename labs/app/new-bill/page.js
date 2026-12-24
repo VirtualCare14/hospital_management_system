@@ -295,7 +295,7 @@ function NewBillContent() {
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <h1 className="text-xl font-bold text-slate-900 tracking-tight">New Bill</h1>
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">Create Report</h1>
             </div>
             <p className="text-xs text-slate-500 mt-0.5 ml-6">
               Create patient registration and generate diagnostic lab billing

@@ -88,11 +88,11 @@ export default function CaseDetails({ caseData, setCaseData, selectedCategory, s
   });
 
   useEffect(() => {
-    api.get('/users')
+    api.get('/admin/doctors')
       .then(res => {
-        const users = res.data?.users || res.data || (Array.isArray(res) ? res : []);
+        const users = res?.data?.users || res?.data || (Array.isArray(res) ? res : []);
         if (Array.isArray(users) && users.length > 0) {
-          const docs = users.filter(u => u.role === 'doctor' || u.role === 'nursing');
+          const docs = users.filter(u => !u.role || ['doctor', 'nursing', 'clinic', 'Doctor'].includes(u.role) || u.doctorName);
           const staff = users.filter(u => u.role === 'lab' || u.role === 'lab_technician' || u.role === 'staff' || u.role === 'phlebotomist');
 
           if (docs.length > 0) {

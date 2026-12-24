@@ -44,6 +44,7 @@ import {
   ExternalLink,
   Stethoscope,
   ShieldCheck,
+  ShieldAlert,
   FileCheck,
   ClipboardCheck
 } from 'lucide-react';
@@ -375,6 +376,17 @@ const Sidebar = () => {
                 <DoorOpen className="h-5 w-5 shrink-0" />
                 {isExpanded && <span className="truncate">Discharged Patients</span>}
               </NavLink>
+              {['admin', 'doctor', 'ipd', 'nursing'].includes(user.role) && (
+                <NavLink
+                  to="/ipd/mlc"
+                  onClick={handleOptionClick}
+                  title="MLC Register"
+                  className={({ isActive }) => getLinkClass(isActive)}
+                >
+                  <ShieldAlert className="h-5 w-5 shrink-0 text-red-500" />
+                  {isExpanded && <span className="truncate">MLC Register</span>}
+                </NavLink>
+              )}
             </div>
           </div>
         )}
