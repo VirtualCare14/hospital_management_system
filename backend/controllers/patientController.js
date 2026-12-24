@@ -3,6 +3,7 @@ const Patient = require('../models/Patient');
 const Visit = require('../models/Visit');
 const User = require('../models/User');
 const Hospital = require('../models/Hospital');
+const HospitalSettings = require('../models/HospitalSettings');
 const SameDayTreatment = require('../models/SameDayTreatment');
 const IpdAdminSettings = require('../models/IpdAdminSettings');
 const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
@@ -12,6 +13,65 @@ const { isSamePatientName, normalizePatientName } = require('../utils/patientUti
 const tenantQuery = (req, extra = {}) => (
   req?.user?.hospitalId ? { ...extra, hospitalId: req.user.hospitalId } : extra
 );
+
+const computeSlipValidityStatus = async (hospitalId, patientId, uhid = null) => {
+  const settings = hospitalId ? await HospitalSettings.findOne({ hospitalId }).lean() : null;
+  const validityDays = Math.max(0, Number(settings?.slipValidityDays || 0));
+
+  const patientMatch = uhid
+    ? { $or: [{ patientId }, { uhid }] }
+    : { patientId };
+
+  const lastPaidVisit = await Visit.findOne({
+    ...(hospitalId ? { hospitalId } : {}),
+    ...patientMatch,
+    visitType: 'OPD',
+    revisitType: { $ne: 'Free Revisit' },
+    isRefunded: { $ne: true },
+    paymentStatus: { $ne: 'Refunded' }
+  }).sort({ registrationDate: -1, createdAt: -1 }).lean();
+
+  if (!lastPaidVisit) {
+    return {
+      validityDays,
+      hasPreviousPaidVisit: false,
+      daysSinceLastPaidVisit: null,
+      slipStatus: 'NEW',
+      isFreeRevisit: false,
+      isRevisitBilled: false,
+      lastPaidVisitDate: null
+    };
+  }
+
+  const refDate = new Date(lastPaidVisit.registrationDate || lastPaidVisit.createdAt);
+  const now = new Date();
+  const refDay = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysDiff = Math.max(0, Math.floor((today - refDay) / (1000 * 60 * 60 * 24)));
+
+  if (validityDays <= 0) {
+    return {
+      validityDays: 0,
+      hasPreviousPaidVisit: true,
+      daysSinceLastPaidVisit: daysDiff,
+      slipStatus: 'REVISIT_BILLED',
+      isFreeRevisit: false,
+      isRevisitBilled: true,
+      lastPaidVisitDate: refDate
+    };
+  }
+
+  const isFreeRevisit = daysDiff <= validityDays;
+  return {
+    validityDays,
+    hasPreviousPaidVisit: true,
+    daysSinceLastPaidVisit: daysDiff,
+    slipStatus: isFreeRevisit ? 'FREE_REVISIT' : 'REVISIT_BILLED',
+    isFreeRevisit,
+    isRevisitBilled: !isFreeRevisit,
+    lastPaidVisitDate: refDate
+  };
+};
 
 // Parse time string ("10:00", "10:00 AM", "02:30 PM", "14:30") to minutes from midnight
 const parseTimeToMinutes = (timeStr) => {
@@ -444,6 +504,18 @@ const createPatient = async (req, res) => {
       visitNumber = 1;
     }
 
+    if (req.body.skipVisit === true) {
+      return res.status(201).json({
+        message: isExistingPatient ? 'Existing patient resolved' : 'Patient created successfully',
+        patient: {
+          ...patient.toObject(),
+          patientId: patient._id,
+          uhid: patient.uhid
+        },
+        isExistingPatient
+      });
+    }
+
     // Generate registration number
     const registrationNumber = await generateRegistrationNumber(resolvedHospitalId);
 
@@ -511,6 +583,31 @@ const createPatient = async (req, res) => {
     }
 
     // Create a Visit record
+    // Evaluate OPD Slip Validity & Revisit status for returning patients
+    let visitIsRevisit = false;
+    let visitRevisitType = 'None';
+    let visitDaysSinceLastPaid = null;
+    let visitValidityDaysApplied = 0;
+
+    if (isExistingPatient && finalVisitType === 'OPD') {
+      const slipValidity = await computeSlipValidityStatus(resolvedHospitalId, patient._id, patient.uhid);
+      visitValidityDaysApplied = slipValidity.validityDays;
+      visitDaysSinceLastPaid = slipValidity.daysSinceLastPaidVisit;
+      if (slipValidity.isFreeRevisit) {
+        visitIsRevisit = true;
+        visitRevisitType = 'Free Revisit';
+        parsedGrossFee = 0;
+        discountType = 'none';
+        discountValue = 0;
+        calculatedDiscountAmount = 0;
+        netOpdFee = 0;
+        paymentStatus = 'Paid';
+      } else if (slipValidity.hasPreviousPaidVisit) {
+        visitIsRevisit = true;
+        visitRevisitType = 'Revisit Billed';
+      }
+    }
+
     const visit = new Visit({
       hospitalId: resolvedHospitalId,
       patientId: patient._id,
@@ -554,6 +651,10 @@ const createPatient = async (req, res) => {
       splitPayments: splitPaymentsData,
       mixedPayments: mixedPaymentsData,
       billNumber,
+      isRevisit: visitIsRevisit,
+      revisitType: visitRevisitType,
+      daysSinceLastPaidVisit: visitDaysSinceLastPaid,
+      validityDaysApplied: visitValidityDaysApplied,
       createdBy: req.user._id
     });
 
@@ -1082,11 +1183,15 @@ const getRegistrations = async (req, res) => {
       return resAgg[0]?.count || 0;
     };
 
-    const [totalToday, totalMonth, totalUniqueFiltered, totalCount] = await Promise.all([
+    const [totalToday, totalMonth, totalUniqueFiltered, totalCount, revisitFreeToday, revisitBilledToday, revisitFreeTotal, revisitBilledTotal] = await Promise.all([
       countDistinctUhid({ ...statsBaseQuery, registrationDate: { $gte: today, $lt: tomorrow } }),
       countDistinctUhid({ ...statsBaseQuery, registrationDate: { $gte: monthStart } }),
       countDistinctUhid(query),
-      Visit.countDocuments(query)
+      Visit.countDocuments(query),
+      Visit.countDocuments({ ...statsBaseQuery, registrationDate: { $gte: today, $lt: tomorrow }, revisitType: 'Free Revisit' }),
+      Visit.countDocuments({ ...statsBaseQuery, registrationDate: { $gte: today, $lt: tomorrow }, revisitType: 'Revisit Billed' }),
+      Visit.countDocuments({ ...query, revisitType: 'Free Revisit' }),
+      Visit.countDocuments({ ...query, revisitType: 'Revisit Billed' })
     ]);
 
     const currentPage = Math.max(1, parseInt(page) || 1);
@@ -1351,7 +1456,11 @@ const getRegistrations = async (req, res) => {
         followUpDate: effectiveFollowUpDate,
         followUpSource: effectiveFollowUpSource,
         followUpRemarks: effectiveFollowUpRemarks,
-        dueAmount: dueAmt
+        dueAmount: dueAmt,
+        isRevisit: Boolean(v.isRevisit),
+        revisitType: v.revisitType || 'None',
+        daysSinceLastPaidVisit: v.daysSinceLastPaidVisit ?? null,
+        validityDaysApplied: v.validityDaysApplied || 0
       };
     });
 
@@ -1362,7 +1471,11 @@ const getRegistrations = async (req, res) => {
       stats: {
         totalToday,
         totalMonth,
-        totalFiltered: totalUniqueFiltered
+        totalFiltered: totalUniqueFiltered,
+        revisitFreeToday,
+        revisitBilledToday,
+        revisitFreeTotal,
+        revisitBilledTotal
       },
       page: currentPage,
       pageSize: limitVal,
@@ -1676,7 +1789,9 @@ const lookupPatient = async (req, res) => {
       .populate('doctorId', 'doctorName username department')
       .sort({ createdAt: -1 });
 
-    res.status(200).json({ found: true, patient, patients, latestVisit });
+    const slipValidity = await computeSlipValidityStatus(req.user?.hospitalId || patient.hospitalId, patient._id, patient.uhid);
+
+    res.status(200).json({ found: true, patient, patients, latestVisit, slipValidity });
   } catch (error) {
     console.error('Lookup Patient Error:', error);
     res.status(500).json({ message: 'Server error' });

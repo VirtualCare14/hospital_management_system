@@ -373,7 +373,19 @@ const DoctorDashboard = () => {
               {paginatedPatients.map((patient) => (
                 <tr key={patient._id} className="border-b">
                   <td className="p-3">
-                    <span className="font-semibold text-gray-950 block">{patient.patientName}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-gray-950">{patient.patientName}</span>
+                      {patient.revisitType === 'Free Revisit' && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase">
+                          Free Revisit
+                        </span>
+                      )}
+                      {patient.revisitType === 'Revisit Billed' && (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[9px] font-black uppercase">
+                          Revisit Billed
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs text-gray-500">{patient.mobile}</span>
                   </td>
                   <td className="p-3 font-semibold text-gray-700">{patient.uhid}</td>

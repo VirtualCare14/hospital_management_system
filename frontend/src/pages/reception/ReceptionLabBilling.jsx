@@ -405,7 +405,9 @@ export default function ReceptionLabBilling() {
 
   // Payment State
   const [paymentData, setPaymentData] = useState({
+    discountType: 'percent', // 'percent' | 'amount'
     discountPercent: 0,
+    discountAmountInput: 0,
     amountReceived: '',
     paymentMode: 'Cash',
     remarks: '',
@@ -844,7 +846,12 @@ export default function ReceptionLabBilling() {
   // Financial calculations
   const totalAmount = selectedServices.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
   const discountPercent = Number(paymentData.discountPercent) || 0;
-  const discountAmount = (totalAmount * discountPercent) / 100;
+  const discountAmount = paymentData.discountType === 'amount'
+    ? Math.min(totalAmount, Math.max(0, Number(paymentData.discountAmountInput) || 0))
+    : (totalAmount * discountPercent) / 100;
+  const effectiveDiscountPercent = paymentData.discountType === 'amount'
+    ? (totalAmount > 0 ? Number(((discountAmount / totalAmount) * 100).toFixed(6)) : 0)
+    : discountPercent;
   const netTotal = Math.max(0, totalAmount - discountAmount);
 
   useEffect(() => {
@@ -902,6 +909,7 @@ export default function ReceptionLabBilling() {
             visitType: 'Lab',
             slot: 'Lab Walk-in',
             isLab: true,
+            skipVisit: true,
             isEmergency: false
           };
 
@@ -940,7 +948,8 @@ export default function ReceptionLabBilling() {
         bookingDate: new Date(),
         remarks: `${paymentData.remarks ? paymentData.remarks + ' | ' : ''}Referred by: ${caseData.referredBy || 'Self'}`,
         paymentMode: paymentData.paymentMode,
-        discountPercent: Number(paymentData.discountPercent) || 0,
+        discountPercent: effectiveDiscountPercent,
+        discountAmount: Number(discountAmount.toFixed(2)),
         amountReceived: Number(amountReceivedNum) || 0
       };
 
@@ -1900,17 +1909,39 @@ export default function ReceptionLabBilling() {
               <span className="text-sm font-bold text-slate-900">₹{totalAmount.toFixed(2)}</span>
             </div>
 
-            {/* Discount (%) */}
+            {/* Discount (% or ₹) */}
             <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
-              <span className="text-xs font-medium text-slate-600">Discount (%)</span>
-              <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-slate-600">Discount</span>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={paymentData.discountType || 'percent'}
+                  onChange={(e) => setPaymentData({
+                    ...paymentData,
+                    discountType: e.target.value,
+                    discountPercent: 0,
+                    discountAmountInput: 0
+                  })}
+                  className="h-8 px-2 border border-slate-200 rounded text-xs font-bold text-slate-800 bg-slate-50 cursor-pointer focus:outline-none focus:border-orange-500"
+                  title="Select Discount Mode (% or ₹)"
+                >
+                  <option value="percent">%</option>
+                  <option value="amount">₹</option>
+                </select>
                 <input
                   type="number"
                   min="0"
-                  max="100"
-                  name="discountPercent"
-                  value={paymentData.discountPercent}
-                  onChange={(e) => setPaymentData({ ...paymentData, discountPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                  max={paymentData.discountType === 'amount' ? totalAmount : 100}
+                  step="any"
+                  name={paymentData.discountType === 'amount' ? 'discountAmountInput' : 'discountPercent'}
+                  value={paymentData.discountType === 'amount' ? paymentData.discountAmountInput : paymentData.discountPercent}
+                  onChange={(e) => {
+                    const val = Math.max(0, Number(e.target.value) || 0);
+                    if (paymentData.discountType === 'amount') {
+                      setPaymentData({ ...paymentData, discountAmountInput: Math.min(totalAmount, val) });
+                    } else {
+                      setPaymentData({ ...paymentData, discountPercent: Math.min(100, val) });
+                    }
+                  }}
                   className="w-20 h-8 px-2 text-right border border-slate-200 rounded text-xs font-semibold text-slate-800 focus:outline-none focus:border-orange-500"
                 />
                 <span className="text-xs font-semibold text-slate-500">

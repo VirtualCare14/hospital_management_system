@@ -58,6 +58,7 @@ const HospitalSettings = () => {
       receptionSeePatientDue: false,
       dueModificationEnabled: false,
       allowInvoiceEdit: false,
+      slipValidityDays: 0,
       medicationGracePeriod: 30,
       medicationMissedThreshold: 60,
       letterheadImageUrl: '',
@@ -201,6 +202,7 @@ const HospitalSettings = () => {
           receptionSeePatientDue: data.data.receptionSeePatientDue !== undefined ? data.data.receptionSeePatientDue : false,
           dueModificationEnabled: data.data.dueModificationEnabled !== undefined ? data.data.dueModificationEnabled : false,
           allowInvoiceEdit: data.data.allowInvoiceEdit !== undefined ? data.data.allowInvoiceEdit : false,
+          slipValidityDays: data.data.slipValidityDays !== undefined ? data.data.slipValidityDays : 0,
           medicationGracePeriod: data.data.medicationGracePeriod !== undefined ? data.data.medicationGracePeriod : 30,
           medicationMissedThreshold: data.data.medicationMissedThreshold !== undefined ? data.data.medicationMissedThreshold : 60,
           letterheadImageUrl: data.data.letterheadImageUrl || '',
@@ -461,6 +463,7 @@ const HospitalSettings = () => {
         receptionSeePatientDue: Boolean(data.receptionSeePatientDue),
         dueModificationEnabled: Boolean(data.dueModificationEnabled),
         allowInvoiceEdit: Boolean(data.allowInvoiceEdit),
+        slipValidityDays: Math.max(0, parseInt(data.slipValidityDays, 10) || 0),
         medicationGracePeriod: Number(data.medicationGracePeriod || 30),
         medicationMissedThreshold: Number(data.medicationMissedThreshold || 60)
       };
@@ -1396,6 +1399,27 @@ const HospitalSettings = () => {
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
                 </label>
+              </div>
+
+              <div className="pt-4 border-t border-orange-100/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <label htmlFor="slipValidityDays" className="cursor-pointer select-none">
+                  <h4 className="text-sm font-extrabold text-gray-900">OPD Slip Validity (Days)</h4>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Number of days an OPD slip remains valid for free re-visit (e.g., 4 days). After this period, a new slip and consultation fee apply. Set 0 to disable.
+                  </p>
+                </label>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="number"
+                    id="slipValidityDays"
+                    min="0"
+                    max="365"
+                    className="input w-24 text-center font-bold text-sm"
+                    placeholder="0"
+                    {...register('slipValidityDays')}
+                  />
+                  <span className="text-xs font-bold text-gray-600">Days</span>
+                </div>
               </div>
 
               <div className="pt-2 border-t border-orange-100/50 flex justify-end">

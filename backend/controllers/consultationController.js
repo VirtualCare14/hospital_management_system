@@ -40,7 +40,11 @@ const buildPatientData = (visit) => {
     slot: visit.slot || '',
     consultationStatus: visit.consultationStatus || 'pending',
     createdAt: visit.createdAt || patientObj.createdAt,
-    registeredBy: visit.createdBy ? (visit.createdBy.doctorName || visit.createdBy.username) : 'N/A'
+    registeredBy: visit.createdBy ? (visit.createdBy.doctorName || visit.createdBy.username) : 'N/A',
+    isRevisit: Boolean(visit.isRevisit),
+    revisitType: visit.revisitType || 'None',
+    daysSinceLastPaidVisit: visit.daysSinceLastPaidVisit ?? null,
+    validityDaysApplied: visit.validityDaysApplied || 0
   };
 };
 
@@ -735,16 +739,20 @@ const getDoctorStats = async (req, res) => {
 // @access  Private
 const getCompletedConsultations = async (req, res) => {
   try {
-    const { search, page = 1, limit = 20 } = req.query;
+    const { search, doctorId, dateFilter, page = 1, limit = 20 } = req.query;
     const query = tenantQuery(req, { consultationStatus: 'completed' });
-    if (req.user.role === 'doctor' || req.user.role === 'clinic') query.doctorId = req.user._id;
+    if (req.user.role === 'doctor' || req.user.role === 'clinic') {
+      query.doctorId = req.user._id;
+    } else if (doctorId && doctorId !== 'all') {
+      query.doctorId = doctorId;
+    }
 
     const consultations = await Consultation.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob department')
       .populate('doctorId', 'doctorName username department')
       .populate({
         path: 'visitId',
-        select: 'createdBy',
+        select: 'registrationNumber createdBy',
         populate: {
           path: 'createdBy',
           select: 'username doctorName role'
@@ -765,11 +773,23 @@ const getCompletedConsultations = async (req, res) => {
     }
 
     let filtered = uniqueConsultations;
+    if (dateFilter === 'today') {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const endOfToday = new Date();
+      endOfToday.setHours(23, 59, 59, 999);
+      filtered = filtered.filter(c => {
+        const dt = new Date(c.consultationCompletedDate || c.updatedAt || c.createdAt);
+        return !Number.isNaN(dt.getTime()) && dt >= startOfToday && dt <= endOfToday;
+      });
+    }
     if (search) {
       const q = search.trim().toLowerCase();
-      filtered = uniqueConsultations.filter(c =>
+      filtered = filtered.filter(c =>
         c.patientId?.patientName?.toLowerCase().includes(q) ||
-        c.patientId?.uhid?.toLowerCase().includes(q)
+        c.patientId?.uhid?.toLowerCase().includes(q) ||
+        c.patientId?.mobile?.toLowerCase().includes(q) ||
+        c.visitId?.registrationNumber?.toLowerCase().includes(q)
       );
     }
 

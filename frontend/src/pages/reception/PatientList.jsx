@@ -800,6 +800,11 @@ const PatientList = () => {
             >
               {stats.totalFiltered || totalRecords || 0}
             </p>
+            {(stats.revisitFreeTotal > 0 || stats.revisitBilledTotal > 0) && (
+              <p className="text-[10px] font-bold mt-0.5" style={{ color: (hoveredBox === 'all' || isAllActive) ? '#d1fae5' : '#6b7280' }}>
+                Free Revisit: {stats.revisitFreeTotal || 0} | Revisit Billed: {stats.revisitBilledTotal || 0}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -971,7 +976,19 @@ const PatientList = () => {
                     <td className="p-3 font-mono font-bold text-xs text-blue-700">{reg.registrationNumber}</td>
                     <td className="p-3 font-bold text-orange-700 text-xs">{formatUhid(reg.uhid)}</td>
                     <td className="p-3">
-                      <div className="font-bold text-gray-800">{reg.patientName}</div>
+                      <div className="font-bold text-gray-800 flex flex-wrap items-center gap-1.5">
+                        <span>{reg.patientName}</span>
+                        {reg.revisitType === 'Free Revisit' && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase">
+                            Free Revisit
+                          </span>
+                        )}
+                        {reg.revisitType === 'Revisit Billed' && (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[9px] font-black uppercase">
+                            Revisit Billed
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-gray-500 flex flex-wrap items-center gap-2 mt-1">
                         <span className="font-mono font-semibold">Mob: {reg.mobile || 'N/A'}</span>
                         {reg.aadhaar && (
