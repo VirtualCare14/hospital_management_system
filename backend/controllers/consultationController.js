@@ -285,7 +285,21 @@ const updateConsultation = async (req, res) => {
       followUpRemarks
     } = req.body;
 
-    if (symptoms !== undefined) consultation.symptoms = symptoms;
+    if (symptoms !== undefined) {
+      consultation.symptoms = symptoms;
+      if (Array.isArray(symptoms)) {
+        for (const item of symptoms) {
+          if (item.symptom && item.symptom.trim() !== '') {
+            const symptomName = item.symptom.trim().toLowerCase();
+            await Symptom.findOneAndUpdate(
+              { name: symptomName },
+              { name: symptomName },
+              { upsert: true, returnDocument: 'after' }
+            );
+          }
+        }
+      }
+    }
     if (pastHistory !== undefined) consultation.generalPastHistory = pastHistory;
     if (diagnosisRemark !== undefined) consultation.diagnosisRemark = diagnosisRemark;
     if (vitals !== undefined) consultation.vitals = sanitizeVitals(vitals);
@@ -414,15 +428,40 @@ const getSymptomsAutocomplete = async (req, res) => {
     let query = {};
     
     if (q && q.trim()) {
-      query = { name: { $regex: `^${q.trim()}`, $options: 'i' } };
+      const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query = { name: { $regex: escaped, $options: 'i' } };
     }
 
-    const suggestions = await Symptom.find(query).limit(15).select('name').lean();
+    const suggestions = await Symptom.find(query).sort({ name: 1 }).limit(15).select('name').lean();
     const symptomNames = suggestions.map(s => s.name.charAt(0).toUpperCase() + s.name.slice(1));
 
     res.status(200).json(symptomNames);
   } catch (error) {
     console.error('Symptom Autocomplete Error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// @desc    Save a new symptom immediately for future autocomplete
+// @route   POST /api/consultation/symptoms
+// @access  Private
+const saveSymptomAutocomplete = async (req, res) => {
+  try {
+    const rawName = req.body?.name || req.body?.symptom || '';
+    const trimmed = String(rawName).trim();
+    if (!trimmed) {
+      return res.status(400).json({ message: 'Symptom name is required' });
+    }
+    const normalized = trimmed.toLowerCase();
+    const doc = await Symptom.findOneAndUpdate(
+      { name: normalized },
+      { name: normalized },
+      { upsert: true, returnDocument: 'after' }
+    );
+    const displayName = doc.name.charAt(0).toUpperCase() + doc.name.slice(1);
+    res.status(200).json({ name: displayName });
+  } catch (error) {
+    console.error('Save Symptom Autocomplete Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -946,6 +985,7 @@ module.exports = {
   updateConsultation,
   getConsultationsByPatientId,
   getSymptomsAutocomplete,
+  saveSymptomAutocomplete,
   getDoctorAppointments,
   getDoctorStats,
   getCompletedConsultations,

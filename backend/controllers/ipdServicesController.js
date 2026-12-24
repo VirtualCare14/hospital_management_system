@@ -579,17 +579,45 @@ const getLabTests = async (req, res) => {
       tenantFilter(req, { admissionId: req.params.admissionId })
     )
       .populate('addedBy', 'username doctorName')
-      .populate('labRequestId', 'labId reportStatus status sampleStatus report')
+      .populate({
+        path: 'labRequestId',
+        select: 'labId reportStatus status sampleStatus report collectionType tests doctorId createdAt updatedAt',
+        populate: [
+          { path: 'doctorId', select: 'doctorName username' },
+          { path: 'report.signatoryId', select: 'name designation' }
+        ]
+      })
       .sort({ createdAt: -1 });
 
     // Sync report status from lab request
     const updatedTests = await Promise.all(labTests.map(async (test) => {
-      if (test.labRequestId) {
-        const request = await LabRequest.findById(test.labRequestId).select('reportStatus report');
+      let request = test.labRequestId;
+      if (!request && test.patientId && test.testName) {
+        request = await LabRequest.findOne(
+          tenantFilter(req, { patientId: test.patientId, tests: test.testName })
+        )
+          .select('labId reportStatus status sampleStatus report collectionType tests doctorId createdAt updatedAt')
+          .populate('doctorId', 'doctorName username')
+          .populate('report.signatoryId', 'name designation')
+          .sort({ createdAt: -1 });
         if (request) {
-          if (request.reportStatus === 'Ready' || request.reportStatus === 'Completed') {
+          test.labRequestId = request;
+        }
+      }
+
+      if (request) {
+        const isGenerated =
+          ['Ready', 'Completed', 'Signed off', 'Delivered', 'Approved'].includes(request.reportStatus) ||
+          request.status === 'completed' ||
+          Boolean(request.report?.generatedAt) ||
+          (Array.isArray(request.report?.parameters) && request.report.parameters.length > 0);
+
+        if (isGenerated) {
+          const nextReportDate = request.report?.completionDate ||
+            (request.report?.generatedAt ? new Date(request.report.generatedAt).toLocaleDateString('en-IN') : test.date);
+          if (test.reportStatus !== 'Completed' || test.reportDate !== nextReportDate) {
             test.reportStatus = 'Completed';
-            test.reportDate = request.report?.completionDate || test.date;
+            test.reportDate = nextReportDate;
             await test.save();
           }
         }
