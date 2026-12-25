@@ -226,6 +226,8 @@ function LabAdminDashboard() {
   const [savingReport, setSavingReport] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const interpretationTextareaRef = useRef(null);
+  const visualEditorRef = useRef(null);
+  const [interpretationEditorMode, setInterpretationEditorMode] = useState('visual'); // 'visual' | 'code'
 
   // Auto-adjust interpretation textarea height to fit content dynamically
   useEffect(() => {
@@ -233,7 +235,14 @@ function LabAdminDashboard() {
       interpretationTextareaRef.current.style.height = 'auto';
       interpretationTextareaRef.current.style.height = `${Math.max(interpretationTextareaRef.current.scrollHeight, 90)}px`;
     }
-  }, [reportForm.interpretation, activeSection]);
+    if (visualEditorRef.current && interpretationEditorMode === 'visual') {
+      const val = reportForm.interpretation || '';
+      const formattedHtml = val.includes('<') ? val : val.replace(/\n/g, '<br/>');
+      if (visualEditorRef.current.innerHTML !== formattedHtml) {
+        visualEditorRef.current.innerHTML = formattedHtml;
+      }
+    }
+  }, [reportForm.interpretation, activeSection, interpretationEditorMode]);
 
   // Load Admin Data from backend
   const loadAdminData = async () => {
@@ -261,6 +270,307 @@ function LabAdminDashboard() {
           }
         }
       });
+      if (!uniqueTestsMap.has('LAB#urine c/s')) {
+        try {
+          const antibioticsList = [
+            'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+            'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+            'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+            'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+            'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+            'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+            'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+            'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+            'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+            'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+          ];
+          const urineCsPayload = {
+            title: 'Urine c/s',
+            test: 'Urine c/s',
+            category: 'LAB',
+            department: 'MICROBIOLOGY',
+            basePrice: 600,
+            taxPercentage: 0,
+            sampleType: 'Urine (Midstream Clean-Catch)',
+            turnaroundTime: '48 Hours',
+            description: 'Microbiological urine culture, colony count, organism identification, and 39-antibiotic sensitivity testing.',
+            interpretation: `MICROBIOLOGY - Culture and Sensitivity\n\nSterile after 48 Hours. Incubation at 37°C.\n\nDate of Sample Collection: \nDate of Reporting: \n\nSample Type: \nOrganism Isolated: \nColony Count: <count> Cfu/ml.\n\nS. No. | Antibiotic | Sensitivity\n${antibioticsList.map((a, i) => `${i + 1}. ${a}`).join('\n')}`,
+            parameters: [
+              { name: 'Incubation Status', referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') })) },
+              { name: 'Date of Sample Collection', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+              { name: 'Date of Reporting', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+              { name: 'Sample Type', referenceRange: 'Urine', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: ['Midstream Clean-Catch Urine', 'Urine', 'Catheterized Urine', 'Suprapubic Aspirate Urine'].map(v => ({ value: v, isAbnormal: false })) },
+              { name: 'Organism Isolated', referenceRange: 'No Growth / Sterile', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', 'Sterile', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Proteus mirabilis', 'Enterococcus faecalis', 'Staphylococcus aureus', 'Staphylococcus saprophyticus', 'Acinetobacter baumannii', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' })) },
+              { name: 'Colony Count', referenceRange: '<count> Cfu/ml.', unit: 'Cfu/ml', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') })) },
+              ...antibioticsList.map((abx, idx) => ({
+                name: `${idx + 1}. ${abx}`,
+                displayName: `${idx + 1}. ${abx}`,
+                referenceRange: 'Sensitive',
+                unit: '',
+                fieldType: 'Select',
+                gender: 'Both',
+                valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+              }))
+            ]
+          };
+          const created = await api.post('/lab/tests', urineCsPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#urine c/s', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding Urine c/s failed', e);
+        }
+      }
+
+      if (!uniqueTestsMap.has('LAB#tb gold') && !uniqueTestsMap.has('LAB#tb gold, interferon gamma release assay')) {
+        try {
+          const tbGoldPayload = {
+            title: 'TB Gold',
+            test: 'TB Gold',
+            category: 'LAB',
+            department: 'SEROLOGY & IMMUNOLOGY',
+            basePrice: 2200,
+            taxPercentage: 0,
+            sampleType: 'Whole Blood (Heparinized)',
+            turnaroundTime: '24 - 48 Hours',
+            description: 'Interferon Gamma Release Assay (IGRA) for detection of Mycobacterium tuberculosis infection.',
+            interpretation: '',
+            notes: '',
+            parameters: [
+              { name: 'Gamma Interferon, Antigen tube', displayName: 'Gamma Interferon, Antigen tube', referenceRange: '', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+              { name: 'Gamma Interferon, Nil tube', displayName: 'Gamma Interferon, Nil tube', referenceRange: '< 8.0', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+              {
+                name: 'Final Result',
+                displayName: 'Final Result',
+                referenceRange: 'Negative',
+                unit: '',
+                fieldType: 'Select',
+                gender: 'Both',
+                valueOptions: [
+                  { value: 'Negative', isAbnormal: false },
+                  { value: 'Borderline Negative', isAbnormal: false },
+                  { value: 'Positive', isAbnormal: true },
+                  { value: 'Strong Positive', isAbnormal: true },
+                  { value: 'Indeterminate', isAbnormal: true }
+                ]
+              }
+            ]
+          };
+          const created = await api.post('/lab/tests', tbGoldPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#tb gold', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding TB Gold failed', e);
+        }
+      }
+
+      if (!uniqueTestsMap.has('LAB#troponin t')) {
+        try {
+          const troponinTPayload = {
+            title: 'Troponin T',
+            test: 'Troponin T',
+            category: 'LAB',
+            department: 'HAEMATOLOGY',
+            basePrice: 800,
+            taxPercentage: 0,
+            sampleType: 'Whole Blood / Serum / Plasma',
+            turnaroundTime: 'Same Day',
+            description: 'Method: Card',
+            interpretation: '',
+            notes: '',
+            parameters: [
+              {
+                name: 'Troponin T',
+                displayName: 'Troponin T',
+                description: 'Method: Card',
+                referenceRange: 'Negative',
+                unit: '',
+                fieldType: 'Select',
+                gender: 'Both',
+                valueOptions: [
+                  { value: 'Negative', isAbnormal: false },
+                  { value: 'Positive', isAbnormal: true },
+                  { value: 'Weak Positive', isAbnormal: true },
+                  { value: 'Invalid', isAbnormal: true }
+                ]
+              }
+            ]
+          };
+          const created = await api.post('/lab/tests', troponinTPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#troponin t', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding Troponin T failed', e);
+        }
+      }
+
+      if (!uniqueTestsMap.has('LAB#troponin t')) {
+        try {
+          const troponinTPayload = {
+            title: 'Troponin T',
+            test: 'Troponin T',
+            category: 'LAB',
+            department: 'HAEMATOLOGY',
+            basePrice: 800,
+            taxPercentage: 0,
+            sampleType: 'Whole Blood / Serum / Plasma',
+            turnaroundTime: 'Same Day',
+            description: 'Method: Card',
+            interpretation: '',
+            notes: '',
+            parameters: [
+              {
+                name: 'Troponin T',
+                displayName: 'Troponin T',
+                description: 'Method: Card',
+                referenceRange: 'Negative',
+                unit: '',
+                fieldType: 'Select',
+                gender: 'Both',
+                valueOptions: [
+                  { value: 'Negative', isAbnormal: false },
+                  { value: 'Positive', isAbnormal: true },
+                  { value: 'Weak Positive', isAbnormal: true },
+                  { value: 'Invalid', isAbnormal: true }
+                ]
+              }
+            ]
+          };
+          const created = await api.post('/lab/tests', troponinTPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#troponin t', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding Troponin T failed', e);
+        }
+      }
+
+      if (!uniqueTestsMap.has('LAB#blood c/s')) {
+        try {
+          const antibioticsList = [
+            'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+            'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+            'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+            'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+            'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+            'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+            'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+            'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+            'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+            'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+          ];
+          const bloodCsHtml = `<div style="font-family: inherit; font-size: 13px; color: #1e293b;">
+<div style="text-align:center; font-weight:700; font-size:15px; letter-spacing:0.04em;">MICROBIOLOGY</div>
+<div style="text-align:center; font-weight:700; font-size:13px; margin-bottom:10px;">Culture and Sensitivity</div>
+<p>Sterile after 48 Hours. Incubation at 37&deg;C.</p>
+<p>Date of Sample Collection: <br/>Date of Reporting: </p>
+<p>Sample Type: <br/>Organism Isolated: <br/>Colony Count: &lt;count&gt; Cfu/ml.</p>
+<table style="width:100%; border-collapse:collapse; margin-top:8px;">
+<thead>
+<tr>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:60px;">S. No.</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Antibiotic</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:180px;">Sensitivity</th>
+</tr>
+</thead>
+<tbody>
+${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; padding:5px 8px;">${i + 1}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;">${a}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td></tr>`).join('\n')}
+</tbody>
+</table>
+</div>`;
+          const bloodCsPayload = {
+            title: 'Blood c/s',
+            test: 'Blood c/s',
+            category: 'LAB',
+            department: 'MICROBIOLOGY',
+            basePrice: 850,
+            taxPercentage: 0,
+            sampleType: 'Blood (Aerobic / Anaerobic Culture)',
+            turnaroundTime: '48 - 72 Hours',
+            description: 'Microbiological blood culture, organism identification, colony count, and 39-antibiotic sensitivity testing.',
+            interpretation: bloodCsHtml,
+            notes: bloodCsHtml,
+            parameters: [
+              { name: 'Incubation Status', referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') })) },
+              { name: 'Date of Sample Collection', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+              { name: 'Date of Reporting', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+              { name: 'Sample Type', referenceRange: 'Blood', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: ['Venous Blood', 'Aerobic Blood Culture Bottle', 'Anaerobic Blood Culture Bottle', 'Blood'].map(v => ({ value: v, isAbnormal: false })) },
+              { name: 'Organism Isolated', referenceRange: 'No Growth / Sterile', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', 'Sterile', 'Staphylococcus aureus', 'Methicillin-Resistant Staphylococcus aureus (MRSA)', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Salmonella typhi', 'Acinetobacter baumannii', 'Enterococcus faecalis', 'Streptococcus pneumoniae', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' })) },
+              { name: 'Colony Count', referenceRange: '<count> Cfu/ml.', unit: 'Cfu/ml', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') })) },
+              ...antibioticsList.map((abx, idx) => ({
+                name: `${idx + 1}. ${abx}`,
+                displayName: `${idx + 1}. ${abx}`,
+                referenceRange: 'Sensitive',
+                unit: '',
+                fieldType: 'Select',
+                gender: 'Both',
+                valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+              }))
+            ]
+          };
+          const created = await api.post('/lab/tests', bloodCsPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#blood c/s', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding Blood c/s failed', e);
+        }
+      }
+
+      if (!uniqueTestsMap.has('LAB#crp')) {
+        try {
+          const crpInterpretation = `Interpretation
+- Produced in the liver and migrates in Y region, where it can produce a small pseudo paraprotein.
+- A marker of systemic inflammation
+- High Sensitivity CRP (hs CRP) assay may indicate cardiovascular risk
+- Seasonal variations with highest levels in winter.
+
+Note:
+1. CRP is an acute phase reactant which is used in inflammatory disorders for monitoring course and effect of therapy.
+2. It is most useful as an indicator of activity in Rheumatoid arthritis, Rheumatic fever, tissue injury or necrosis and infections
+3. As compared to ESR, CRP shows an earlier rise in inflammatory disorders which begins in 4-6 hrs, the intensity of the rise being higher than ESR and the recovery being earlier than ESR.
+4. Unlike ESR, CRP levels are not influenced by hematologic conditions like Anemia, Polycythemia etc.`;
+          const crpPayload = {
+            title: 'CRP',
+            test: 'CRP',
+            category: 'LAB',
+            department: 'SEROLOGY & IMMUNOLOGY',
+            basePrice: 400,
+            taxPercentage: 0,
+            sampleType: 'Blood Serum',
+            turnaroundTime: 'Same Day',
+            description: 'Quantitative determination of C-Reactive Protein (CRP) in serum.',
+            interpretation: crpInterpretation,
+            notes: crpInterpretation,
+            parameters: [
+              {
+                name: 'C-Reactive Protein, CRP (Quantitative)',
+                displayName: 'C-Reactive Protein, CRP (Quantitative)',
+                referenceRange: '< 6 mg/L',
+                unit: 'mg/L',
+                fieldType: 'Number',
+                gender: 'Both',
+                valueOptions: []
+              }
+            ]
+          };
+          const created = await api.post('/lab/tests', crpPayload);
+          const createdDoc = created?.test || created?.data || created;
+          if (createdDoc && (createdDoc._id || createdDoc.title)) {
+            uniqueTestsMap.set('LAB#crp', createdDoc);
+          }
+        } catch (e) {
+          console.warn('Auto-seeding CRP failed', e);
+        }
+      }
+
       setLabTests(Array.from(uniqueTestsMap.values()));
 
       let fetchedCats = (Array.isArray(catRes) ? catRes : []).filter(c => (c.name || c.category || '').toUpperCase() !== 'DIAGNOSIS');
@@ -285,16 +595,7 @@ function LabAdminDashboard() {
 
       const mergedMap = new Map();
       fetchedCats.forEach(cat => {
-        let catName = (cat.name || cat.category || '').toUpperCase();
-        if (catName === 'X-RAY' || catName === 'X RAY') {
-          catName = 'XRAY';
-        }
-        if (catName === 'DIGITAL X-RAY' || catName === 'DIGITAL X RAY') {
-          catName = 'DIGITAL XRAY';
-        }
-        if (catName === 'ULTRASOUND' || catName === 'ULTRASONOGRAPHY') {
-          catName = 'USG';
-        }
+        const catName = (cat.name || cat.category || '').toUpperCase();
         if (catName) {
           const presetMatch = DEFAULT_CATEGORIES.find(c => c.name === catName);
           mergedMap.set(catName, {
@@ -5762,6 +6063,335 @@ Antibiotic Sensitivity Table:
           }))
         ]
       })
+    } else if (presetType === 'URINE_CS' || presetType === 'Urine c/s' || presetType === 'Urine C/S' || presetType === 'URINE_C_S') {
+      const antibioticsList = [
+        'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+        'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+        'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+        'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+        'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+        'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+        'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+        'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+        'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+        'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+      ];
+
+      setReportForm({
+        title: 'Urine c/s',
+        test: 'Urine c/s',
+        category: 'LAB',
+        department: 'MICROBIOLOGY',
+        basePrice: 600,
+        taxPercentage: 0,
+        sampleType: 'Urine (Midstream Clean-Catch)',
+        turnaroundTime: '48 Hours',
+        description: 'Microbiological urine culture, colony count, organism identification, and 39-antibiotic sensitivity testing.',
+        interpretation: `MICROBIOLOGY - Culture and Sensitivity
+
+Sterile after 48 Hours. Incubation at 37°C.
+
+Date of Sample Collection: 
+Date of Reporting: 
+
+Sample Type: 
+Organism Isolated: 
+Colony Count: <count> Cfu/ml.
+
+S. No. | Antibiotic | Sensitivity
+1. AMOXYCLAV (AMC)
+2. AMIKACIN (AK)
+3. AMPICILLIN (AMP)
+4. AMPICILLIN / SULBACTUM ( A/S)
+5. AZITHROMYCIN (AZM)
+6. AZTREONAM (AT)
+7. BACITRACIN (B)
+8. CEFADROXIL (CFR)
+9. CEFAZOLIN (CZ)
+10. CEFEPIME (CPM)
+11. CEFOPERAZONE (CPZ)
+12. CEFUROXIME (CXM)
+13. CEPHALOTHIN (CEP)
+14. CHLORAMPHENICOL (C)
+15. CIPROFLOXACIN (CIP)
+16. CLINDAMYCIN (CD)
+17. CO - TRIMOXAZOLE (COT)
+18. DOXYCYCLINE HYDROCHORIDE (DO)
+19. ERTRAPENEM (ETP)
+20. ERYTHROMYCIN (E)
+21. FAROPENEM (FAR)
+22. GENTAMICIN (GEN)
+23. IMIPENEM (IPM)
+24. LEVOFLOXACIN (LE)
+25. LINEZOLIN (LZ)
+26. MEROPENEM (MRP)
+27. METHICILLIN (MET)
+28. MOXIFLOXACIN (MO)
+29. MUPIROCIN (MUP)
+30. NALIDIXIC ACID (NA)
+31. NETILLIN (NET)
+32. NITROFURANTOIN (NIT)
+33. NORFLOXACIN (NX)
+34. OFLOXACIN (OF)
+35. PIPERACILLIN /TAZOBACTAM (PIT)
+36. RIFAMPICIN (RIF)
+37. TEICOPLANIN (TEI)
+38. TETRACYCLINE (TE)
+39. VANCOMYCIN (VA)`,
+        parameters: [
+          {
+            name: 'Incubation Status',
+            displayName: 'Incubation Status',
+            referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.',
+            unit: '',
+            fieldType: 'Text',
+            gender: 'Both',
+            valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') }))
+          },
+          {
+            name: 'Date of Sample Collection',
+            displayName: 'Date of Sample Collection',
+            referenceRange: '',
+            unit: '',
+            fieldType: 'Text',
+            gender: 'Both',
+            valueOptions: []
+          },
+          {
+            name: 'Date of Reporting',
+            displayName: 'Date of Reporting',
+            referenceRange: '',
+            unit: '',
+            fieldType: 'Text',
+            gender: 'Both',
+            valueOptions: []
+          },
+          {
+            name: 'Sample Type',
+            displayName: 'Sample Type',
+            referenceRange: 'Urine',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: ['Midstream Clean-Catch Urine', 'Urine', 'Catheterized Urine', 'Suprapubic Aspirate Urine'].map(v => ({ value: v, isAbnormal: false }))
+          },
+          {
+            name: 'Organism Isolated',
+            displayName: 'Organism Isolated',
+            referenceRange: 'No Growth / Sterile',
+            unit: '',
+            fieldType: 'Text',
+            gender: 'Both',
+            valueOptions: ['No Growth', 'Sterile', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Proteus mirabilis', 'Enterococcus faecalis', 'Staphylococcus aureus', 'Staphylococcus saprophyticus', 'Acinetobacter baumannii', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' }))
+          },
+          {
+            name: 'Colony Count',
+            displayName: 'Colony Count',
+            referenceRange: '<count> Cfu/ml.',
+            unit: 'Cfu/ml',
+            fieldType: 'Text',
+            gender: 'Both',
+            valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') }))
+          },
+          ...antibioticsList.map((abx, idx) => ({
+            name: `${idx + 1}. ${abx}`,
+            displayName: `${idx + 1}. ${abx}`,
+            referenceRange: 'Sensitive',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+          }))
+        ]
+      })
+    } else if (presetType === 'TB_GOLD' || presetType === 'TB GOLD') {
+      setReportForm({
+        title: 'TB Gold',
+        test: 'TB Gold',
+        category: 'LAB',
+        department: 'SEROLOGY & IMMUNOLOGY',
+        basePrice: 2200,
+        taxPercentage: 0,
+        sampleType: 'Whole Blood (Heparinized)',
+        turnaroundTime: '24 - 48 Hours',
+        description: 'Interferon Gamma Release Assay (IGRA) for detection of Mycobacterium tuberculosis infection.',
+        interpretation: '',
+        parameters: [
+          { name: 'Gamma Interferon, Antigen tube', displayName: 'Gamma Interferon, Antigen tube', referenceRange: '', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+          { name: 'Gamma Interferon, Nil tube', displayName: 'Gamma Interferon, Nil tube', referenceRange: '< 8.0', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+          {
+            name: 'Final Result',
+            displayName: 'Final Result',
+            referenceRange: 'Negative',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: [
+              { value: 'Negative', isAbnormal: false },
+              { value: 'Borderline Negative', isAbnormal: false },
+              { value: 'Positive', isAbnormal: true },
+              { value: 'Strong Positive', isAbnormal: true },
+              { value: 'Indeterminate', isAbnormal: true }
+            ]
+          }
+        ]
+      })
+    } else if (presetType === 'TROPONIN_T' || presetType === 'Troponin T') {
+      setReportForm({
+        title: 'Troponin T',
+        test: 'Troponin T',
+        category: 'LAB',
+        department: 'HAEMATOLOGY',
+        basePrice: 800,
+        taxPercentage: 0,
+        sampleType: 'Whole Blood / Serum / Plasma',
+        turnaroundTime: 'Same Day',
+        description: 'Method: Card',
+        interpretation: '',
+        parameters: [
+          {
+            name: 'Troponin T',
+            displayName: 'Troponin T',
+            description: 'Method: Card',
+            referenceRange: 'Negative',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: [
+              { value: 'Negative', isAbnormal: false },
+              { value: 'Positive', isAbnormal: true },
+              { value: 'Weak Positive', isAbnormal: true },
+              { value: 'Invalid', isAbnormal: true }
+            ]
+          }
+        ]
+      })
+    } else if (presetType === 'TROPONIN_T' || presetType === 'Troponin T') {
+      setReportForm({
+        title: 'Troponin T',
+        test: 'Troponin T',
+        category: 'LAB',
+        department: 'HAEMATOLOGY',
+        basePrice: 800,
+        taxPercentage: 0,
+        sampleType: 'Whole Blood / Serum / Plasma',
+        turnaroundTime: 'Same Day',
+        description: 'Method: Card',
+        interpretation: '',
+        parameters: [
+          {
+            name: 'Troponin T',
+            displayName: 'Troponin T',
+            description: 'Method: Card',
+            referenceRange: 'Negative',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: [
+              { value: 'Negative', isAbnormal: false },
+              { value: 'Positive', isAbnormal: true },
+              { value: 'Weak Positive', isAbnormal: true },
+              { value: 'Invalid', isAbnormal: true }
+            ]
+          }
+        ]
+      })
+    } else if (presetType === 'BLOOD_CS' || presetType === 'Blood c/s' || presetType === 'Blood C/S') {
+      const antibioticsList = [
+        'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+        'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+        'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+        'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+        'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+        'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+        'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+        'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+        'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+        'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+      ];
+      const bloodCsHtml = `<div style="font-family: inherit; font-size: 13px; color: #1e293b;">
+<div style="text-align:center; font-weight:700; font-size:15px; letter-spacing:0.04em;">MICROBIOLOGY</div>
+<div style="text-align:center; font-weight:700; font-size:13px; margin-bottom:10px;">Culture and Sensitivity</div>
+<p>Sterile after 48 Hours. Incubation at 37&deg;C.</p>
+<p>Date of Sample Collection: <br/>Date of Reporting: </p>
+<p>Sample Type: <br/>Organism Isolated: <br/>Colony Count: &lt;count&gt; Cfu/ml.</p>
+<table style="width:100%; border-collapse:collapse; margin-top:8px;">
+<thead>
+<tr>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:60px;">S. No.</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Antibiotic</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:180px;">Sensitivity</th>
+</tr>
+</thead>
+<tbody>
+${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; padding:5px 8px;">${i + 1}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;">${a}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td></tr>`).join('\n')}
+</tbody>
+</table>
+</div>`;
+      setReportForm({
+        title: 'Blood c/s',
+        test: 'Blood c/s',
+        category: 'LAB',
+        department: 'MICROBIOLOGY',
+        basePrice: 850,
+        taxPercentage: 0,
+        sampleType: 'Blood (Aerobic / Anaerobic Culture)',
+        turnaroundTime: '48 - 72 Hours',
+        description: 'Microbiological blood culture, organism identification, colony count, and 39-antibiotic sensitivity testing.',
+        interpretation: bloodCsHtml,
+        parameters: [
+          { name: 'Incubation Status', displayName: 'Incubation Status', referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') })) },
+          { name: 'Date of Sample Collection', displayName: 'Date of Sample Collection', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+          { name: 'Date of Reporting', displayName: 'Date of Reporting', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+          { name: 'Sample Type', displayName: 'Sample Type', referenceRange: 'Blood', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: ['Venous Blood', 'Aerobic Blood Culture Bottle', 'Anaerobic Blood Culture Bottle', 'Blood'].map(v => ({ value: v, isAbnormal: false })) },
+          { name: 'Organism Isolated', displayName: 'Organism Isolated', referenceRange: 'No Growth / Sterile', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', 'Sterile', 'Staphylococcus aureus', 'Methicillin-Resistant Staphylococcus aureus (MRSA)', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Salmonella typhi', 'Acinetobacter baumannii', 'Enterococcus faecalis', 'Streptococcus pneumoniae', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' })) },
+          { name: 'Colony Count', displayName: 'Colony Count', referenceRange: '<count> Cfu/ml.', unit: 'Cfu/ml', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') })) },
+          ...antibioticsList.map((abx, idx) => ({
+            name: `${idx + 1}. ${abx}`,
+            displayName: `${idx + 1}. ${abx}`,
+            referenceRange: 'Sensitive',
+            unit: '',
+            fieldType: 'Select',
+            gender: 'Both',
+            valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+          }))
+        ]
+      })
+    } else if (presetType === 'CRP') {
+      const crpInterpretation = `Interpretation
+- Produced in the liver and migrates in Y region, where it can produce a small pseudo paraprotein.
+- A marker of systemic inflammation
+- High Sensitivity CRP (hs CRP) assay may indicate cardiovascular risk
+- Seasonal variations with highest levels in winter.
+
+Note:
+1. CRP is an acute phase reactant which is used in inflammatory disorders for monitoring course and effect of therapy.
+2. It is most useful as an indicator of activity in Rheumatoid arthritis, Rheumatic fever, tissue injury or necrosis and infections
+3. As compared to ESR, CRP shows an earlier rise in inflammatory disorders which begins in 4-6 hrs, the intensity of the rise being higher than ESR and the recovery being earlier than ESR.
+4. Unlike ESR, CRP levels are not influenced by hematologic conditions like Anemia, Polycythemia etc.`;
+      setReportForm({
+        title: 'CRP',
+        test: 'CRP',
+        category: 'LAB',
+        department: 'SEROLOGY & IMMUNOLOGY',
+        basePrice: 400,
+        taxPercentage: 0,
+        sampleType: 'Blood Serum',
+        turnaroundTime: 'Same Day',
+        description: 'Quantitative determination of C-Reactive Protein (CRP) in serum.',
+        interpretation: crpInterpretation,
+        parameters: [
+          {
+            name: 'C-Reactive Protein, CRP (Quantitative)',
+            displayName: 'C-Reactive Protein, CRP (Quantitative)',
+            referenceRange: '< 6 mg/L',
+            unit: 'mg/L',
+            fieldType: 'Number',
+            gender: 'Both',
+            valueOptions: []
+          }
+        ]
+      })
     } else if (presetType === 'ANTI_CARDIOLIPIN_IGG' || presetType === 'Anti Cardiolipin IgG' || presetType === 'Anti Cardiolipin lgG' || presetType === 'ACA_IGG' || presetType === 'ACL_IGG') {
       setReportForm({
         title: 'Anti Cardiolipin IgG',
@@ -7472,11 +8102,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
 
   // Filtered Tests for View Reports Section
   const filteredTests = labTests.filter(test => {
-    let testCat = (test.category || '').toUpperCase();
-    if (testCat === 'X-RAY' || testCat === 'X RAY') testCat = 'XRAY';
-    if (testCat === 'DIGITAL X-RAY' || testCat === 'DIGITAL X RAY') testCat = 'DIGITAL XRAY';
-    if (testCat === 'ULTRASOUND' || testCat === 'ULTRASONOGRAPHY') testCat = 'USG';
-    const matchesCat = selectedCategoryFilter === 'ALL' || testCat === selectedCategoryFilter;
+    const matchesCat = selectedCategoryFilter === 'ALL' || test.category?.toUpperCase() === selectedCategoryFilter;
     const q = searchQuery.toLowerCase();
     const matchesSearch = !q || (
       (test.title || test.test || '').toLowerCase().includes(q) ||
@@ -7661,13 +8287,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
               <div className="overflow-x-auto pb-2">
                 <div className="flex items-stretch gap-2.5 min-w-max">
                   {categoriesList.map((cat) => {
-                    const testCount = labTests.filter(t => {
-                      let tc = (t.category || '').toUpperCase();
-                      if (tc === 'X-RAY' || tc === 'X RAY') tc = 'XRAY';
-                      if (tc === 'DIGITAL X-RAY' || tc === 'DIGITAL X RAY') tc = 'DIGITAL XRAY';
-                      if (tc === 'ULTRASOUND' || tc === 'ULTRASONOGRAPHY') tc = 'USG';
-                      return tc === cat.name;
-                    }).length;
+                    const testCount = labTests.filter(t => t.category?.toUpperCase() === cat.name).length;
                     const isSelected = selectedCategoryFilter === cat.name;
 
                     return (
@@ -7887,6 +8507,62 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                   className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
                 >
                   Fluid c/s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('Urine c/s')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  Urine c/s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('TB GOLD')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  TB GOLD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('Troponin T')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  Troponin T
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('Blood c/s')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  Blood c/s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('CRP')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  CRP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('Troponin T')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  Troponin T
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('Blood c/s')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  Blood c/s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyPreset('CRP')}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-xs"
+                >
+                  CRP
                 </button>
                 <button
                   type="button"
@@ -9064,29 +9740,107 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                 )}
               </div>
 
-              {/* Card 3: Default Interpretation Template */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-2">
-                <h3 className="text-sm font-bold text-slate-900">
-                  3. Default Report Remarks & Interpretation Template
-                </h3>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  Standard template text auto-filled when lab technician or doctor enters results
-                </p>
-                <textarea
-                  ref={interpretationTextareaRef}
-                  value={reportForm.interpretation}
-                  onChange={(e) => {
-                    setReportForm({ ...reportForm, interpretation: e.target.value });
-                    e.target.style.height = 'auto';
-                    e.target.style.height = `${Math.max(e.target.scrollHeight, 90)}px`;
-                  }}
-                  onInput={(e) => {
-                    e.target.style.height = 'auto';
-                    e.target.style.height = `${Math.max(e.target.scrollHeight, 90)}px`;
-                  }}
-                  placeholder="Enter default interpretation or findings template..."
-                  className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-blue-500 overflow-hidden transition-[height] duration-75 min-h-[90px]"
-                />
+              {/* Card 3: Default Interpretation Template (Visual Rich-Text / Table Editor + HTML Source) */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      3. Default Report Remarks & Interpretation Template
+                    </h3>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Standard template text or Culture &amp; Sensitivity table auto-filled when lab technician or doctor enters results
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setInterpretationEditorMode('visual')}
+                      className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${interpretationEditorMode === 'visual' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      Visual Table Editor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInterpretationEditorMode('code')}
+                      className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${interpretationEditorMode === 'code' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      HTML / Text
+                    </button>
+                  </div>
+                </div>
+
+                {interpretationEditorMode === 'visual' ? (
+                  <div className="border border-slate-300 rounded-xl overflow-hidden bg-white">
+                    <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => document.execCommand('bold', false, null)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 font-bold cursor-pointer"
+                        title="Bold"
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.execCommand('italic', false, null)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 italic cursor-pointer"
+                        title="Italic"
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.execCommand('justifyLeft', false, null)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Left
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.execCommand('justifyCenter', false, null)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Center
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tableHtml = `<table style="width:100%; border-collapse:collapse; margin-top:8px;"><thead><tr><th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Column 1</th><th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Column 2</th><th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Column 3</th></tr></thead><tbody><tr><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td></tr></tbody></table>`;
+                          const next = reportForm.interpretation ? `${reportForm.interpretation}\n${tableHtml}` : tableHtml;
+                          setReportForm({ ...reportForm, interpretation: next });
+                        }}
+                        className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                      >
+                        + Insert Table
+                      </button>
+                    </div>
+                    <div
+                      ref={visualEditorRef}
+                      contentEditable
+                      suppressContentEditableWarning
+                      onInput={(e) => {
+                        setReportForm(prev => ({ ...prev, interpretation: e.currentTarget.innerHTML }));
+                      }}
+                      className="min-h-[220px] max-h-[520px] overflow-y-auto p-4 text-xs text-slate-800 outline-none focus:bg-slate-50/30 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-bold [&_td]:border [&_td]:border-slate-300 [&_td]:px-2.5 [&_td]:py-1.5"
+                    />
+                  </div>
+                ) : (
+                  <textarea
+                    ref={interpretationTextareaRef}
+                    value={reportForm.interpretation}
+                    onChange={(e) => {
+                      setReportForm({ ...reportForm, interpretation: e.target.value });
+                      e.target.style.height = 'auto';
+                      e.target.style.height = `${Math.max(e.target.scrollHeight, 90)}px`;
+                    }}
+                    onInput={(e) => {
+                      e.target.style.height = 'auto';
+                      e.target.style.height = `${Math.max(e.target.scrollHeight, 90)}px`;
+                    }}
+                    placeholder="Enter default interpretation or findings template..."
+                    className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-blue-500 overflow-hidden transition-[height] duration-75 min-h-[90px]"
+                  />
+                )}
               </div>
 
               {/* Submit / Action Controls */}
@@ -9186,13 +9940,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                   All ({labTests.length})
                 </button>
                 {categoriesList.map(cat => {
-                  const count = labTests.filter(t => {
-                    let tc = (t.category || '').toUpperCase();
-                    if (tc === 'X-RAY' || tc === 'X RAY') tc = 'XRAY';
-                    if (tc === 'DIGITAL X-RAY' || tc === 'DIGITAL X RAY') tc = 'DIGITAL XRAY';
-                    if (tc === 'ULTRASOUND' || tc === 'ULTRASONOGRAPHY') tc = 'USG';
-                    return tc === cat.name;
-                  }).length;
+                  const count = labTests.filter(t => t.category?.toUpperCase() === cat.name).length;
                   return (
                     <button
                       key={cat.id}

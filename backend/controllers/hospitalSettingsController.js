@@ -1,4 +1,5 @@
 const HospitalSettings = require('../models/HospitalSettings');
+const Hospital = require('../models/Hospital');
 const { v2: cloudinary } = require('cloudinary');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -17,8 +18,16 @@ const getHospitalSettings = asyncHandler(async (req, res) => {
     let settings = null;
     if (req.user && req.user.hospitalId) {
       settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
-    }
-    if (!settings) {
+      if (!settings) {
+        const hospitalDoc = await Hospital.findById(req.user.hospitalId).select('name');
+        return res.status(200).json({
+          exists: false,
+          data: hospitalDoc?.name
+            ? { hospitalId: req.user.hospitalId, hospitalName: hospitalDoc.name }
+            : null
+        });
+      }
+    } else {
       settings = await HospitalSettings.findOne({});
     }
     
@@ -28,10 +37,16 @@ const getHospitalSettings = asyncHandler(async (req, res) => {
         data: null
       });
     }
-    
+
+    const outData = settings.toObject ? settings.toObject() : { ...settings };
+    if (!outData.hospitalName && req.user?.hospitalId) {
+      const hospitalDoc = await Hospital.findById(req.user.hospitalId).select('name');
+      if (hospitalDoc?.name) outData.hospitalName = hospitalDoc.name;
+    }
+
     res.status(200).json({
       exists: true,
-      data: settings
+      data: outData
     });
   } catch (error) {
     console.error('Get Hospital Settings Error:', error);
