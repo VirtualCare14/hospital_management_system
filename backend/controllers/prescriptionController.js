@@ -128,8 +128,8 @@ const createPrescription = async (req, res) => {
     }
 
     // 2. ALWAYS create a NEW Prescription record (never update existing)
-    const diagnosisRemark = consultationData?.diagnosisRemark || consultation?.diagnosisRemark || '';
-    const patientAdvice = consultationData?.patientAdvice || consultation?.patientAdvice || '';
+    const diagnosisRemark = req.body.diagnosisRemark ?? consultationData?.diagnosisRemark ?? consultation?.diagnosisRemark ?? '';
+    const patientAdvice = req.body.patientAdvice ?? consultationData?.patientAdvice ?? consultation?.patientAdvice ?? '';
 
     const prescription = await Prescription.create({
       patientId,

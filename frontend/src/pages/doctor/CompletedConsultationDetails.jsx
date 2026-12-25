@@ -296,13 +296,13 @@ const CompletedConsultationDetails = () => {
             </>
           )}
           {prescription && (
-            <Link to={`/doctor/prescription/${patient._id}/edit?editRxId=${prescription._id}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
+            <Link to={`/doctor/consultation/${patient._id}?consultationId=${consultationId}&editRxId=${prescription._id}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
               <Pencil className="h-4 w-4" /> Edit Prescription
             </Link>
           )}
           {!prescription && (
-            <Link to={`/doctor/prescription/${patient._id}/edit?consultationId=${consultationId}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
-              <Pill className="h-4 w-4" /> Add Prescription
+            <Link to={`/doctor/consultation/${patient._id}?consultationId=${consultationId}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
+              <Pencil className="h-4 w-4" /> Edit Prescription
             </Link>
           )}
         </div>
@@ -445,6 +445,12 @@ const CompletedConsultationDetails = () => {
         <p className="text-gray-700">{consultation.diagnosisRemark || '-'}</p>
       </div>
 
+      {/* Advice for Patient Card */}
+      <div className="card p-3 sm:p-5">
+        <h2 className="font-bold text-gray-800 mb-4">Advice for Patient</h2>
+        <p className="text-gray-700 whitespace-pre-line">{consultation.patientAdvice || prescription?.patientAdvice || '-'}</p>
+      </div>
+
       {/* Vitals Card */}
       <div className="card p-3 sm:p-5">
         <h2 className="font-bold text-gray-800 mb-4">Vitals</h2>
@@ -517,7 +523,7 @@ const CompletedConsultationDetails = () => {
 
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <Link
-                        to={`/doctor/prescription/${patient._id}/edit?editRxId=${rx._id}&returnTo=${consultationId}`}
+                        to={`/doctor/consultation/${patient._id}?consultationId=${consultationId}&editRxId=${rx._id}&returnTo=${consultationId}`}
                         className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
                       >
                         <Pencil className="h-3.5 w-3.5" /> Edit Prescription

@@ -17,6 +17,11 @@ function LoginForm() {
   const [showCodeField, setShowCodeField] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [portalUrl, setPortalUrl] = useState('https://medora360.com');
+
+  useEffect(() => {
+    setPortalUrl(getMainPortalUrl());
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -57,7 +62,7 @@ function LoginForm() {
       {/* Top All Modules Link */}
       <div className="mb-5 pb-3 border-b border-orange-100/60">
         <a
-          href={getMainPortalUrl()}
+          href={portalUrl}
           className="inline-flex items-center gap-2 text-xs font-bold text-orange-600 hover:text-orange-700 transition-all duration-150 group"
         >
           <ArrowLeft className="w-4 h-4 transform group-hover:-translate-x-0.5 transition duration-150" />
