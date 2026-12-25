@@ -1866,6 +1866,11 @@ const updatePatient = async (req, res) => {
       appointmentDate,
       slot,
       visitId,
+      paymentStatus,
+      paymentMode,
+      opdFee,
+      netOpdFee,
+      splitPayments,
       weight,
       height,
       bloodPressure,
@@ -1920,6 +1925,37 @@ const updatePatient = async (req, res) => {
       if (doctorId !== undefined) targetVisit.doctorId = doctorId;
       if (appointmentDate !== undefined) targetVisit.appointmentDate = appointmentDate;
       if (slot !== undefined) targetVisit.slot = slot;
+
+      if (paymentStatus !== undefined) {
+        targetVisit.paymentStatus = paymentStatus;
+      }
+      if (paymentMode !== undefined) {
+        targetVisit.paymentMode = (targetVisit.paymentStatus === 'Not Paid') ? 'Pending' : paymentMode;
+      } else if (paymentStatus === 'Not Paid') {
+        targetVisit.paymentMode = 'Pending';
+      }
+      if (opdFee !== undefined && opdFee !== '' && !isNaN(Number(opdFee))) {
+        targetVisit.opdFee = Number(opdFee);
+      }
+      if (netOpdFee !== undefined && netOpdFee !== '' && !isNaN(Number(netOpdFee))) {
+        targetVisit.netOpdFee = Number(netOpdFee);
+      }
+      if (targetVisit.paymentMode === 'Split' && splitPayments && typeof splitPayments === 'object') {
+        const mode1 = splitPayments.mode1 || 'Cash';
+        const amount1 = Number(splitPayments.amount1 || 0);
+        const mode2 = splitPayments.mode2 || 'UPI';
+        const amount2 = Number(splitPayments.amount2 || 0);
+        targetVisit.splitPayments = {
+          mode1,
+          amount1,
+          mode2,
+          amount2,
+          cash: (mode1 === 'Cash' ? amount1 : 0) + (mode2 === 'Cash' ? amount2 : 0),
+          upi: (mode1 === 'UPI' ? amount1 : 0) + (mode2 === 'UPI' ? amount2 : 0)
+        };
+      } else if (paymentMode !== undefined && targetVisit.paymentMode !== 'Split') {
+        targetVisit.splitPayments = { cash: 0, upi: 0, mode1: 'Cash', amount1: 0, mode2: 'UPI', amount2: 0 };
+      }
 
       const rawVitals = vitals || demographics || {};
       const newWeight = weight !== undefined ? weight : rawVitals.weight;

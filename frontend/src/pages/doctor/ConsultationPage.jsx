@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -41,7 +41,13 @@ const calculateQty = (med) => {
 
 const ConsultationPage = () => {
   const { patientId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const returnTo = searchParams.get('returnTo');
+  const consultationIdParam = searchParams.get('consultationId');
+  const editRxIdParam = searchParams.get('editRxId');
+  const isEditingPrescription = Boolean(editRxIdParam || consultationIdParam || returnTo);
+  const afterSaveDestination = returnTo ? `/doctor/completed/${returnTo}` : '/doctor';
   const { user } = useAuth();
   const receiptRef = useRef(null);
 
@@ -123,7 +129,7 @@ const ConsultationPage = () => {
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: {
-      sendToLab: true
+      sendToLab: !isEditingPrescription
     }
   });
 
@@ -296,7 +302,9 @@ const ConsultationPage = () => {
           ? consultationsRes.value.data
           : (consultationsRes?.value?.data?.consultations || []);
         if (consList.length > 0) {
-          completedConsultation = consList.find(c => c.consultationStatus === 'completed') || consList[0];
+          completedConsultation = (consultationIdParam && consList.find(c => c._id === consultationIdParam))
+            || consList.find(c => c.consultationStatus === 'completed')
+            || consList[0];
           if (completedConsultation) setPreviousConsultation(completedConsultation);
         }
 
@@ -325,7 +333,7 @@ const ConsultationPage = () => {
             perAbdomen: primaryVitals.perAbdomen || primaryVitals.pa || fallbackVitals.perAbdomen || fallbackVitals.pa || '',
             bilateralChest: primaryVitals.bilateralChest || fallbackVitals.bilateralChest || '',
             spo2: primaryVitals.spo2 ?? fallbackVitals.spo2 ?? '',
-            sendToLab: true
+            sendToLab: !isEditingPrescription
           });
         }
 
@@ -345,6 +353,9 @@ const ConsultationPage = () => {
           if (completedConsultation.diagnosisRemark) {
             setDiagnosisRemark(completedConsultation.diagnosisRemark);
           }
+          if (completedConsultation.patientAdvice) {
+            setPatientAdvice(completedConsultation.patientAdvice);
+          }
           if (completedConsultation.tests && completedConsultation.tests.length > 0) {
             setSelectedTests(completedConsultation.tests);
           }
@@ -357,8 +368,10 @@ const ConsultationPage = () => {
         }
 
         if (visitsRes.status === 'fulfilled' && visitsRes.value.data?.length > 0) {
-          setVisitId(visitsRes.value.data[0]._id);
-          setCurrentVisit(visitsRes.value.data[0]);
+          const targetVisitId = completedConsultation?.visitId?._id || completedConsultation?.visitId || visitsRes.value.data[0]._id;
+          const targetVisit = visitsRes.value.data.find(v => v._id === targetVisitId) || visitsRes.value.data[0];
+          setVisitId(targetVisit._id);
+          setCurrentVisit(targetVisit);
         }
 
         if (prescriptionRes.status === 'fulfilled' && prescriptionRes.value.data) {
@@ -366,7 +379,10 @@ const ConsultationPage = () => {
           const pxList = Array.isArray(rawPx) ? rawPx : (rawPx ? [rawPx] : []);
           setPastPrescriptions(pxList);
 
-          const rxWithMeds = pxList.find(p => Array.isArray(p.medicines) && p.medicines.length > 0) || pxList[0] || null;
+          const rxWithMeds = (editRxIdParam && pxList.find(p => p._id === editRxIdParam))
+            || pxList.find(p => Array.isArray(p.medicines) && p.medicines.length > 0)
+            || pxList[0]
+            || null;
           setLatestPastPrescription(rxWithMeds);
 
           if (rxWithMeds && Array.isArray(rxWithMeds.medicines) && rxWithMeds.medicines.length > 0) {
@@ -386,6 +402,9 @@ const ConsultationPage = () => {
           }
           if (rxWithMeds?.language) {
             setLanguage(rxWithMeds.language);
+          }
+          if (!completedConsultation?.patientAdvice && rxWithMeds?.patientAdvice) {
+            setPatientAdvice(rxWithMeds.patientAdvice);
           }
         }
       } catch (error) {
@@ -940,6 +959,7 @@ const ConsultationPage = () => {
         symptoms: mergedSymptoms,
         pastHistory: mergedPastHistory,
         diagnosisRemark: mergedDiagnosisRemark,
+        patientAdvice: patientAdvice || '',
         vitals: mergedVitals,
         tests: mergedTests,
         sendToLab: data.sendToLab,
@@ -954,13 +974,19 @@ const ConsultationPage = () => {
         const rxPayload = {
           patientId,
           consultationId: consRes?.consultation?._id || consRes?._id || previousConsultation?._id,
+          diagnosisRemark: mergedDiagnosisRemark,
+          patientAdvice: patientAdvice || '',
           medicines: validMedicines.map(m => ({
             ...m,
             qty: calculateQty(m)
           })),
           language: typeof language === 'object' ? language.value : language
         };
-        await client.post('/prescription/create', rxPayload);
+        if (editRxIdParam) {
+          await client.put(`/prescription/${editRxIdParam}`, rxPayload);
+        } else {
+          await client.post('/prescription/create', rxPayload);
+        }
       }
 
       const hasLabTests = selectedTests.length > 0 && data.sendToLab !== false;
@@ -973,7 +999,7 @@ const ConsultationPage = () => {
       } else {
         toast.success('Consultation saved successfully');
       }
-      navigate('/doctor');
+      navigate(afterSaveDestination);
     } catch (error) {
       console.error('Saving failed:', error);
       toast.error(error.response?.data?.message || 'Unable to save consultation. Please try again.');
@@ -1074,6 +1100,7 @@ const ConsultationPage = () => {
         symptoms: mergedSymptoms,
         pastHistory: mergedPastHistory,
         diagnosisRemark: mergedDiagnosisRemark,
+        patientAdvice: patientAdvice || '',
         vitals: mergedVitals,
         tests: mergedTests,
         sendToLab: formValues.sendToLab,
@@ -1088,13 +1115,19 @@ const ConsultationPage = () => {
         const rxPayload = {
           patientId,
           consultationId: consRes?.consultation?._id || consRes?._id || previousConsultation?._id,
+          diagnosisRemark: mergedDiagnosisRemark,
+          patientAdvice: patientAdvice || '',
           medicines: validMedicines.map(m => ({
             ...m,
             qty: calculateQty(m)
           })),
           language: activeLang
         };
-        await client.post('/prescription/create', rxPayload);
+        if (editRxIdParam) {
+          await client.put(`/prescription/${editRxIdParam}`, rxPayload);
+        } else {
+          await client.post('/prescription/create', rxPayload);
+        }
       }
 
       setIsSaved(true);
@@ -1158,7 +1191,7 @@ const ConsultationPage = () => {
         } finally {
           if (!sendToSameDayChecked) {
             setTimeout(() => {
-              navigate('/doctor');
+              navigate(afterSaveDestination);
             }, 800);
           }
         }
@@ -1292,7 +1325,7 @@ const ConsultationPage = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => navigate('/doctor')}
+            onClick={() => navigate(afterSaveDestination)}
             className="btn bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
             title="Close digital prescription and exit consultation"
           >
@@ -1796,7 +1829,7 @@ const ConsultationPage = () => {
               </h2>
               <button
                 type="button"
-                onClick={() => navigate('/doctor')}
+                onClick={() => navigate(afterSaveDestination)}
                 className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                 title="Close digital prescription and return to doctor dashboard"
               >
@@ -2096,7 +2129,7 @@ const ConsultationPage = () => {
                   <button
                     type="button"
                     className="btn bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm py-2.5 px-5 flex items-center gap-2 cursor-pointer shadow-md rounded-xl transition-colors"
-                    onClick={() => navigate('/doctor')}
+                    onClick={() => navigate(afterSaveDestination)}
                   >
                     <X className="h-4 w-4 text-white" /> Close Consultation
                   </button>

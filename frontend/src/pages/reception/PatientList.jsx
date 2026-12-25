@@ -207,6 +207,13 @@ const PatientList = () => {
     gender: 'Male',
     address: '',
     category: 'General',
+    paymentStatus: 'Paid',
+    paymentMode: 'Cash',
+    netOpdFee: '',
+    splitMode1: 'Cash',
+    splitAmount1: '',
+    splitMode2: 'UPI',
+    splitAmount2: '',
     weight: '',
     height: '',
     bloodPressure: '',
@@ -347,6 +354,15 @@ const PatientList = () => {
         gender: data.gender || reg.gender || 'Male',
         address: data.address || '',
         category: data.category || 'General',
+        paymentStatus: reg.paymentStatus || 'Paid',
+        paymentMode: (reg.paymentMode && reg.paymentMode !== 'Pending') ? reg.paymentMode : 'Cash',
+        netOpdFee: reg.netOpdFee !== undefined && reg.netOpdFee !== null
+          ? String(reg.netOpdFee)
+          : (reg.opdFee !== undefined && reg.opdFee !== null ? String(reg.opdFee) : ''),
+        splitMode1: reg.splitPayments?.mode1 || 'Cash',
+        splitAmount1: reg.splitPayments?.amount1 !== undefined && reg.splitPayments?.amount1 !== null ? String(reg.splitPayments.amount1) : '',
+        splitMode2: reg.splitPayments?.mode2 || 'UPI',
+        splitAmount2: reg.splitPayments?.amount2 !== undefined && reg.splitPayments?.amount2 !== null ? String(reg.splitPayments.amount2) : '',
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
@@ -375,6 +391,15 @@ const PatientList = () => {
         gender: reg.gender || 'Male',
         address: '',
         category: 'General',
+        paymentStatus: reg.paymentStatus || 'Paid',
+        paymentMode: (reg.paymentMode && reg.paymentMode !== 'Pending') ? reg.paymentMode : 'Cash',
+        netOpdFee: reg.netOpdFee !== undefined && reg.netOpdFee !== null
+          ? String(reg.netOpdFee)
+          : (reg.opdFee !== undefined && reg.opdFee !== null ? String(reg.opdFee) : ''),
+        splitMode1: reg.splitPayments?.mode1 || 'Cash',
+        splitAmount1: reg.splitPayments?.amount1 !== undefined && reg.splitPayments?.amount1 !== null ? String(reg.splitPayments.amount1) : '',
+        splitMode2: reg.splitPayments?.mode2 || 'UPI',
+        splitAmount2: reg.splitPayments?.amount2 !== undefined && reg.splitPayments?.amount2 !== null ? String(reg.splitPayments.amount2) : '',
         weight: vitals.weight !== undefined && vitals.weight !== null ? String(vitals.weight) : '',
         height: vitals.height !== undefined && vitals.height !== null ? String(vitals.height) : '',
         bloodPressure: vitals.bloodPressure || '',
@@ -400,12 +425,26 @@ const PatientList = () => {
     try {
       const parsedAge = parseInt(editForm.age, 10);
       const calculatedDob = !isNaN(parsedAge) ? `${new Date().getFullYear() - parsedAge}-01-01` : undefined;
+      const resolvedPaymentMode = editForm.paymentStatus === 'Not Paid' ? 'Pending' : (editForm.paymentMode || 'Cash');
+      const parsedNetOpdFee = editForm.netOpdFee !== '' && !isNaN(Number(editForm.netOpdFee)) ? Number(editForm.netOpdFee) : undefined;
+      const splitPaymentsPayload = resolvedPaymentMode === 'Split'
+        ? {
+            mode1: editForm.splitMode1 || 'Cash',
+            amount1: Number(editForm.splitAmount1 || 0),
+            mode2: editForm.splitMode2 || 'UPI',
+            amount2: Number(editForm.splitAmount2 || 0)
+          }
+        : undefined;
 
       await client.put(`/patients/${editModal.patientId}`, {
         ...editForm,
         age: !isNaN(parsedAge) ? parsedAge : undefined,
         dob: calculatedDob,
-        visitId: editModal._id
+        visitId: editModal._id,
+        paymentStatus: editForm.paymentStatus,
+        paymentMode: resolvedPaymentMode,
+        netOpdFee: parsedNetOpdFee,
+        splitPayments: splitPaymentsPayload
       });
       toast.success('Patient details updated successfully!');
       const updatedReg = {
@@ -415,6 +454,10 @@ const PatientList = () => {
         aadhaar: editForm.aadhaar,
         gender: editForm.gender,
         dob: calculatedDob || editModal.dob,
+        paymentStatus: editForm.paymentStatus,
+        paymentMode: resolvedPaymentMode,
+        netOpdFee: parsedNetOpdFee !== undefined ? parsedNetOpdFee : editModal.netOpdFee,
+        splitPayments: splitPaymentsPayload || editModal.splitPayments,
         demographics: {
           weight: editForm.weight !== '' ? Number(editForm.weight) : undefined,
           height: editForm.height !== '' ? Number(editForm.height) : undefined,
@@ -1544,6 +1587,114 @@ const PatientList = () => {
                         />
                       </div>
                     </div>
+                  </div>
+
+                  {/* Payment Details */}
+                  <div className="pt-2 border-t border-orange-100">
+                    <h4 className="text-xs font-extrabold text-gray-800 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                      <IndianRupee className="h-3.5 w-3.5 text-orange-600" /> Payment Details
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-orange-50/40 p-3 rounded-xl border border-orange-100">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Payment Status</label>
+                        <select
+                          className="input text-xs py-1.5 bg-white font-semibold"
+                          value={editForm.paymentStatus}
+                          onChange={(e) => setEditForm({ ...editForm, paymentStatus: e.target.value })}
+                          disabled={editForm.paymentStatus === 'Refunded'}
+                        >
+                          <option value="Paid">Paid</option>
+                          <option value="Not Paid">Not Paid</option>
+                          {editForm.paymentStatus === 'Refunded' && <option value="Refunded">Refunded</option>}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Payment Mode</label>
+                        {editForm.paymentStatus === 'Paid' ? (
+                          <select
+                            className="input text-xs py-1.5 bg-white font-semibold"
+                            value={editForm.paymentMode}
+                            onChange={(e) => setEditForm({ ...editForm, paymentMode: e.target.value })}
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Card">Card</option>
+                            <option value="Net Banking">Net Banking</option>
+                            <option value="Split">Split</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            className="input text-xs py-1.5 bg-gray-100 text-gray-500"
+                            value={editForm.paymentStatus === 'Refunded' ? (editForm.paymentMode || 'Refunded') : 'Pending'}
+                            disabled
+                          />
+                        )}
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Paid / Net Fee (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          className="input text-xs py-1.5 bg-white font-semibold"
+                          value={editForm.netOpdFee}
+                          onChange={(e) => setEditForm({ ...editForm, netOpdFee: e.target.value })}
+                          placeholder="0"
+                        />
+                      </div>
+                    </div>
+
+                    {editForm.paymentStatus === 'Paid' && editForm.paymentMode === 'Split' && (
+                      <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 bg-indigo-50/50 p-3 rounded-xl border border-indigo-100">
+                        <div>
+                          <label className="text-[10px] font-bold uppercase text-gray-500">Mode 1</label>
+                          <select
+                            className="input text-xs py-1.5 bg-white"
+                            value={editForm.splitMode1}
+                            onChange={(e) => setEditForm({ ...editForm, splitMode1: e.target.value })}
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Card">Card</option>
+                            <option value="Net Banking">Net Banking</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold uppercase text-gray-500">Amount 1 (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            className="input text-xs py-1.5 bg-white"
+                            value={editForm.splitAmount1}
+                            onChange={(e) => setEditForm({ ...editForm, splitAmount1: e.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold uppercase text-gray-500">Mode 2</label>
+                          <select
+                            className="input text-xs py-1.5 bg-white"
+                            value={editForm.splitMode2}
+                            onChange={(e) => setEditForm({ ...editForm, splitMode2: e.target.value })}
+                          >
+                            <option value="UPI">UPI</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Card">Card</option>
+                            <option value="Net Banking">Net Banking</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold uppercase text-gray-500">Amount 2 (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            className="input text-xs py-1.5 bg-white"
+                            value={editForm.splitAmount2}
+                            onChange={(e) => setEditForm({ ...editForm, splitAmount2: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
