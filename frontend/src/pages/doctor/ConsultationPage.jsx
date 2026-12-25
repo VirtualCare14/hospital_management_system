@@ -56,6 +56,7 @@ const ConsultationPage = () => {
   const [selectedTests, setSelectedTests] = useState([]);
   const [newTest, setNewTest] = useState('');
   const [testQuery, setTestQuery] = useState('');
+  const [labHighlightedIndex, setLabHighlightedIndex] = useState(-1);
   const [availableTests, setAvailableTests] = useState([]);
   const [saving, setSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -719,6 +720,16 @@ const ConsultationPage = () => {
     }
   };
 
+  const saveCustomSymptom = async (rawName) => {
+    const trimmed = String(rawName || '').trim();
+    if (!trimmed) return;
+    try {
+      await client.post('/consultation/symptoms', { name: trimmed });
+    } catch {
+      // Non-blocking background autosave
+    }
+  };
+
   const updateSymptom = async (index, field, value) => {
     const next = symptoms.map((item, idx) => idx === index ? { ...item, [field]: value } : item);
     setSymptoms(next);
@@ -748,6 +759,17 @@ const ConsultationPage = () => {
   };
 
   const handleSymptomKeyDown = (e, index) => {
+    if (e.key === 'Enter' && (activeSymptomIndex !== index || !suggestions || suggestions.length === 0 || symptomHighlightedIndex < 0)) {
+      const currentName = symptoms[index]?.symptom;
+      if (currentName && currentName.trim()) {
+        saveCustomSymptom(currentName);
+      }
+      setSuggestions([]);
+      setActiveSymptomIndex(null);
+      setSymptomHighlightedIndex(-1);
+      return;
+    }
+
     if (activeSymptomIndex !== index || !suggestions || suggestions.length === 0) return;
 
     if (e.key === 'ArrowDown') {
@@ -778,6 +800,9 @@ const ConsultationPage = () => {
       toast.error('Please enter symptom name before adding another row.');
       return;
     }
+    if (last?.symptom?.trim()) {
+      saveCustomSymptom(last.symptom);
+    }
     setSymptoms([...symptoms, { symptom: '', durationDays: '', durationUnit: 'Days', pastHistory: '', remarks: '' }]);
   };
 
@@ -791,6 +816,7 @@ const ConsultationPage = () => {
     if (!test) return;
     setSelectedTests((current) => current.includes(test) ? current : [...current, test]);
     setTestQuery('');
+    setLabHighlightedIndex(-1);
   };
 
   const removeSelectedTest = (test) => {
@@ -1413,6 +1439,15 @@ const ConsultationPage = () => {
                         setActiveSymptomIndex(index);
                         setSymptomHighlightedIndex(-1);
                       }}
+                      onBlur={() => {
+                        const val = item.symptom;
+                        if (val && val.trim()) {
+                          saveCustomSymptom(val);
+                        }
+                        setTimeout(() => {
+                          setActiveSymptomIndex((prev) => (prev === index ? null : prev));
+                        }, 180);
+                      }}
                       onKeyDown={(e) => handleSymptomKeyDown(e, index)}
                     />
                     {activeSymptomIndex === index && suggestions.length > 0 && (
@@ -1546,86 +1581,140 @@ const ConsultationPage = () => {
                 </h2>
 
                 <div className="relative">
-                  <input
-                    className="input w-full text-sm font-bold text-gray-900 border-gray-300"
-                    placeholder="Search or type custom lab test & press Enter..."
-                    value={testQuery}
-                    onChange={(e) => setTestQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        if (testQuery.trim()) {
-                          selectTest(testQuery.trim());
-                        }
-                      }
-                    }}
-                  />
-                  {testQuery.trim() && (
-                    <div className="absolute z-20 mt-1 w-full bg-white border border-orange-200 rounded-xl shadow-xl max-h-56 overflow-y-auto">
-                      {/* Filtered existing tests & packages */}
-                      {availableTests
-                        .filter((item) => {
-                          const name = typeof item === 'string' ? item : item.name;
-                          return name.toLowerCase().includes(testQuery.toLowerCase()) && !selectedTests.includes(name);
-                        })
-                        .slice(0, 10)
-                        .map((item) => {
-                          const itemName = typeof item === 'string' ? item : item.name;
-                          const isPkg = typeof item === 'object' && item.isPackage;
-                          const cat = typeof item === 'object' ? item.category : 'LAB';
-                          const price = typeof item === 'object' ? item.price : null;
-                          const included = typeof item === 'object' && Array.isArray(item.tests) ? item.tests : [];
+                  {(() => {
+                    const trimmedLabQuery = testQuery.trim();
+                    const filteredLabItems = trimmedLabQuery
+                      ? availableTests
+                          .filter((item) => {
+                            const name = typeof item === 'string' ? item : item.name;
+                            return name.toLowerCase().includes(trimmedLabQuery.toLowerCase()) && !selectedTests.includes(name);
+                          })
+                          .slice(0, 10)
+                      : [];
+                    const showCustomLabOption = Boolean(trimmedLabQuery && !selectedTests.includes(trimmedLabQuery));
+                    const totalLabOptions = filteredLabItems.length + (showCustomLabOption ? 1 : 0);
 
-                          return (
-                            <button
-                              key={itemName}
-                              type="button"
-                              className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-orange-50 border-b border-gray-50 last:border-b-0 cursor-pointer flex items-center justify-between"
-                              onClick={() => selectTest(itemName)}
-                            >
-                              <div className="flex flex-col">
-                                <div className="flex items-center gap-1.5">
-                                  {isPkg && (
-                                    <span className="bg-orange-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded tracking-wide uppercase">
-                                      PACKAGE
-                                    </span>
-                                  )}
-                                  <span className="font-extrabold text-gray-900 text-xs">{itemName}</span>
-                                  {price !== null && price !== undefined && (
-                                    <span className="text-gray-500 text-[11px] font-bold">
-                                      (₹{price})
-                                    </span>
-                                  )}
-                                </div>
-                                {isPkg && included.length > 0 && (
-                                  <span className="text-[10px] text-gray-500 font-normal mt-0.5">
-                                    Includes: {included.map(t => t.testName || t.name || t.title).join(', ')}
+                    return (
+                      <>
+                        <input
+                          className="input w-full text-sm font-bold text-gray-900 border-gray-300"
+                          placeholder="Search or type custom lab test & press Enter..."
+                          value={testQuery}
+                          onChange={(e) => {
+                            setTestQuery(e.target.value);
+                            setLabHighlightedIndex(-1);
+                          }}
+                          onKeyDown={(e) => {
+                            if (!trimmedLabQuery || totalLabOptions === 0) {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (trimmedLabQuery) selectTest(trimmedLabQuery);
+                              }
+                              return;
+                            }
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              setLabHighlightedIndex((prev) => {
+                                const next = prev < totalLabOptions - 1 ? prev + 1 : 0;
+                                const el = document.getElementById(`lab-option-${next}`);
+                                el?.scrollIntoView({ block: 'nearest' });
+                                return next;
+                              });
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              setLabHighlightedIndex((prev) => {
+                                const next = prev > 0 ? prev - 1 : totalLabOptions - 1;
+                                const el = document.getElementById(`lab-option-${next}`);
+                                el?.scrollIntoView({ block: 'nearest' });
+                                return next;
+                              });
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setTestQuery('');
+                              setLabHighlightedIndex(-1);
+                            } else if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (labHighlightedIndex >= 0 && labHighlightedIndex < filteredLabItems.length) {
+                                const chosen = filteredLabItems[labHighlightedIndex];
+                                selectTest(typeof chosen === 'string' ? chosen : chosen.name);
+                              } else {
+                                selectTest(trimmedLabQuery);
+                              }
+                            }
+                          }}
+                        />
+                        {trimmedLabQuery && (
+                          <div className="absolute z-20 mt-1 w-full bg-white border border-orange-200 rounded-xl shadow-xl max-h-56 overflow-y-auto">
+                            {/* Filtered existing tests & packages */}
+                            {filteredLabItems.map((item, idx) => {
+                              const itemName = typeof item === 'string' ? item : item.name;
+                              const isPkg = typeof item === 'object' && item.isPackage;
+                              const cat = typeof item === 'object' ? item.category : 'LAB';
+                              const price = typeof item === 'object' ? item.price : null;
+                              const included = typeof item === 'object' && Array.isArray(item.tests) ? item.tests : [];
+                              const isHighlighted = labHighlightedIndex === idx;
+
+                              return (
+                                <button
+                                  id={`lab-option-${idx}`}
+                                  key={itemName}
+                                  type="button"
+                                  className={`w-full text-left px-3 py-2 text-xs font-bold border-b border-gray-50 last:border-b-0 cursor-pointer flex items-center justify-between transition-colors ${
+                                    isHighlighted ? 'bg-orange-100 text-orange-950' : 'text-gray-800 hover:bg-orange-50'
+                                  }`}
+                                  onClick={() => selectTest(itemName)}
+                                  onMouseEnter={() => setLabHighlightedIndex(idx)}
+                                >
+                                  <div className="flex flex-col">
+                                    <div className="flex items-center gap-1.5">
+                                      {isPkg && (
+                                        <span className="bg-orange-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded tracking-wide uppercase">
+                                          PACKAGE
+                                        </span>
+                                      )}
+                                      <span className="font-extrabold text-gray-900 text-xs">{itemName}</span>
+                                      {price !== null && price !== undefined && (
+                                        <span className="text-gray-500 text-[11px] font-bold">
+                                          (₹{price})
+                                        </span>
+                                      )}
+                                    </div>
+                                    {isPkg && included.length > 0 && (
+                                      <span className="text-[10px] text-gray-500 font-normal mt-0.5">
+                                        Includes: {included.map(t => t.testName || t.name || t.title).join(', ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold uppercase shrink-0">
+                                    {cat || 'LAB'}
                                   </span>
-                                )}
-                              </div>
-                              <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold uppercase shrink-0">
-                                {cat || 'LAB'}
-                              </span>
-                            </button>
-                          );
-                        })}
+                                </button>
+                              );
+                            })}
 
-                      {/* Custom Lab Test Add Option */}
-                      {!selectedTests.includes(testQuery.trim()) && (
-                        <button
-                          type="button"
-                          className="w-full text-left px-3 py-2.5 text-xs font-extrabold text-orange-700 hover:bg-orange-100 border-t border-orange-100 cursor-pointer flex items-center justify-between bg-orange-50/80"
-                          onClick={() => selectTest(testQuery.trim())}
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <Plus className="h-4 w-4 text-orange-600 shrink-0" />
-                            <span>Add "<strong className="underline text-orange-900">{testQuery.trim()}</strong>" as custom test</span>
-                          </span>
-                          <span className="text-[10px] bg-orange-200 text-orange-800 px-1.5 py-0.5 rounded font-bold shrink-0">Press Enter</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                            {/* Custom Lab Test Add Option */}
+                            {showCustomLabOption && (
+                              <button
+                                id={`lab-option-${filteredLabItems.length}`}
+                                type="button"
+                                className={`w-full text-left px-3 py-2.5 text-xs font-extrabold text-orange-700 border-t border-orange-100 cursor-pointer flex items-center justify-between transition-colors ${
+                                  labHighlightedIndex === filteredLabItems.length ? 'bg-orange-200' : 'bg-orange-50/80 hover:bg-orange-100'
+                                }`}
+                                onClick={() => selectTest(trimmedLabQuery)}
+                                onMouseEnter={() => setLabHighlightedIndex(filteredLabItems.length)}
+                              >
+                                <span className="flex items-center gap-1.5">
+                                  <Plus className="h-4 w-4 text-orange-600 shrink-0" />
+                                  <span>Add "<strong className="underline text-orange-900">{trimmedLabQuery}</strong>" as custom test</span>
+                                </span>
+                                <span className="text-[10px] bg-orange-200 text-orange-800 px-1.5 py-0.5 rounded font-bold shrink-0">Press Enter</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {selectedTests.length > 0 && (
@@ -2543,7 +2632,21 @@ const ConsultationPage = () => {
                 <h3 className="text-base font-extrabold">Patient Receipt & Digital Prescription Preview</h3>
               </div>
               
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-orange-200 bg-gray-800 border border-gray-700 rounded-lg px-2.5 py-1 cursor-pointer select-none" title="Hide PRESCRIPTION title, Patient Info & Examinations when already printed by Reception">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(printOptions.reuseReceptionPaper)}
+                    onChange={(e) => {
+                      const next = { ...printOptions, reuseReceptionPaper: e.target.checked };
+                      setPrintOptions(next);
+                      try { localStorage.setItem('doctor_print_rx_options', JSON.stringify(next)); } catch {}
+                    }}
+                    className="rounded text-orange-500 focus:ring-orange-500 h-3.5 w-3.5 cursor-pointer"
+                  />
+                  <span>Reuse Reception Paper</span>
+                </label>
+
                 <div className="flex items-center gap-1.5 text-xs font-bold text-gray-300">
                   <label>Language:</label>
                   <select 

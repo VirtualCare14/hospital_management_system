@@ -40,7 +40,11 @@ const buildPatientData = (visit) => {
     slot: visit.slot || '',
     consultationStatus: visit.consultationStatus || 'pending',
     createdAt: visit.createdAt || patientObj.createdAt,
-    registeredBy: visit.createdBy ? (visit.createdBy.doctorName || visit.createdBy.username) : 'N/A'
+    registeredBy: visit.createdBy ? (visit.createdBy.doctorName || visit.createdBy.username) : 'N/A',
+    isRevisit: Boolean(visit.isRevisit),
+    revisitType: visit.revisitType || 'None',
+    daysSinceLastPaidVisit: visit.daysSinceLastPaidVisit ?? null,
+    validityDaysApplied: visit.validityDaysApplied || 0
   };
 };
 
@@ -140,13 +144,12 @@ const createConsultation = async (req, res) => {
       }
     }
 
-    // 2. Prevent duplicate pending consultation for the same encounter on reopen/refresh
+    // 2. Prevent duplicate consultation for the same visit on reopen/resave
     let consultation = null;
     if (visit?._id) {
       consultation = await Consultation.findOne(tenantQuery(req, {
-        visitId: visit._id,
-        consultationStatus: 'pending'
-      }));
+        visitId: visit._id
+      })).sort({ updatedAt: -1 });
     }
 
     if (consultation) {
@@ -282,7 +285,21 @@ const updateConsultation = async (req, res) => {
       followUpRemarks
     } = req.body;
 
-    if (symptoms !== undefined) consultation.symptoms = symptoms;
+    if (symptoms !== undefined) {
+      consultation.symptoms = symptoms;
+      if (Array.isArray(symptoms)) {
+        for (const item of symptoms) {
+          if (item.symptom && item.symptom.trim() !== '') {
+            const symptomName = item.symptom.trim().toLowerCase();
+            await Symptom.findOneAndUpdate(
+              { name: symptomName },
+              { name: symptomName },
+              { upsert: true, returnDocument: 'after' }
+            );
+          }
+        }
+      }
+    }
     if (pastHistory !== undefined) consultation.generalPastHistory = pastHistory;
     if (diagnosisRemark !== undefined) consultation.diagnosisRemark = diagnosisRemark;
     if (vitals !== undefined) consultation.vitals = sanitizeVitals(vitals);
@@ -411,15 +428,40 @@ const getSymptomsAutocomplete = async (req, res) => {
     let query = {};
     
     if (q && q.trim()) {
-      query = { name: { $regex: `^${q.trim()}`, $options: 'i' } };
+      const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query = { name: { $regex: escaped, $options: 'i' } };
     }
 
-    const suggestions = await Symptom.find(query).limit(15).select('name').lean();
+    const suggestions = await Symptom.find(query).sort({ name: 1 }).limit(15).select('name').lean();
     const symptomNames = suggestions.map(s => s.name.charAt(0).toUpperCase() + s.name.slice(1));
 
     res.status(200).json(symptomNames);
   } catch (error) {
     console.error('Symptom Autocomplete Error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// @desc    Save a new symptom immediately for future autocomplete
+// @route   POST /api/consultation/symptoms
+// @access  Private
+const saveSymptomAutocomplete = async (req, res) => {
+  try {
+    const rawName = req.body?.name || req.body?.symptom || '';
+    const trimmed = String(rawName).trim();
+    if (!trimmed) {
+      return res.status(400).json({ message: 'Symptom name is required' });
+    }
+    const normalized = trimmed.toLowerCase();
+    const doc = await Symptom.findOneAndUpdate(
+      { name: normalized },
+      { name: normalized },
+      { upsert: true, returnDocument: 'after' }
+    );
+    const displayName = doc.name.charAt(0).toUpperCase() + doc.name.slice(1);
+    res.status(200).json({ name: displayName });
+  } catch (error) {
+    console.error('Save Symptom Autocomplete Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -736,16 +778,20 @@ const getDoctorStats = async (req, res) => {
 // @access  Private
 const getCompletedConsultations = async (req, res) => {
   try {
-    const { search, page = 1, limit = 20 } = req.query;
+    const { search, doctorId, dateFilter, page = 1, limit = 20 } = req.query;
     const query = tenantQuery(req, { consultationStatus: 'completed' });
-    if (req.user.role === 'doctor' || req.user.role === 'clinic') query.doctorId = req.user._id;
+    if (req.user.role === 'doctor' || req.user.role === 'clinic') {
+      query.doctorId = req.user._id;
+    } else if (doctorId && doctorId !== 'all') {
+      query.doctorId = doctorId;
+    }
 
     const consultations = await Consultation.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob department')
       .populate('doctorId', 'doctorName username department')
       .populate({
         path: 'visitId',
-        select: 'createdBy',
+        select: 'registrationNumber createdBy',
         populate: {
           path: 'createdBy',
           select: 'username doctorName role'
@@ -753,12 +799,36 @@ const getCompletedConsultations = async (req, res) => {
       })
       .sort({ consultationCompletedDate: -1, updatedAt: -1 });
 
-    let filtered = consultations;
+    // Keep only the latest completed consultation per UHID so the same patient does not create duplicate rows
+    const seenUhids = new Set();
+    const uniqueConsultations = [];
+    for (const c of consultations) {
+      const uhidKey = c.patientId?.uhid
+        ? String(c.patientId.uhid).trim().toUpperCase()
+        : String(c.patientId?._id || c._id);
+      if (seenUhids.has(uhidKey)) continue;
+      seenUhids.add(uhidKey);
+      uniqueConsultations.push(c);
+    }
+
+    let filtered = uniqueConsultations;
+    if (dateFilter === 'today') {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const endOfToday = new Date();
+      endOfToday.setHours(23, 59, 59, 999);
+      filtered = filtered.filter(c => {
+        const dt = new Date(c.consultationCompletedDate || c.updatedAt || c.createdAt);
+        return !Number.isNaN(dt.getTime()) && dt >= startOfToday && dt <= endOfToday;
+      });
+    }
     if (search) {
       const q = search.trim().toLowerCase();
-      filtered = consultations.filter(c =>
+      filtered = filtered.filter(c =>
         c.patientId?.patientName?.toLowerCase().includes(q) ||
-        c.patientId?.uhid?.toLowerCase().includes(q)
+        c.patientId?.uhid?.toLowerCase().includes(q) ||
+        c.patientId?.mobile?.toLowerCase().includes(q) ||
+        c.visitId?.registrationNumber?.toLowerCase().includes(q)
       );
     }
 
@@ -915,6 +985,7 @@ module.exports = {
   updateConsultation,
   getConsultationsByPatientId,
   getSymptomsAutocomplete,
+  saveSymptomAutocomplete,
   getDoctorAppointments,
   getDoctorStats,
   getCompletedConsultations,

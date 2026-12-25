@@ -869,7 +869,17 @@ const CompletedConsultationDetails = () => {
           ref={receiptRef} 
           patient={receiptPatient} 
           prescription={receiptPrescription}
-          printOptions={{ ...(receiptPrescription?.printOptions || {}), reuseReceptionPaper: false }}
+          printOptions={{
+            ...(() => {
+              try {
+                const saved = localStorage.getItem('doctor_print_rx_options');
+                return saved ? JSON.parse(saved) : {};
+              } catch {
+                return {};
+              }
+            })(),
+            ...(receiptPrescription?.printOptions || {})
+          }}
           language={activePrintLang || receiptPrescription?.language || 'English'}
         />
       </div>

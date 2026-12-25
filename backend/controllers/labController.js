@@ -1904,6 +1904,7 @@ const createDirectLabRequest = async (req, res) => {
       remarks,
       paymentMode,
       discountPercent,
+      discountAmount: rawDiscountAmount,
       amountReceived,
       doctorId
     } = req.body;
@@ -2064,15 +2065,20 @@ const createDirectLabRequest = async (req, res) => {
       mappedPaymentMethod = paymentMode;
     }
 
+    const explicitDiscAmt = rawDiscountAmount !== undefined && rawDiscountAmount !== null && rawDiscountAmount !== ''
+      ? Math.min(baseTotal, Math.max(0, Number(rawDiscountAmount) || 0))
+      : null;
+    const discPct = explicitDiscAmt !== null
+      ? (baseTotal > 0 ? Number(((explicitDiscAmt / baseTotal) * 100).toFixed(6)) : 0)
+      : (Number(discountPercent) || 0);
+    const discountAmount = explicitDiscAmt !== null ? explicitDiscAmt : (baseTotal * discPct) / 100;
+    const netTotal = Math.max(0, baseTotal - discountAmount);
+    const paid = Number(amountReceived) || 0;
+    const due = Math.max(0, netTotal - paid);
+    const paymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
+
     let bill;
     try {
-      const discPct = Number(discountPercent) || 0;
-      const discountAmount = (baseTotal * discPct) / 100;
-      const netTotal = Math.max(0, baseTotal - discountAmount);
-      const paid = Number(amountReceived) || 0;
-      const due = Math.max(0, netTotal - paid);
-      const paymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
-
       bill = await LabBill.create({
         hospitalId: req.user.hospitalId || patient.hospitalId,
         labRequestId: labReq._id,
@@ -2194,35 +2200,67 @@ const createDirectLabRequest = async (req, res) => {
         ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {})
       });
 
-      const labVisit = new Visit({
-        hospitalId: req.user?.hospitalId || patient.hospitalId,
-        patientId: patient._id,
-        uhid: patient.uhid,
-        registrationNumber: regNumber,
-        registrationDate: new Date(),
-        visitType: 'Lab',
-        department: 'Laboratory',
-        doctorId: resolvedDoctorId,
-        appointmentDate: todayStr,
-        slot: 'Lab Walk-in',
-        appointmentNumber: 1,
-        appointmentDateSeq: todayStr,
-        appointmentDept: 'Laboratory',
-        appointmentDoctorId: resolvedDoctorId,
-        consultationStatus: 'completed',
-        visitNumber: visitCount + 1,
-        createdBy: req.user?._id,
-        opdFee: 0,
-        grossOpdFee: 0,
-        discountAmount: 0,
-        discountType: 'none',
-        discountValue: 0,
-        netOpdFee: 0,
-        paymentStatus: 'Paid',
-        paymentMode: mappedPaymentMethod || 'Cash'
-      });
+      const visitPaymentMode = ['Credit Card', 'Debit Card'].includes(mappedPaymentMethod)
+        ? 'Card'
+        : (['Cash', 'UPI', 'Card', 'Net Banking', 'Split', 'Mixed Payment'].includes(mappedPaymentMethod) ? mappedPaymentMethod : 'Cash');
 
-      await labVisit.save();
+      const labFee = typeof netTotal === 'number' && !isNaN(netTotal) ? netTotal : (baseTotal || 0);
+      const labGross = typeof baseTotal === 'number' && !isNaN(baseTotal) ? baseTotal : labFee;
+      const labDiscount = typeof discountAmount === 'number' && !isNaN(discountAmount) ? discountAmount : 0;
+      const labBillNumber = bill?.billNo || labReq?.labId || null;
+
+      const existingPendingLabVisit = await Visit.findOne({
+        ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {}),
+        patientId: patient._id,
+        visitType: 'Lab',
+        $or: [{ billNumber: null }, { billNumber: '' }, { billNumber: { $exists: false } }]
+      }).sort({ createdAt: -1 });
+
+      if (existingPendingLabVisit) {
+        existingPendingLabVisit.consultationStatus = 'completed';
+        existingPendingLabVisit.opdFee = labFee;
+        existingPendingLabVisit.grossOpdFee = labGross;
+        existingPendingLabVisit.discountAmount = labDiscount;
+        existingPendingLabVisit.discountType = labDiscount > 0 ? (discPct > 0 ? 'percent' : 'amount') : 'none';
+        existingPendingLabVisit.discountValue = labDiscount > 0 ? (discPct > 0 ? discPct : labDiscount) : 0;
+        existingPendingLabVisit.netOpdFee = labFee;
+        existingPendingLabVisit.paymentStatus = due <= 0 ? 'Paid' : 'Not Paid';
+        existingPendingLabVisit.paymentMode = visitPaymentMode;
+        existingPendingLabVisit.billNumber = labBillNumber;
+        await existingPendingLabVisit.save();
+      } else {
+        const labVisit = new Visit({
+          hospitalId: req.user?.hospitalId || patient.hospitalId,
+          patientId: patient._id,
+          uhid: patient.uhid,
+          registrationNumber: regNumber,
+          registrationDate: new Date(),
+          visitType: 'Lab',
+          department: 'Laboratory',
+          doctorId: resolvedDoctorId,
+          doctorName: req.user?.doctorName || req.user?.username || '',
+          appointmentDate: todayStr,
+          slot: 'Lab Walk-in',
+          appointmentNumber: 1,
+          appointmentDateSeq: todayStr,
+          appointmentDept: 'Laboratory',
+          appointmentDoctorId: resolvedDoctorId,
+          consultationStatus: 'completed',
+          visitNumber: visitCount + 1,
+          createdBy: req.user?._id,
+          opdFee: labFee,
+          grossOpdFee: labGross,
+          discountAmount: labDiscount,
+          discountType: labDiscount > 0 ? (discPct > 0 ? 'percent' : 'amount') : 'none',
+          discountValue: labDiscount > 0 ? (discPct > 0 ? discPct : labDiscount) : 0,
+          netOpdFee: labFee,
+          paymentStatus: due <= 0 ? 'Paid' : 'Not Paid',
+          paymentMode: visitPaymentMode,
+          billNumber: labBillNumber
+        });
+
+        await labVisit.save();
+      }
     } catch (visitErr) {
       console.warn('Lab visit creation notice:', visitErr.message);
     }

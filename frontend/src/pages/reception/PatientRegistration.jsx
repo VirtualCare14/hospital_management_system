@@ -213,6 +213,7 @@ const PatientRegistration = () => {
   const [doctors, setDoctors] = useState([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(true);
   const [doctorsLoading, setDoctorsLoading] = useState(false);
+  const skipNextDeptResetRef = useRef(false);
 
   // Super Speciality / Doctor States
   const [doctorType, setDoctorType] = useState(paramSpecialistId ? 'visiting' : 'regular');
@@ -235,6 +236,7 @@ const PatientRegistration = () => {
   const [isPastDateSelected, setIsPastDateSelected] = useState(false);
 
   const [bookedSlots, setBookedSlots] = useState([]);
+  const [slipValidityData, setSlipValidityData] = useState(null);
   const [registeredPatient, setRegisteredPatient] = useState(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [showVitals, setShowVitals] = useState(false);
@@ -242,7 +244,11 @@ const PatientRegistration = () => {
   const bpInputRef = useRef(null);
   const lastBpValueRef = useRef('');
 
-  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm();
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
+    defaultValues: {
+      referralSource: 'Walk-in'
+    }
+  });
   const department = watch('department');
   const doctorId = watch('doctorId');
   const appointmentDate = watch('appointmentDate');
@@ -460,9 +466,13 @@ const PatientRegistration = () => {
   }, [paramDept, setValue]);
 
   useEffect(() => {
-    setValue('doctorId', '');
-    setValue('slot', '');
-    setBookedSlots([]);
+    if (skipNextDeptResetRef.current) {
+      skipNextDeptResetRef.current = false;
+    } else {
+      setValue('doctorId', '');
+      setValue('slot', '');
+      setBookedSlots([]);
+    }
 
     if (!department || doctorType === 'visiting') {
       setDoctors([]);
@@ -470,16 +480,15 @@ const PatientRegistration = () => {
     }
 
     setDoctorsLoading(true);
+    const isOpdDepartment = department.trim().toLowerCase() === 'opd';
+    const requestUrl = isOpdDepartment
+      ? '/admin/doctors'
+      : `/admin/doctors?department=${encodeURIComponent(department)}`;
+
     client
-      .get(`/admin/doctors?department=${encodeURIComponent(department)}`)
+      .get(requestUrl)
       .then(({ data }) => {
-        if (data && data.length > 0) {
-          setDoctors(data);
-        } else {
-          client.get('/admin/doctors')
-            .then((allRes) => setDoctors(allRes.data))
-            .catch(() => setDoctors([]));
-        }
+        setDoctors(Array.isArray(data) ? data : []);
       })
       .catch(() => setDoctors([]))
       .finally(() => setDoctorsLoading(false));
@@ -551,6 +560,10 @@ const PatientRegistration = () => {
       setVisitingSlotMessage('');
       setVisitingSlotError('');
       setSlotsLoading(false);
+      if (!watch('slot')) {
+        const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+        setValue('slot', currentHHmm, { shouldValidate: true });
+      }
     } else {
       if (doctorId && appointmentDate) {
         setSlotsLoading(true);
@@ -623,6 +636,18 @@ const PatientRegistration = () => {
     }
   }
 
+  const freeSlotsKey = freeSlots.join('|');
+  useEffect(() => {
+    if (doctorType === 'regular' && !slotsLoading && doctorId && appointmentDate) {
+      if (freeSlots.length > 0) {
+        const currentSlot = watch('slot');
+        if (!currentSlot || !freeSlots.includes(currentSlot)) {
+          setValue('slot', freeSlots[0], { shouldValidate: true });
+        }
+      }
+    }
+  }, [doctorType, slotsLoading, doctorId, appointmentDate, freeSlotsKey, setValue, watch]);
+
   const [existingPatientData, setExistingPatientData] = useState(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [isExistingPatient, setIsExistingPatient] = useState(false);
@@ -641,11 +666,16 @@ const PatientRegistration = () => {
   const performLookup = async (params) => {
     setLookingUp(true);
     setPatientDuesData(null);
+    setSlipValidityData(null);
     try {
       const { data } = await client.get('/patients/lookup', { params });
       if (data.found && data.patient) {
         setExistingPatientData(data.patient);
         setIsExistingPatient(true);
+        setSlipValidityData(data.slipValidity || null);
+        if (data.slipValidity?.isFreeRevisit) {
+          setValue('opdFee', 0);
+        }
 
         if (data.patient.patientName) setValue('patientName', data.patient.patientName);
         if (data.patient.mobile) setValue('mobile', data.patient.mobile);
@@ -671,11 +701,13 @@ const PatientRegistration = () => {
         setExistingPatientData(false);
         setIsExistingPatient(false);
         setPatientDuesData(null);
+        setSlipValidityData(null);
       }
     } catch (err) {
       setExistingPatientData(false);
       setIsExistingPatient(false);
       setPatientDuesData(null);
+      setSlipValidityData(null);
     } finally {
       setLookingUp(false);
     }
@@ -718,7 +750,9 @@ const PatientRegistration = () => {
 
   useEffect(() => {
     if (selectedDoctorObj) {
-      const fee = selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0;
+      const fee = slipValidityData?.isFreeRevisit
+        ? 0
+        : (selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
       setValue('opdFee', fee);
       setValue('discountType', 'none');
       setValue('discountValue', 0);
@@ -915,9 +949,11 @@ const PatientRegistration = () => {
       setIsMlc(false);
       setSplitAmount1('');
       setSplitAmount2('');
+      setSlipValidityData(null);
       lastBpValueRef.current = '';
       const today = new Date().toISOString().split('T')[0];
       setValue('appointmentDate', today);
+      setValue('referralSource', 'Walk-in');
       setBookedSlots([]);
       setSelectedVisitingId('');
       setSpecialityText('');
@@ -1205,6 +1241,27 @@ const PatientRegistration = () => {
           </div>
         )}
 
+        {isExistingPatient && slipValidityData?.hasPreviousPaidVisit && slipValidityData?.validityDays > 0 && (
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border ${
+            slipValidityData.isFreeRevisit
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-amber-50 border-amber-300 text-amber-900'
+          }`}>
+            <div className="flex items-center gap-2.5">
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
+                slipValidityData.isFreeRevisit ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+              }`}>
+                {slipValidityData.isFreeRevisit ? 'Free Revisit' : 'Revisit Billed'}
+              </span>
+              <p className="text-xs font-extrabold">
+                {slipValidityData.isFreeRevisit
+                  ? `Valid under ${slipValidityData.validityDays}-day slip validity (Day ${slipValidityData.daysSinceLastPaidVisit} of ${slipValidityData.validityDays}). Consultation fee is ₹0 (Free).`
+                  : `Slip validity of ${slipValidityData.validityDays} days expired (${slipValidityData.daysSinceLastPaidVisit} days since last paid slip). Please cut a new slip and collect payment.`}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Full Width 3-Column Layout for Sections 1, 2, and 3 in Same Row */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-6 w-full">
           {/* Column 1: Patient Personal Details */}
@@ -1332,22 +1389,27 @@ const PatientRegistration = () => {
               </div>
 
               {/* Address */}
-              <Field label="Address" icon={MapPin} error={errors.address?.message}>
+              <Field label="Address" icon={MapPin} required error={errors.address?.message}>
                 <textarea
                   className="input pl-9 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 min-h-20 shadow-2xs"
                   placeholder="Enter full address"
                   rows={2}
-                  {...register('address')}
+                  {...register('address', {
+                    required: 'Address is required',
+                    validate: (v) => (v && v.trim().length > 0) || 'Address is required'
+                  })}
                 />
               </Field>
 
               {/* How Did You Hear About Us? */}
-              <Field label="How Did You Hear About Us?" icon={Users} error={errors.referralSource?.message}>
+              <Field label="How Did You Hear About Us?" icon={Users} required error={errors.referralSource?.message}>
                 <select
                   className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
-                  {...register('referralSource')}
+                  {...register('referralSource', {
+                    required: 'Please select how the patient heard about us'
+                  })}
                 >
-                  <option value="">Select source (Optional)</option>
+                  <option value="">Select source</option>
                   <option value="Google Search">Google Search</option>
                   <option value="Social Media">Social Media</option>
                   <option value="Doctor Reference">Doctor Reference</option>
@@ -1393,6 +1455,7 @@ const PatientRegistration = () => {
                   onClick={() => {
                     setDoctorType('regular');
                     setSelectedVisitingId('');
+                    setIsAddingDept(false);
                     setValue('slot', '');
                     setBookedSlots([]);
                   }}
@@ -1408,7 +1471,8 @@ const PatientRegistration = () => {
                   onClick={() => {
                     setDoctorType('visiting');
                     setValue('doctorId', '');
-                    setValue('slot', '');
+                    const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+                    setValue('slot', currentHHmm, { shouldValidate: true });
                     setBookedSlots([]);
                   }}
                   className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${doctorType === 'visiting'
@@ -1428,7 +1492,7 @@ const PatientRegistration = () => {
                 icon={Building2}
                 error={errors.department?.message}
                 hint={
-                  !isAddingDept && (
+                  doctorType === 'visiting' && !isAddingDept && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1491,12 +1555,6 @@ const PatientRegistration = () => {
                       required: 'Department is required',
                       onChange: (e) => {
                         const val = e.target.value;
-                        if (val === '__ADD_NEW__') {
-                          setIsAddingDept(true);
-                          setNewDeptName('');
-                          setValue('department', '');
-                          return;
-                        }
                         if (doctorType === 'visiting' && selectedVisitingSchedule && selectedVisitingSchedule.department !== val) {
                           setSelectedVisitingId('');
                           setValue('slot', '');
@@ -1509,7 +1567,6 @@ const PatientRegistration = () => {
                     {departments.map((dept) => (
                       <option key={dept._id} value={dept.departmentName}>{dept.departmentName}</option>
                     ))}
-                    <option value="__ADD_NEW__" className="text-indigo-600 font-bold">+ Add New Department...</option>
                   </select>
                 )}
               </Field>
@@ -1542,6 +1599,15 @@ const PatientRegistration = () => {
                         setValue('slot', '');
                         setVisitingAvailableSlots([]);
                         setVisitingSlotError('');
+                        const selectedSched = visitingSchedules.find((s) => s._id === newDocId);
+                        if (selectedSched?.department) {
+                          const matchedDept = departments.find(
+                            (d) => d.departmentName.trim().toLowerCase() === selectedSched.department.trim().toLowerCase()
+                          );
+                          if (matchedDept && matchedDept.departmentName !== department) {
+                            setValue('department', matchedDept.departmentName, { shouldValidate: true });
+                          }
+                        }
                       }}
                     >
                       <option value="">Select doctor</option>
@@ -1565,7 +1631,21 @@ const PatientRegistration = () => {
                   ) : (
                     <select
                       className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
-                      {...register('doctorId', { required: doctorType === 'regular' ? 'Doctor / Provider selection is required' : false })}
+                      {...register('doctorId', {
+                        required: doctorType === 'regular' ? 'Doctor / Provider selection is required' : false,
+                        onChange: (e) => {
+                          const selectedDoc = doctors.find((d) => d._id === e.target.value);
+                          if (selectedDoc?.department) {
+                            const matchedDept = departments.find(
+                              (d) => d.departmentName.trim().toLowerCase() === selectedDoc.department.trim().toLowerCase()
+                            );
+                            if (matchedDept && matchedDept.departmentName !== department) {
+                              skipNextDeptResetRef.current = true;
+                              setValue('department', matchedDept.departmentName, { shouldValidate: true });
+                            }
+                          }
+                        }
+                      })}
                     >
                       <option value="">Select doctor / care provider</option>
                       {doctors.map((doc) => (
@@ -1622,7 +1702,7 @@ const PatientRegistration = () => {
               {/* Booking Time Slot (Current / Custom Time for Visiting Specialist) */}
               <Field
                 label={doctorType === 'visiting' ? 'Booking Time Slot' : 'Free Available Slots'}
-                required
+                required={doctorType === 'visiting'}
                 icon={Clock}
                 error={errors.slot?.message || (doctorType !== 'visiting' ? visitingSlotError : '')}
                 hint={
@@ -1643,7 +1723,7 @@ const PatientRegistration = () => {
                 ) : (
                   <select
                     className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`}
-                    {...register('slot', { required: 'Slot selection is required' })}
+                    {...register('slot')}
                   >
                     <option value="">
                       {slotsLoading
@@ -2014,7 +2094,6 @@ const PatientRegistration = () => {
                   />
                 </Field>
               </div>
-              )
             </div>
           )}
         </div>

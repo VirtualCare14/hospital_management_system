@@ -1,6 +1,9 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
+import { openPdfPrintWindow, sanitizeClonedDocumentForPdf } from '../../utils/pdfUtils';
 import SkeletonTable from '../../components/Skeleton/SkeletonTable';
 import {
   ArrowLeft,
@@ -135,6 +138,36 @@ const IpdPatientDetails = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+
+  // Lab Report View & Print Modal State
+  const [selectedLabReport, setSelectedLabReport] = useState(null);
+  const [printingLabReport, setPrintingLabReport] = useState(false);
+  const labReportPrintRef = useRef(null);
+
+  const handlePrintLabReport = async () => {
+    if (!labReportPrintRef.current) return;
+    setPrintingLabReport(true);
+    try {
+      const canvas = await html2canvas(labReportPrintRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        onclone: sanitizeClonedDocumentForPdf
+      });
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+      pdf.autoPrint();
+      openPdfPrintWindow(pdf, `Lab Report - ${selectedLabReport?.testName || 'Report'}`);
+    } catch (err) {
+      console.error('Lab report print error:', err);
+      toast.error('Failed to print lab report');
+    } finally {
+      setPrintingLabReport(false);
+    }
+  };
 
   const [admission, setAdmission] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1178,7 +1211,6 @@ const IpdPatientDetails = () => {
                               <button key={t._id} type="button" onClick={() => { handleLabTestSelect(t.title || t.test); setLabTestSearch(''); }}
                                 className="w-full text-left p-2.5 hover:bg-orange-50 text-xs flex justify-between items-center">
                                 <div><p className="font-bold text-gray-800">{t.title || t.test}</p><p className="text-gray-400 text-[10px]">{t.category}</p></div>
-                                <span className="font-bold text-green-700">₹{(t.totalAmount || t.basePrice || 0).toFixed(2)}</span>
                               </button>
                             ))}
                           </div>
@@ -1196,7 +1228,6 @@ const IpdPatientDetails = () => {
                       <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3">
                         <div className="flex items-center justify-between">
                           <div><span className="block text-[10px] font-bold uppercase text-blue-600">Selected Test</span><span className="font-bold text-gray-800">{labTestForm.testName}</span>{labTestForm.testCategory && <span className="block text-xs text-gray-500">{labTestForm.testCategory}</span>}</div>
-                          <div className="text-right"><span className="block text-[10px] font-bold uppercase text-blue-600">Price</span><span className="font-black text-blue-700 text-lg">₹{parseFloat(labTestForm.testPrice || '0').toFixed(2)}</span></div>
                         </div>
                       </div>
                     )}
@@ -1226,12 +1257,31 @@ const IpdPatientDetails = () => {
                           <td className="p-3 text-xs">{t.reportDate || '-'}</td>
                           <td className="p-3 text-xs text-gray-500">{t.addedBy?.doctorName || t.addedBy?.username || 'N/A'}</td>
                           <td className="p-3 pr-4 text-center">
-                            <div className="flex justify-center gap-1">
-                              {t.labRequestId && (t.reportStatus === 'Completed' || t.reportStatus === 'Approved') && (
-                                <a href={`/lab?section=tracking&requestId=${t.labRequestId?._id || t.labRequestId}`} target="_blank" rel="noopener noreferrer" className="p-1 text-blue-600 hover:bg-blue-50 rounded-lg" title="View Report"><Eye className="h-3.5 w-3.5" /></a>
-                              )}
-                              {admission.status !== 'Discharged' && (
-                                <button onClick={() => handleDeleteLabTest(t._id)} className="p-1 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <div className="flex justify-center items-center gap-1">
+                              {t.labRequestId && (t.reportStatus === 'Completed' || t.reportStatus === 'Approved' || t.labRequestId?.report?.generatedAt) ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory })}
+                                    className="px-2 py-1 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                    title="View Lab Report"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" /> View
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory });
+                                      setTimeout(() => handlePrintLabReport(), 250);
+                                    }}
+                                    className="px-2 py-1 text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                    title="Print Lab Report"
+                                  >
+                                    <Printer className="h-3.5 w-3.5" /> Print
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-xs text-gray-400">-</span>
                               )}
                             </div>
                           </td>
@@ -2293,6 +2343,165 @@ const IpdPatientDetails = () => {
           ))
         }
       </datalist>
+      {/* IPD Lab Report View & Print Modal */}
+      {selectedLabReport && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200">
+            <div className="p-4 bg-gray-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="h-5 w-5 text-orange-400" />
+                <h3 className="text-sm sm:text-base font-extrabold">
+                  Lab Report — {selectedLabReport.testName || (selectedLabReport.tests || []).join(', ')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLabReport(null)}
+                className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto bg-slate-100 flex-1">
+              <div ref={labReportPrintRef} className="bg-white p-6 rounded-xl border border-gray-200 space-y-5 text-gray-900">
+                {/* Hospital Header */}
+                <div className="flex items-center justify-between border-b-2 border-gray-800 pb-3">
+                  <div className="flex items-center gap-3">
+                    {otHospitalInfo?.logoUrl && (
+                      <img src={otHospitalInfo.logoUrl} alt="Hospital Logo" crossOrigin="anonymous" className="h-12 w-12 object-contain" />
+                    )}
+                    <div>
+                      <h2 className="text-lg font-black uppercase text-gray-900">{otHospitalInfo?.hospitalName || 'Hospital Laboratory'}</h2>
+                      {otHospitalInfo?.address && <p className="text-xs text-gray-600">{otHospitalInfo.address}</p>}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs text-gray-700 font-semibold">
+                    {selectedLabReport.labId && <p className="font-mono font-bold text-orange-700">Lab ID: {selectedLabReport.labId}</p>}
+                    <p>Date: {formatDateIST(selectedLabReport.report?.generatedAt || selectedLabReport.updatedAt || new Date())}</p>
+                  </div>
+                </div>
+
+                {/* Patient & Admission Info */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 bg-orange-50/40 rounded-xl border border-orange-200/70 text-xs">
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">Patient Name</span>
+                    <span className="font-bold text-gray-900">{patient?.patientName || '-'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">UHID / IPD</span>
+                    <span className="font-mono font-bold text-gray-900">{formatUhid(patient?.uhid)} | {admission?.ipdNumber || '-'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">Age / Gender</span>
+                    <span className="font-semibold text-gray-800">{patient?.gender || '-'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">Ordered By</span>
+                    <span className="font-semibold text-gray-800">
+                      {selectedLabReport.doctorId?.doctorName || selectedLabReport.doctorId?.username || 'IPD Doctor'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">Sample Specimen</span>
+                    <span className="font-medium text-gray-700">{selectedLabReport.collectionType || 'Hospital Lab'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 font-semibold block uppercase text-[10px]">Report Status</span>
+                    <span className="font-bold text-emerald-700">Completed</span>
+                  </div>
+                </div>
+
+                {/* Parameters Table */}
+                <div className="overflow-x-auto rounded-xl border border-gray-300">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-orange-100/70 text-orange-950 font-bold uppercase tracking-wider">
+                      <tr>
+                        <th className="p-2.5 border-b border-gray-300">Test Parameter</th>
+                        <th className="p-2.5 border-b border-gray-300">Result Value</th>
+                        <th className="p-2.5 border-b border-gray-300">Unit</th>
+                        <th className="p-2.5 border-b border-gray-300">Reference Range</th>
+                        <th className="p-2.5 border-b border-gray-300">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {selectedLabReport.report?.parameters && selectedLabReport.report.parameters.length > 0 ? (
+                        selectedLabReport.report.parameters.map((param, pIdx) => {
+                          const isAbnormal = param.isAbnormal || param.valueOptions?.some(v => v.value === param.value && v.isAbnormal);
+                          return (
+                            <tr key={pIdx} className={isAbnormal ? 'bg-amber-50/60' : ''}>
+                              <td className="p-2.5 font-bold text-gray-900">{param.displayName || param.name || `Parameter ${pIdx + 1}`}</td>
+                              <td className="p-2.5 font-black text-sm">{param.value || '—'}</td>
+                              <td className="p-2.5 text-gray-600">{param.unit || '—'}</td>
+                              <td className="p-2.5 text-gray-600 font-mono text-[11px]">{param.referenceRange || '—'}</td>
+                              <td className="p-2.5">
+                                {isAbnormal ? (
+                                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">Out of range</span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px]">Normal</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        <tr>
+                          <td colSpan={5} className="p-4 text-center text-gray-600">
+                            Tests reported: <strong>{(selectedLabReport.tests || []).join(', ') || selectedLabReport.testName}</strong>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {(selectedLabReport.report?.interpretation || selectedLabReport.report?.notes || selectedLabReport.report?.remarks) && (
+                  <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs space-y-1">
+                    <span className="font-bold text-gray-800 uppercase text-[10px] block">Clinical Notes & Interpretation:</span>
+                    <p className="text-gray-700 whitespace-pre-line">
+                      {selectedLabReport.report?.interpretation || selectedLabReport.report?.notes || selectedLabReport.report?.remarks}
+                    </p>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-gray-200 flex items-center justify-between text-xs text-gray-600">
+                  <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>Report verified by Diagnostic Pathology Department</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-bold text-gray-800 block">
+                      {selectedLabReport.report?.signatoryId?.name || 'Authorized Lab Signatory'}
+                    </span>
+                    <span className="text-[11px] text-gray-500">
+                      {selectedLabReport.report?.signatoryId?.designation || 'Consultant Pathologist'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handlePrintLabReport}
+                disabled={printingLabReport}
+                className="btn py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                {printingLabReport ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+                <span>{printingLabReport ? 'Generating...' : 'Print Report'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedLabReport(null)}
+                className="btn-secondary py-2 px-4 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
