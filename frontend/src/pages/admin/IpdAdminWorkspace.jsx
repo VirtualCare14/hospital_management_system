@@ -1439,7 +1439,7 @@ const IpdAdminWorkspace = () => {
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
             {/* Dashboard Cards Grid */}
-            <div className="grid gap-4 grid-cols-2 md:grid-cols-5">
+            <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
               {[
                 { label: 'Total Beds', count: totalBedsCount, color: 'text-gray-800 bg-gray-50' },
                 { label: 'Available', count: availBedsCount, color: 'text-green-700 bg-green-50' },
@@ -1457,7 +1457,7 @@ const IpdAdminWorkspace = () => {
             </div>
 
             {/* Dashboard Analytics Section */}
-            <div className="grid gap-6 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {/* Circular Occupancy Meter */}
               <div className="card p-5 flex flex-col items-center justify-center text-center">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-4">Total Bed Occupancy Rate</h3>
@@ -1541,7 +1541,7 @@ const IpdAdminWorkspace = () => {
               </div>
 
               {/* Dynamic Grid Layout of Beds */}
-              <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 md:grid-cols-6 max-h-[300px] overflow-y-auto pr-1">
+              <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 max-h-[300px] overflow-y-auto pr-1">
                 {filteredDashBeds.map(bed => {
                   let cardColor = 'border-green-200 bg-green-50/25 text-green-800';
                   if (bed.status === 'Occupied') cardColor = 'border-red-200 bg-red-50/25 text-red-800';
@@ -1905,7 +1905,7 @@ const IpdAdminWorkspace = () => {
               </h3>
 
               {/* Statistics timeline grid */}
-              <div className="grid gap-6 md:grid-cols-3 text-xs">
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3 text-xs">
                 {/* Daily Admissions List */}
                 <div className="space-y-2 p-3 bg-orange-50/10 border border-orange-50 rounded-2xl">
                   <span className="block text-[10px] font-black uppercase text-orange-600 border-b border-orange-50 pb-1 flex justify-between">

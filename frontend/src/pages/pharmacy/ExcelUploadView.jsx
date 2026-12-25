@@ -429,7 +429,7 @@ const ExcelUploadView = () => {
       </div>
 
       {activeTab === 'upload' ? (
-        <div className="grid gap-6 lg:grid-cols-4 animate-fade-in text-gray-700">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4 animate-fade-in text-gray-700">
           
           {/* Main Upload / Preview space */}
           <div className="lg:col-span-3 space-y-4">

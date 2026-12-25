@@ -2,6 +2,7 @@ const Prescription = require('../models/Prescription');
 const Patient = require('../models/Patient');
 const Consultation = require('../models/Consultation');
 const Visit = require('../models/Visit');
+const { doctorOwnsPatient, getDoctorVisitFilter, getDoctorConsultationFilter } = require('../utils/doctorAccess');
 
 const tenantQuery = (req, extra = {}) => (
   req.user.hospitalId ? { ...extra, hospitalId: req.user.hospitalId } : extra
@@ -27,6 +28,9 @@ const createPrescription = async (req, res) => {
     if (!patient) {
       return res.status(404).json({ message: 'Patient not found' });
     }
+    if (!await doctorOwnsPatient(req, patient._id)) {
+      return res.status(403).json({ message: 'You are not authorized to prescribe for this patient' });
+    }
 
     const IpdAdmission = require('../models/IpdAdmission');
     const latestIpdAdmission = await IpdAdmission.findOne(
@@ -45,23 +49,37 @@ const createPrescription = async (req, res) => {
     let consultationId = explicitConsId || null;
 
     if (consultationId) {
-      consultation = await Consultation.findOne(tenantQuery(req, { _id: consultationId }));
+      consultation = await Consultation.findOne(tenantQuery(req, {
+        _id: consultationId,
+        ...(req.user.role === 'doctor' ? await getDoctorConsultationFilter(req) : {})
+      }));
     }
 
     if (!consultation && consultationData) {
       // Try to find the latest pending consultation for this patient
       consultation = await Consultation.findOne(
-        tenantQuery(req, { patientId, consultationStatus: 'pending' })
+        tenantQuery(req, {
+          patientId,
+          consultationStatus: 'pending',
+          ...(req.user.role === 'doctor' ? await getDoctorConsultationFilter(req) : {})
+        })
       ).sort({ createdAt: -1 });
     }
 
     // Identify associated Visit
     const visitId = explicitVisitId || consultation?.visitId || null;
     let visit = null;
+    const ownedVisitFilter = req.user.role === 'doctor' ? await getDoctorVisitFilter(req) : {};
     if (visitId) {
-      visit = await Visit.findOne(tenantQuery(req, { _id: visitId }));
+      visit = await Visit.findOne(tenantQuery(req, { _id: visitId, ...ownedVisitFilter }));
     } else {
-      visit = await Visit.findOne(tenantQuery(req, { patientId })).sort({ createdAt: -1 });
+      visit = await Visit.findOne(tenantQuery(req, { patientId, ...ownedVisitFilter })).sort({ createdAt: -1 });
+    }
+    if (visit && String(visit.patientId) !== String(patientId)) {
+      return res.status(403).json({ message: 'Visit does not belong to this patient' });
+    }
+    if (consultation && String(consultation.patientId) !== String(patientId)) {
+      return res.status(403).json({ message: 'Consultation does not belong to this patient' });
     }
 
     const isVisiting = Boolean(consultation?.isVisitingDoctor || visit?.isVisitingDoctor);
@@ -161,6 +179,69 @@ const createPrescription = async (req, res) => {
   }
 };
 
+// @desc    Update an existing prescription and append a revision snapshot
+// @route   PUT /api/prescription/:id
+// @access  Private
+const updatePrescription = async (req, res) => {
+  try {
+    if (!['doctor', 'admin', 'superadmin'].includes(req.user.role)) {
+      return res.status(403).json({ message: 'Only authorized clinical staff or doctors can update prescriptions' });
+    }
+
+    const prescription = await Prescription.findOne(tenantQuery(req, { _id: req.params.id }));
+    if (!prescription) return res.status(404).json({ message: 'Prescription not found' });
+
+    if (req.user.role === 'doctor') {
+      const ownsRecord = String(prescription.prescribedBy || '') === String(req.user._id) ||
+        String(prescription.doctorId || '') === String(req.user._id);
+      if (!ownsRecord || !await doctorOwnsPatient(req, prescription.patientId)) {
+        return res.status(403).json({ message: 'You are not authorized to update this prescription' });
+      }
+    }
+
+    const { medicines, language, diagnosisRemark, patientAdvice } = req.body;
+    if (!Array.isArray(medicines) || medicines.length === 0 || medicines.some(m => !String(m?.medicine || '').trim())) {
+      return res.status(400).json({ message: 'At least one valid medicine is required' });
+    }
+
+    const previous = {
+      medicines: prescription.medicines.map(m => m.toObject ? m.toObject() : { ...m }),
+      language: prescription.language || 'English',
+      diagnosisRemark: prescription.diagnosisRemark || '',
+      patientAdvice: prescription.patientAdvice || ''
+    };
+    const updated = {
+      medicines: medicines.map(m => ({
+        medicine: String(m.medicine).trim(), dosageForm: m.dosageForm || 'Tablet', strength: m.strength || '',
+        dose: m.dose || '', morning: Boolean(m.morning), afternoon: Boolean(m.afternoon), night: Boolean(m.night),
+        duration: m.duration || '', remarks: m.remarks || '', qty: Number(m.qty) || 0
+      })),
+      language: language || prescription.language || 'English',
+      diagnosisRemark: diagnosisRemark ?? prescription.diagnosisRemark ?? '',
+      patientAdvice: patientAdvice ?? prescription.patientAdvice ?? ''
+    };
+
+    prescription.revisionHistory.push({
+      revisionNumber: prescription.revisionHistory.length + 1,
+      updatedAt: new Date(),
+      updatedBy: req.user._id,
+      updatedByName: req.user.doctorName || req.user.username || '',
+      previous,
+      updated
+    });
+    prescription.medicines = updated.medicines;
+    prescription.language = updated.language;
+    prescription.diagnosisRemark = updated.diagnosisRemark;
+    prescription.patientAdvice = updated.patientAdvice;
+    await prescription.save();
+
+    res.status(200).json({ message: 'Prescription updated successfully', prescription });
+  } catch (error) {
+    console.error('Update Prescription Error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // @desc    Get prescriptions for a patient (ALL records)
 // @route   GET /api/prescription/:patientId
 // @access  Private
@@ -174,7 +255,11 @@ const getPrescriptionsByPatientId = async (req, res) => {
       return res.status(404).json({ message: 'Patient not found' });
     }
 
-    const prescriptions = await Prescription.find(tenantQuery(req, { patientId }))
+    const prescriptionQuery = {
+      patientId,
+      ...(req.user.role === 'doctor' ? { $or: [{ doctorId: req.user._id }, { prescribedBy: req.user._id }] } : {})
+    };
+    const prescriptions = await Prescription.find(tenantQuery(req, prescriptionQuery))
       .populate('doctorId', 'doctorName username department')
       .sort({ createdAt: -1 });
 
@@ -187,5 +272,6 @@ const getPrescriptionsByPatientId = async (req, res) => {
 
 module.exports = {
   createPrescription,
+  updatePrescription,
   getPrescriptionsByPatientId
 };

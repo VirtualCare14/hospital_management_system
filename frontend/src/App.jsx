@@ -28,6 +28,7 @@ import DoctorOtPatients from './pages/doctor/DoctorOtPatients.jsx';
 import DoctorOtForm from './pages/doctor/DoctorOtForm.jsx';
 import DischargeRequestsView from './pages/doctor/DischargeRequestsView.jsx';
 import EditPrintRxSettings from './pages/doctor/EditPrintRxSettings.jsx';
+import MedicinePacks from './pages/doctor/MedicinePacks.jsx';
 import SuperAdminLogin from './pages/superadmin/SuperAdminLogin.jsx';
 import SuperAdminDashboard from './pages/superadmin/SuperAdminDashboard.jsx';
 import LabRedirect from './pages/lab/LabRedirect.jsx';
@@ -121,6 +122,7 @@ function App() {
             <Route path="/doctor/completed/:consultationId" element={<CompletedConsultationDetails />} />
             <Route path="/doctor/consultation/:patientId" element={<ConsultationPage />} />
             <Route path="/doctor/prescription/:patientId" element={<ConsultationPage />} />
+            <Route path="/doctor/prescription/:patientId/edit" element={<PrescriptionPage />} />
             <Route path="/doctor/consultation-track/:patientId" element={<PatientConsultationTrack />} />
             <Route path="/doctor/ot-patients" element={<DoctorOtPatients />} />
             <Route path="/doctor/ot/:id" element={<DoctorOtForm />} />
@@ -128,6 +130,7 @@ function App() {
             <Route path="/doctor/ipd-chart/:id" element={<IpdMedicationChart />} />
             <Route path="/doctor/discharge-requests" element={<DischargeRequestsView />} />
             <Route path="/doctor/edit-print-rx" element={<EditPrintRxSettings />} />
+            <Route path="/doctor/medicine-packs" element={<MedicinePacks />} />
           </Route>
           <Route path="/module/:moduleId" element={<ModulePlaceholder />} />
           <Route element={<ProtectedRoute allowedRoles={['admin', 'billing']} requiredModule={8} />}>

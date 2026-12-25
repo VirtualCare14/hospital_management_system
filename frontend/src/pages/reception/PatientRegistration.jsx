@@ -1263,7 +1263,7 @@ const PatientRegistration = () => {
         )}
 
         {/* Full Width 3-Column Layout for Sections 1, 2, and 3 in Same Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-6 w-full">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 lg:gap-6 w-full">
           {/* Column 1: Patient Personal Details */}
           <div className="space-y-5 p-4 sm:p-5 bg-gray-50/70 rounded-2xl border border-gray-300 flex flex-col justify-between shadow-2xs">
             <div className="space-y-4">

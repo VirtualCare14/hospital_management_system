@@ -154,7 +154,7 @@ const DialysisWorkspace = () => {
             <h3 className="text-xs font-bold uppercase text-gray-500 tracking-wider mb-4 flex items-center gap-2">
               <Filter className="h-4 w-4 text-orange-500" /> Search & Filters
             </h3>
-            <form onSubmit={handleFilterSubmit} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <form onSubmit={handleFilterSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">Patient Details</label>
                 <input

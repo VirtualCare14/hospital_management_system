@@ -1580,7 +1580,7 @@ export default function ReceptionLabBilling() {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {/* Referred By */}
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-800">
@@ -1787,7 +1787,7 @@ export default function ReceptionLabBilling() {
                   <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                     Individual Investigations
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
                     {categoryTests.map((t) => {
                       const isChecked = selectedServices.some(s => s.id === t.id || s.title === t.title);
                       return (

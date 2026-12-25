@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Calendar, FileText, Printer, X, Plus, Clock, Globe, FlaskConical, Eye, CheckCircle2, AlertCircle, Sparkles, Building2, Check, Download, ShieldCheck, Microscope, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, Printer, X, Clock, Globe, FlaskConical, Eye, CheckCircle2, AlertCircle, Sparkles, Building2, Check, Download, ShieldCheck, Microscope, MessageCircle, Pencil, History } from 'lucide-react';
 import client from '../../api/client';
 import { formatDate } from '../../utils/dateFormat';
 import toast from 'react-hot-toast';
@@ -214,12 +214,12 @@ const CompletedConsultationDetails = () => {
   };
 
   if (loading) {
-    return <div className="card p-5">Loading consultation details...</div>;
+    return <div className="card p-3 sm:p-5">Loading consultation details...</div>;
   }
 
   if (!consultation || !patient) {
     return (
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <p className="text-gray-500">Consultation not found</p>
       </div>
     );
@@ -270,7 +270,7 @@ const CompletedConsultationDetails = () => {
             <X className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-2xl font-extrabold text-gray-900">Consultation Details</h1>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">Consultation Details</h1>
             <p className="text-sm text-gray-500">Completed on {formatDate(consultation.consultationCompletedDate || consultation.createdAt)}</p>
           </div>
         </div>
@@ -295,15 +295,17 @@ const CompletedConsultationDetails = () => {
               </button>
             </>
           )}
-          <Link to={`/doctor/prescription/${patient._id}?addMore=true`} className="btn bg-green-600 hover:bg-green-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
-            <Plus className="h-4 w-4" /> Add Prescription
-          </Link>
+          {(prescription || allPrescriptions?.length > 0) && (
+            <Link to={`/doctor/prescription/${patient._id}/edit?editRxId=${(prescription || allPrescriptions[0])._id}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
+              <Pencil className="h-4 w-4" /> Edit Prescription
+            </Link>
+          )}
         </div>
       </div>
 
       {/* Patient Information Card */}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="card p-5">
+        <div className="card p-3 sm:p-5">
           <div className="flex items-center gap-2 mb-4">
             <div className="bg-orange-100 p-2 rounded-lg">
               <FileText className="h-5 w-5 text-orange-600" />
@@ -327,7 +329,7 @@ const CompletedConsultationDetails = () => {
                 </p>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <p className="text-xs text-gray-500 font-semibold uppercase">Age</p>
                 <p className="text-sm font-semibold">{ageFromDob(patient.dob)} years</p>
@@ -353,7 +355,7 @@ const CompletedConsultationDetails = () => {
         </div>
 
         {/* Consultation Details Card */}
-        <div className="card p-5">
+        <div className="card p-3 sm:p-5">
           <div className="flex items-center gap-2 mb-4">
             <div className="bg-orange-100 p-2 rounded-lg">
               <Calendar className="h-5 w-5 text-orange-600" />
@@ -406,14 +408,14 @@ const CompletedConsultationDetails = () => {
       </div>
 
       {/* Symptoms Card */}
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <h2 className="font-bold text-gray-800 mb-4">Symptoms</h2>
         <div className="space-y-3">
           {consultation.symptoms && consultation.symptoms.length > 0 ? (
             consultation.symptoms.map((symptom, index) => (
               <div key={index} className="border-l-4 border-orange-300 pl-4 py-2">
                 <p className="font-semibold text-gray-800">{symptom.symptom}</p>
-                <div className="grid grid-cols-2 gap-4 mt-1 text-sm text-gray-600">
+                <div className="grid grid-cols-1 gap-4 mt-1 text-sm text-gray-600 sm:grid-cols-2">
                   {symptom.durationDays && (
                     <p><span className="font-semibold">Duration:</span> {symptom.durationDays} {symptom.durationUnit}</p>
                   )}
@@ -433,15 +435,15 @@ const CompletedConsultationDetails = () => {
       </div>
 
       {/* Diagnosis Card */}
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <h2 className="font-bold text-gray-800 mb-4">Diagnosis & Remarks</h2>
         <p className="text-gray-700">{consultation.diagnosisRemark || '-'}</p>
       </div>
 
       {/* Vitals Card */}
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <h2 className="font-bold text-gray-800 mb-4">Vitals</h2>
-        <div className="grid gap-4 md:grid-cols-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-lg bg-orange-50 p-3">
             <p className="text-xs text-gray-500 font-semibold uppercase">Weight</p>
             <p className="text-lg font-bold text-orange-700">{consultation.vitals?.weight || '-'} kg</p>
@@ -471,7 +473,7 @@ const CompletedConsultationDetails = () => {
 
       {/* DATE-WISE PRESCRIPTIONS LIST */}
       {allPrescriptions && allPrescriptions.length > 0 ? (
-        <div className="card p-5 space-y-4">
+        <div className="card p-3 sm:p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 pb-3">
             <div>
               <h2 className="font-extrabold text-gray-900 text-base flex items-center gap-2">
@@ -480,9 +482,7 @@ const CompletedConsultationDetails = () => {
               </h2>
               <p className="text-xs text-gray-500">Each prescription recorded for this patient chronologically by date & time</p>
             </div>
-            <Link to={`/doctor/prescription/${patient._id}?addMore=true`} className="btn bg-green-600 hover:bg-green-700 text-white font-bold text-xs inline-flex items-center gap-1.5">
-              <Plus className="h-3.5 w-3.5" /> Add New Prescription
-            </Link>
+            <span className="text-xs text-gray-500">Edit any record to keep its revision history</span>
           </div>
 
           <div className="space-y-4">
@@ -511,6 +511,12 @@ const CompletedConsultationDetails = () => {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <Link
+                        to={`/doctor/prescription/${patient._id}/edit?editRxId=${rx._id}&returnTo=${consultationId}`}
+                        className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> Edit Prescription
+                      </Link>
                       <button
                         type="button"
                         onClick={() => handleShareWhatsApp(rx)}
@@ -530,6 +536,42 @@ const CompletedConsultationDetails = () => {
                       </button>
                     </div>
                   </div>
+
+                  {rx.revisionHistory?.length > 0 && (
+                    <details className="rounded-lg border border-blue-100 bg-blue-50/60">
+                      <summary className="cursor-pointer list-none px-3 py-2 text-xs font-bold text-blue-800 flex items-center gap-2">
+                        <History className="h-4 w-4" /> Prescription ledger ({rx.revisionHistory.length} update{rx.revisionHistory.length === 1 ? '' : 's'})
+                      </summary>
+                      <div className="space-y-3 border-t border-blue-100 p-3">
+                        {[...rx.revisionHistory].slice().reverse().map((revision) => (
+                          <div key={`${rx._id}-${revision.revisionNumber}`} className="rounded-lg border border-gray-200 bg-white p-3">
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs">
+                              <strong className="text-gray-900">Update #{revision.revisionNumber}</strong>
+                              <span className="text-gray-500">{new Date(revision.updatedAt).toLocaleString('en-IN')} · Dr. {revision.updatedByName || 'Doctor'}</span>
+                            </div>
+                            <div className="grid gap-3 md:grid-cols-2">
+                              {[['Before', revision.previous], ['After', revision.updated]].map(([label, snapshot]) => (
+                                <section key={label} className="rounded-md bg-gray-50 p-2.5">
+                                  <h4 className="mb-1 text-xs font-extrabold text-gray-700">{label}</h4>
+                                  <p className="mb-2 text-[11px] text-gray-500">Language: {snapshot?.language || 'English'}</p>
+                                  <ul className="space-y-1.5">
+                                    {(snapshot?.medicines || []).map((med, index) => (
+                                      <li key={`${label}-${index}`} className="text-[11px] text-gray-700">
+                                        <strong>{med.medicine}</strong> · {med.dosageForm || 'Medicine'} {med.strength || ''} · Dose {med.dose || '-'} · {med.morning ? 'Morning ' : ''}{med.afternoon ? 'Afternoon ' : ''}{med.night ? 'Night' : ''} · {med.duration || '-'} days · Qty {med.qty ?? '-'}
+                                        {med.remarks ? <span className="block text-gray-500">Instruction: {med.remarks}</span> : null}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                  {snapshot?.diagnosisRemark && <p className="mt-2 text-[11px] text-gray-600">Diagnosis: {snapshot.diagnosisRemark}</p>}
+                                  {snapshot?.patientAdvice && <p className="mt-1 text-[11px] text-gray-600">Advice: {snapshot.patientAdvice}</p>}
+                                </section>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
 
                   {/* Medicines Table */}
                   <div className="overflow-x-auto rounded-lg border border-orange-100 bg-white">
@@ -572,7 +614,7 @@ const CompletedConsultationDetails = () => {
       ) : null}
 
       {/* LAB INVESTIGATIONS & DIAGNOSTIC REPORTS SECTION */}
-      <div className="card p-5 space-y-4">
+      <div className="card p-3 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
             <h2 className="font-extrabold text-gray-900 text-base flex items-center gap-2">
@@ -670,7 +712,7 @@ const CompletedConsultationDetails = () => {
 
       {/* Tests Card (Recommended during consultation) */}
       {consultation.tests && consultation.tests.length > 0 && (
-        <div className="card p-5">
+        <div className="card p-3 sm:p-5">
           <h2 className="font-bold text-gray-800 mb-3">Consultation Prescribed Tests</h2>
           <div className="flex flex-wrap gap-2">
             {consultation.tests.map((test, index) => (

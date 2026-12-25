@@ -166,7 +166,7 @@ const AbhaDashboard = () => {
       </div>
 
       {/* === TOP ROW: 3 Sections side by side === */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 
         {/* 1. ABHA Enrollment */}
         <SectionCard title="ABHA Enrollment" icon={Fingerprint} accent="orange">

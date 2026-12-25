@@ -857,7 +857,7 @@ const SameDayCareForm = () => {
         <div className="absolute right-4 top-4 opacity-5 pointer-events-none">
           <User className="h-32 w-32" />
         </div>
-        <div className="grid gap-6 md:grid-cols-4 items-center">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4 items-center">
           <div className="md:col-span-2 flex items-center gap-4">
             <div className="bg-white/80 backdrop-blur-md p-3.5 rounded-2xl shadow-sm border border-orange-100">
               <User className="h-9 w-9 text-orange-500" />
@@ -903,7 +903,7 @@ const SameDayCareForm = () => {
       </div>
 
       {/* Main Clinical Entry Panel */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         {/* Left Section: Clinical Assessment & Vitals */}
         <div className="lg:col-span-2 space-y-6">
           {/* Assessment Fields */}
@@ -1004,7 +1004,7 @@ const SameDayCareForm = () => {
               <h3 className="font-extrabold text-gray-900">Vitals & Anthropometry</h3>
             </div>
 
-            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-6">
+            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
               <div>
                 <label className="mb-1 block text-[9px] font-bold uppercase text-gray-500">Blood Pressure</label>
                 <input

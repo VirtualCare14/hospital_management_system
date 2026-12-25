@@ -421,7 +421,7 @@ const BillingSettingsView = ({ isAdmin = false }) => {
                   <X className="h-4.5 w-4.5" />
                 </button>
               </div>
-              <form onSubmit={handleCreateMedicine} className="grid gap-3.5 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 text-xs">
+              <form onSubmit={handleCreateMedicine} className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 text-xs">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block font-bold text-gray-550">Medicine Name *</label>
                   <input 

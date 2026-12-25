@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Stethoscope, FileText, Send, History, X, Scissors, MoreVertical, ClipboardEdit } from 'lucide-react';
+import { Search, Stethoscope, FileText, Send, History, X, Scissors, MoreVertical, ClipboardEdit, Bed } from 'lucide-react';
 import toast from 'react-hot-toast';
 import client from '../../api/client';
 import { formatDate } from '../../utils/dateFormat';
@@ -186,7 +186,7 @@ const DoctorPatientList = () => {
 
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold text-gray-900">All Patients</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">All Patients</h1>
           <p className="text-sm text-gray-500">Search by UHID, mobile number, or patient name.</p>
         </div>
 
@@ -311,6 +311,29 @@ const DoctorPatientList = () => {
 
                           {activeMenuId === patient._id && (
                             <div className={`absolute right-0 ${idx >= patients.length - 2 && patients.length > 2 ? 'bottom-full mb-1' : 'top-10'} z-50 w-48 bg-white rounded-2xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setActiveMenuId(null);
+                                  const defaultNotes = `Referred to IPD from Doctor Patient List by Dr. ${user?.doctorName || user?.username || 'Doctor'}`;
+                                  const customRemarks = window.prompt('Enter remarks for IPD Referral:', defaultNotes);
+                                  if (customRemarks === null) return;
+                                  try {
+                                    await client.post('/ipd/referrals', { patientId: patient._id, notes: customRemarks });
+                                    const nextTotal = Math.max(0, totalRecords - 1);
+                                    const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize));
+                                    setPatients(current => current.filter(item => item._id !== patient._id));
+                                    setTotalRecords(nextTotal);
+                                    setTotalPages(nextPages);
+                                    if (currentPage > nextPages) setCurrentPage(nextPages);
+                                    toast.success(`${patient.patientName} referred to IPD. It is now available in IPD admission referrals.`);
+                                  } catch (err) { toast.error(err.response?.data?.message || 'Failed to refer patient to IPD'); }
+                                }}
+                                className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                              >
+                                <Bed className="h-3.5 w-3.5 text-blue-600" /> Send to IPD
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={async () => {

@@ -1245,7 +1245,7 @@ const HospitalSettings = () => {
               <FileText className="h-4 w-4 text-orange-500" /> Invoice Number Settings
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {/* Invoice Prefix */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
@@ -1497,7 +1497,7 @@ const HospitalSettings = () => {
                       </div>
 
                       {/* Totals & Approve Form */}
-                      <div className="bg-orange-50/20 rounded-xl border border-orange-100/50 p-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                      <div className="bg-orange-50/20 rounded-xl border border-orange-100/50 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-center">
                         <div className="space-y-1">
                           <div className="flex justify-between text-xs text-gray-500"><span>Subtotal:</span><span className="font-bold text-gray-800">₹{subtotal.toFixed(2)}</span></div>
                           <div className="flex justify-between text-xs text-gray-500"><span>GST ({req.gstPercentage}%):</span><span className="font-bold text-blue-700">+ ₹{gstAmount.toFixed(2)}</span></div>

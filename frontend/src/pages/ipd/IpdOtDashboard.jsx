@@ -377,7 +377,7 @@ const IpdOtDashboard = () => {
       {/* History Section */}
       <div className="card p-4">
         <h3 className="font-extrabold text-gray-900 mb-3">History & Timeline</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="p-3 border rounded-lg">
             <h4 className="font-bold text-sm mb-2">Previous (Completed)</h4>
             {history.previous.slice(0,6).map(b => (

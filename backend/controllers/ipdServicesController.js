@@ -13,6 +13,7 @@ const IpdOtRecord = require('../models/IpdOtRecord');
 const OtBooking = require('../models/OtBooking');
 const OperationTheatre = require('../models/OperationTheatre');
 const Consultation = require('../models/Consultation');
+const { doctorOwnsAdmission, getDoctorConsultationFilter } = require('../utils/doctorAccess');
 
 const tenantFilter = (req, query = {}) => (
   req.user.hospitalId ? { ...query, hospitalId: req.user.hospitalId } : query
@@ -118,7 +119,7 @@ const getIpdPatientList = async (req, res) => {
     let query = tenantFilter(req);
 
     // Apply doctor filtering if requested by doctor role or doctorId query param
-    const targetDoctorId = doctorId || (req.user?.role === 'doctor' ? req.user._id : null);
+    const targetDoctorId = req.user?.role === 'doctor' ? req.user._id : doctorId;
     if (targetDoctorId) {
       const doctorFilter = await getDoctorAdmissionFilter(req.user.hospitalId, targetDoctorId);
       query = {
@@ -267,7 +268,11 @@ const getIpdPatientList = async (req, res) => {
 // @access  Private
 const getIpdPatientDetails = async (req, res) => {
   try {
-    const admission = await IpdAdmission.findOne(tenantFilter(req, { _id: req.params.id }))
+    if (!await doctorOwnsAdmission(req, req.params.id)) {
+      return res.status(403).json({ message: 'You are not authorized to access this admission' });
+    }
+    let admissionQuery = tenantFilter(req, { _id: req.params.id });
+    const admission = await IpdAdmission.findOne(admissionQuery)
       .populate('patientId', 'patientName uhid mobile dob gender address aadhaar isMlc')
       .populate('roomId', 'roomType description')
       .populate('bedId', 'bedNumber bedType pricePerDay')
@@ -281,10 +286,13 @@ const getIpdPatientDetails = async (req, res) => {
     const otStatus = await checkAndAutoCompleteIpdOt(admission._id);
     
     // Fetch allergy details from latest completed consultation
-    const latestConsultation = await Consultation.findOne({
+    const latestConsultationQuery = {
       patientId: admission.patientId?._id || admission.patientId,
-      consultationStatus: 'completed'
-    }).sort({ createdAt: -1 });
+      consultationStatus: 'completed',
+      ...(req.user?.role === 'doctor' ? await getDoctorConsultationFilter(req) : {})
+    };
+    const latestConsultation = await Consultation.findOne(tenantFilter(req, latestConsultationQuery))
+      .sort({ createdAt: -1 });
 
     const MlcCase = require('../models/MlcCase');
     const linkedMlc = await MlcCase.findOne({

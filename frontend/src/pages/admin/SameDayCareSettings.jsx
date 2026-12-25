@@ -223,7 +223,7 @@ const SameDayCareSettings = () => {
           <Info className="h-5 w-5 text-orange-500" />
           <h2 className="font-extrabold text-xs text-gray-800 uppercase tracking-wider">Configuration Instructions</h2>
         </div>
-        <div className="grid gap-4 md:grid-cols-3 text-xs">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 text-xs">
           <div className="bg-white p-4 rounded-xl border border-orange-100/50 space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-gray-800 mb-1">
               <FolderHeart className="h-4 w-4 text-orange-500" />
@@ -325,7 +325,7 @@ const SameDayCareSettings = () => {
                     {newSubService.categoryIndex === catIndex ? (
                       <div className="p-4 bg-orange-50/20 border border-orange-100/50 rounded-xl space-y-3">
                         <h5 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Add New Sub-Service</h5>
-                        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                           <div>
                             <input
                               type="text"

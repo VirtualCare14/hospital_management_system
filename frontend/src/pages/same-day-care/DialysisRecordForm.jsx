@@ -442,7 +442,7 @@ const DialysisRecordForm = () => {
             <h2 className="font-extrabold text-gray-800 text-sm uppercase tracking-wide">Patient & Clinical Details</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             {/* Patient Vitals Readonly */}
             <div className="space-y-1 bg-orange-50/20 p-3 rounded-xl border border-orange-100/50">
               <span className="block text-[10px] uppercase font-bold text-orange-600">Patient Details</span>

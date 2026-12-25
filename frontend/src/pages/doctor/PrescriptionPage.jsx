@@ -36,6 +36,8 @@ const calculateQty = (med) => {
 const PrescriptionPage = () => {
   const { patientId } = useParams();
   const [searchParams] = useSearchParams();
+  const editRxId = searchParams.get('editRxId');
+  const returnTo = searchParams.get('returnTo');
   const addMoreMode = searchParams.get('addMore') === 'true';
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -129,10 +131,16 @@ const PrescriptionPage = () => {
           const rxList = Array.isArray(rawRx) ? rawRx : (rawRx ? [rawRx] : []);
           setAllPrescriptions(rxList);
 
-          const prevRx = rxList.find(p => Array.isArray(p.medicines) && p.medicines.length > 0) || rxList[0] || null;
+          const prevRx = editRxId
+            ? rxList.find(p => String(p._id) === String(editRxId)) || null
+            : rxList.find(p => Array.isArray(p.medicines) && p.medicines.length > 0) || rxList[0] || null;
           setPreviousPrescription(prevRx);
 
-          if (addMoreMode && prevRx && prevRx.medicines && prevRx.medicines.length > 0) {
+          if (editRxId && !prevRx) {
+            toast.error('This prescription is not available in your records.');
+          }
+
+          if ((addMoreMode || editRxId) && prevRx && prevRx.medicines && prevRx.medicines.length > 0) {
             const formatted = prevRx.medicines.map(m => ({
               medicine: m.medicine || '',
               dosageForm: m.dosageForm || 'Tablet',
@@ -146,6 +154,7 @@ const PrescriptionPage = () => {
               qty: m.qty || 0
             }));
             setMedicines(formatted);
+            if (editRxId) setLanguage(prevRx.language || 'English');
           }
         }
 
@@ -161,7 +170,7 @@ const PrescriptionPage = () => {
       }
     };
     loadData();
-  }, [patientId, addMoreMode]);
+  }, [patientId, addMoreMode, editRxId]);
 
   const updateMedicine = (index, field, value) => {
     const updated = [...medicines];
@@ -234,6 +243,10 @@ const PrescriptionPage = () => {
   };
 
   const handleSavePrescription = async (navigateOnSuccess = true) => {
+    if (editRxId && !previousPrescription) {
+      toast.error('The selected prescription could not be loaded. Return to the consultation and select it again.');
+      return null;
+    }
     const validMedicines = medicines.filter(m => m.medicine && m.medicine.trim());
     if (validMedicines.length === 0) {
       toast.error("Please add at least one valid medicine name");
@@ -252,10 +265,12 @@ const PrescriptionPage = () => {
         language
       };
 
-      const { data } = await client.post('/prescription/create', payload);
-      toast.success("Prescription saved successfully!");
+      const { data } = editRxId
+        ? await client.put(`/prescription/${editRxId}`, payload)
+        : await client.post('/prescription/create', payload);
+      toast.success(editRxId ? 'Prescription updated and revision saved!' : 'Prescription saved successfully!');
       if (navigateOnSuccess) {
-        navigate('/doctor');
+        navigate(editRxId && returnTo ? `/doctor/completed/${returnTo}` : '/doctor');
       }
       return data;
     } catch (err) {
@@ -398,6 +413,15 @@ const PrescriptionPage = () => {
 
   return (
     <div className="space-y-5 pb-12" autoComplete="off">
+      {editRxId && (
+        <div className="card flex items-center gap-3 border border-orange-200 bg-orange-50 p-4">
+          <History className="h-5 w-5 shrink-0 text-orange-700" />
+          <div>
+            <h2 className="text-sm font-extrabold text-orange-900">Edit Existing Prescription</h2>
+            <p className="text-xs text-orange-800">Saving updates this record and adds a before/after entry to its prescription ledger.</p>
+          </div>
+        </div>
+      )}
       {patient.isDischarged && (
         <div className="card p-4 border border-red-200 bg-red-50/80 flex items-center gap-3">
           <ShieldAlert className="text-red-600 h-6 w-6 shrink-0" />
@@ -411,7 +435,7 @@ const PrescriptionPage = () => {
       )}
 
       {/* Patient Header Banner */}
-      <div className="card p-5 bg-gradient-to-r from-orange-50/80 via-white to-blue-50/40 border border-orange-200/70 shadow-xs">
+      <div className="card p-3 sm:p-5 bg-gradient-to-r from-orange-50/80 via-white to-blue-50/40 border border-orange-200/70 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-orange-600 uppercase tracking-wide">
@@ -425,7 +449,7 @@ const PrescriptionPage = () => {
                 </span>
               )}
             </div>
-            <h1 className="text-2xl font-black text-gray-900 mt-1">{patient.patientName}</h1>
+            <h1 className="text-xl sm:text-2xl font-black text-gray-900 mt-1">{patient.patientName}</h1>
             <p className="text-sm font-semibold text-gray-600 mt-0.5">
               {patient.gender} • {patient.mobile} • <span className="text-orange-700 font-bold">{formatDate(patient.appointmentDate)} ({patient.slot})</span>
             </p>
@@ -446,7 +470,7 @@ const PrescriptionPage = () => {
 
       {/* Follow-Up Patient Previous Medical History Section */}
       {isFollowUpPatient && (
-        <div className="card p-5 bg-gradient-to-r from-purple-50/60 via-white to-indigo-50/40 border border-purple-200 shadow-sm space-y-4">
+        <div className="card p-3 sm:p-5 bg-gradient-to-r from-purple-50/60 via-white to-indigo-50/40 border border-purple-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-purple-100 pb-3">
             <div className="flex items-center gap-2">
               <div className="p-2 bg-purple-100 rounded-lg text-purple-700">
@@ -494,7 +518,7 @@ const PrescriptionPage = () => {
                   <div className="text-[11px] font-black uppercase text-purple-800 flex items-center gap-1">
                     <Stethoscope className="h-3.5 w-3.5" /> Recorded Vitals (Last Visit)
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-gray-700 font-semibold">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2 text-gray-700 font-semibold">
                     <div>Weight: <span className="font-bold text-gray-900">{latestPastConsultation.vitals.weight || '-'} kg</span></div>
                     <div>Height: <span className="font-bold text-gray-900">{latestPastConsultation.vitals.height || '-'} cm</span></div>
                     <div>Temp: <span className="font-bold text-gray-900">{latestPastConsultation.vitals.temperature || '-'} °C</span></div>
@@ -604,17 +628,17 @@ const PrescriptionPage = () => {
       )}
 
       {/* Prescription Medicines Form */}
-      <div className="card p-5 bg-white border border-orange-200/80 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-orange-100 pb-3">
-          <h2 className="text-base font-extrabold text-gray-900 flex items-center gap-2">
+      <div className="card border border-orange-200/80 bg-white p-4 shadow-xs sm:p-5">
+        <div className="mb-3 flex flex-col gap-2 border-b border-orange-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-gray-900">
             <FileText className="h-4 w-4 text-blue-600" />
             Digital Rx / Prescription Medicines
           </h2>
 
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-gray-600">Print Language:</label>
+          <div className="flex items-center gap-2 sm:justify-end">
+            <label className="whitespace-nowrap text-xs font-bold text-gray-600">Print language</label>
             <select 
-              className="input text-xs font-bold text-gray-800 py-1 cursor-pointer"
+              className="input w-auto min-w-32 cursor-pointer py-1.5 text-xs font-bold text-gray-800"
               value={typeof language === 'object' ? language.value : language}
               onChange={(e) => setLanguage(e.target.value)}
             >
@@ -632,26 +656,24 @@ const PrescriptionPage = () => {
         </div>
 
         {/* Medicines List */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {medicines.map((med, index) => (
-            <div key={index} className="p-3 bg-gradient-to-r from-orange-50/40 via-white to-blue-50/30 rounded-xl border border-orange-200/70 space-y-2 relative shadow-2xs">
-              {/* Row 1: Medicine Autocomplete & Stock */}
-              <div className="relative">
-                <div className="flex items-center justify-between mb-0.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase">Medicine Name #{index + 1}</label>
-                  {pharmacyMedicines.length > 0 && (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      Pharmacy Stock Synced
-                    </span>
-                  )}
-                </div>
-                <input 
-                  className="input w-full text-xs font-bold text-gray-900" 
-                  placeholder="Type medicine name (e.g. Paracetamol 500mg)..." 
-                  value={med.medicine} 
-                  onChange={(e) => updateMedicine(index, 'medicine', e.target.value)}
-                  onFocus={() => setActiveMedIndex(index)}
-                />
+            <div key={index} className="rounded-xl border border-orange-200/80 bg-orange-50/30 p-3 shadow-2xs sm:p-3.5">
+              <div className="flex flex-wrap items-end gap-2.5 xl:flex-nowrap">
+                <div className="relative min-w-[180px] flex-1">
+                  <div className="mb-1 flex min-h-4 items-center justify-between gap-2">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-gray-600">Medicine {index + 1}</label>
+                    {pharmacyMedicines.length > 0 && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">Pharmacy stock</span>
+                    )}
+                  </div>
+                  <input
+                    className="input h-9 py-1.5 text-xs font-bold text-gray-900"
+                    placeholder="Search medicine name..."
+                    value={med.medicine}
+                    onChange={(e) => updateMedicine(index, 'medicine', e.target.value)}
+                    onFocus={() => setActiveMedIndex(index)}
+                  />
                 {activeMedIndex === index && medSuggestions.length > 0 && (
                   <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-blue-300 rounded-md shadow-xl z-30 max-h-44 overflow-y-auto">
                     {medSuggestions.map((mObj, mIdx) => (
@@ -667,79 +689,72 @@ const PrescriptionPage = () => {
                     ))}
                   </div>
                 )}
-              </div>
-
-              {/* Row 2: Form, Strength, Dose */}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Form</label>
+                </div>
+                <div className="w-28 shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Form</label>
                   <select 
-                    className="input w-full text-xs font-semibold"
+                    className="input h-9 cursor-pointer py-1.5 text-xs font-semibold"
                     value={med.dosageForm}
                     onChange={(e) => updateMedicine(index, 'dosageForm', e.target.value)}
                   >
                     {['Tablet', 'Syrup', 'Injection', 'Capsule', 'Ointment', 'Eye Drops', 'Drop', 'Cream', 'Gel', 'Powder', 'Lotion', 'Spray'].map(f => <option key={f}>{f}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Strength</label>
+                <div className="w-24 shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Strength</label>
                   <input 
-                    className="input w-full text-xs font-semibold"
-                    placeholder="500mg"
+                    className="input h-9 py-1.5 text-xs font-semibold"
+                    placeholder="e.g. 500 mg"
                     value={med.strength}
                     onChange={(e) => updateMedicine(index, 'strength', e.target.value)}
                   />
                 </div>
-                <div>
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Dose</label>
+                <div className="w-16 shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Dose</label>
                   <input 
-                    className="input w-full text-xs font-semibold"
-                    placeholder="1"
+                    className="input h-9 py-1.5 text-xs font-semibold"
+                    placeholder="e.g. 1 tablet"
                     value={med.dose}
                     onChange={(e) => updateMedicine(index, 'dose', e.target.value)}
                   />
                 </div>
-              </div>
-
-              {/* Row 3: Timings (M/A/N) & Duration & Instructions */}
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-5">
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Timings (M-A-N)</label>
-                  <div className="flex items-center gap-1">
+                <div className="shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Timing (M-A-N)</label>
+                  <div className="flex h-9 items-center gap-2 rounded-lg border border-gray-300 bg-gray-50 px-2">
                     <button
                       type="button"
                       onClick={() => toggleTiming(index, 'morning')}
-                      className={`flex-1 text-xs font-black py-1 rounded-md border transition-all cursor-pointer ${
-                        med.morning ? 'bg-orange-500 text-white border-orange-600 shadow-2xs' : 'bg-gray-100 text-gray-400 border-gray-200'
+                      className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-bold cursor-pointer ${
+                        med.morning ? 'text-orange-700' : 'text-gray-500'
                       }`}
                     >
-                      M
+                      <span className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${med.morning ? 'border-orange-600 bg-orange-500 text-white' : 'border-gray-300 bg-white'}`}>{med.morning ? '✓' : ''}</span>M
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleTiming(index, 'afternoon')}
-                      className={`flex-1 text-xs font-black py-1 rounded-md border transition-all cursor-pointer ${
-                        med.afternoon ? 'bg-orange-500 text-white border-orange-600 shadow-2xs' : 'bg-gray-100 text-gray-400 border-gray-200'
+                      className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-bold cursor-pointer ${
+                        med.afternoon ? 'text-orange-700' : 'text-gray-500'
                       }`}
                     >
-                      A
+                      <span className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${med.afternoon ? 'border-orange-600 bg-orange-500 text-white' : 'border-gray-300 bg-white'}`}>{med.afternoon ? '✓' : ''}</span>A
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleTiming(index, 'night')}
-                      className={`flex-1 text-xs font-black py-1 rounded-md border transition-all cursor-pointer ${
-                        med.night ? 'bg-orange-500 text-white border-orange-600 shadow-2xs' : 'bg-gray-100 text-gray-400 border-gray-200'
+                      className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-bold cursor-pointer ${
+                        med.night ? 'text-orange-700' : 'text-gray-500'
                       }`}
                     >
-                      N
+                      <span className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${med.night ? 'border-orange-600 bg-orange-500 text-white' : 'border-gray-300 bg-white'}`}>{med.night ? '✓' : ''}</span>N
                     </button>
                   </div>
                 </div>
 
-                <div className="col-span-3">
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Days</label>
+                <div className="w-16 shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Days</label>
                   <input 
-                    className="input w-full text-xs font-semibold"
+                    className="input h-9 py-1.5 text-xs font-semibold"
                     placeholder="Days"
                     type="number"
                     value={med.duration}
@@ -747,31 +762,31 @@ const PrescriptionPage = () => {
                   />
                 </div>
 
-                <div className="col-span-4">
-                  <label className="text-[10px] font-bold text-gray-500 block mb-0.5">Total Qty</label>
-                  <div className="input w-full text-xs font-black text-gray-900 bg-gray-100 flex items-center justify-center">
-                    {calculateQty(med)} units
+                <div className="w-16 shrink-0">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Total qty</label>
+                  <div className="flex h-9 items-center justify-center rounded-xl border border-gray-200 bg-gray-100 px-2 text-xs font-black text-gray-900">
+                    {calculateQty(med)}
                   </div>
                 </div>
-              </div>
-
-              <div>
+                <div className="min-w-[170px] flex-1">
+                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Special instructions</label>
                 <input 
-                  className="input w-full text-xs"
-                  placeholder="Special Instructions / Remarks (e.g. After food)..."
+                  className="input h-9 py-1.5 text-xs"
+                  placeholder="e.g. After food"
                   value={med.remarks}
                   onChange={(e) => updateMedicine(index, 'remarks', e.target.value)}
                 />
-              </div>
-
-              <div className="flex justify-end pt-1">
+                </div>
+                <div className="shrink-0 pb-0.5">
                 <button 
                   type="button" 
-                  className="text-xs font-bold text-red-600 hover:text-red-700 flex items-center gap-1 cursor-pointer"
+                  className="rounded-lg border border-red-200 p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-800 cursor-pointer"
+                  title="Remove medicine row"
                   onClick={() => removeMedicineRow(index)}
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Remove Item
+                  <Trash2 className="h-4 w-4" />
                 </button>
+              </div>
               </div>
             </div>
           ))}
@@ -779,7 +794,7 @@ const PrescriptionPage = () => {
 
         <button 
           type="button" 
-          className="btn-secondary w-full py-2 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+          className="btn-secondary mt-3 w-full py-2 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
           onClick={addMedicineRow}
         >
           <Plus className="h-4 w-4 text-orange-600" /> Add Another Medicine
@@ -787,7 +802,7 @@ const PrescriptionPage = () => {
       </div>
 
       {/* Save & Print Action Buttons */}
-      <div className="card p-5 bg-white border border-gray-200/80 shadow-md space-y-3">
+      <div className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-md space-y-3">
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <button
             type="button"
@@ -796,7 +811,7 @@ const PrescriptionPage = () => {
             disabled={saving || patient.isDischarged}
           >
             <Save className="h-4 w-4" />
-            {saving ? 'Saving...' : 'Save Digital Prescription'}
+            {saving ? 'Saving...' : (editRxId ? 'Update Prescription' : 'Save Digital Prescription')}
           </button>
 
           <button

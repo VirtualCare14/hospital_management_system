@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Search, Bed, RefreshCw, Eye, MoreVertical } from 'lucide-react';
 import toast from 'react-hot-toast';
 import client from '../../api/client';
@@ -9,7 +9,9 @@ import PaginationFooter from '../../components/PaginationFooter';
 import { formatUhid } from '../../utils/uhid';
 
 const DoctorIpdPatients = () => {
+  const navigate = useNavigate();
   const [admissions, setAdmissions] = useState([]);
+  const [pendingReferrals, setPendingReferrals] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState(null);
@@ -33,7 +35,11 @@ const DoctorIpdPatients = () => {
   const fetchAdmissions = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await client.get(`/ipd/patients?status=Admitted&search=${encodeURIComponent(search)}&page=${currentPage}&limit=${pageSize}`);
+      const [{ data }, { data: referralData }] = await Promise.all([
+        client.get(`/ipd/patients?status=Admitted&search=${encodeURIComponent(search)}&page=${currentPage}&limit=${pageSize}`),
+        client.get('/ipd/referrals?status=Pending&mine=true')
+      ]);
+      setPendingReferrals(Array.isArray(referralData) ? referralData : []);
       if (Array.isArray(data)) {
         setAdmissions(data);
         setTotalRecords(data.length);
@@ -46,6 +52,7 @@ const DoctorIpdPatients = () => {
     } catch (err) {
       toast.error('Failed to load active IPD patients');
       setAdmissions([]);
+      setPendingReferrals([]);
       setTotalRecords(0);
       setTotalPages(1);
     } finally {
@@ -77,6 +84,16 @@ const DoctorIpdPatients = () => {
           />
         </div>
       </div>
+
+      {pendingReferrals.length > 0 && (
+        <section className="card overflow-hidden border border-blue-100 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100 bg-blue-50/50 p-4">
+            <div><h2 className="flex items-center gap-2 text-sm font-extrabold text-gray-900"><Bed className="h-4 w-4 text-blue-600" /> Pending IPD referrals</h2><p className="mt-1 text-xs text-gray-500">Sent to IPD and awaiting admission by the IPD team.</p></div>
+            <span className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-bold text-blue-700">{pendingReferrals.length} pending</span>
+          </div>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-gray-50 text-[10px] font-bold uppercase text-gray-600"><tr><th className="p-3 pl-4">Patient</th><th className="p-3">UHID</th><th className="p-3">Referred</th><th className="p-3">Referral notes</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y divide-gray-100">{pendingReferrals.map(referral => <tr key={referral._id}><td className="p-3 pl-4 font-bold text-gray-800">{referral.patientName}</td><td className="p-3 font-mono text-xs text-orange-700">{formatUhid(referral.uhid)}</td><td className="p-3 text-xs text-gray-600">{new Date(referral.referredAt).toLocaleDateString('en-IN')}</td><td className="max-w-md p-3 text-xs text-gray-600">{referral.notes || referral.diagnosis || '—'}</td><td className="p-3"><span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">Awaiting admission</span></td></tr>)}</tbody></table></div>
+        </section>
+      )}
 
       <div className="card overflow-visible">
         <div className="overflow-x-auto">
@@ -113,7 +130,20 @@ const DoctorIpdPatients = () => {
                     ? Math.floor((new Date() - new Date(patient.dob)) / (365.25 * 24 * 60 * 60 * 1000))
                     : 'N/A';
                   return (
-                    <tr key={adm._id} className="hover:bg-orange-50/20 transition-colors">
+                    <tr
+                      key={adm._id}
+                      onClick={() => navigate(`/ipd/patient/${adm._id}`)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          navigate(`/ipd/patient/${adm._id}`);
+                        }
+                      }}
+                      role="link"
+                      tabIndex={0}
+                      title="Open complete IPD patient details and status"
+                      className="cursor-pointer transition-colors hover:bg-orange-50/70 focus:bg-orange-50/70 focus:outline-none"
+                    >
                       <td className="p-3 pl-4 font-bold text-gray-800">{patient.patientName}</td>
                       <td className="p-3 font-mono text-xs font-bold text-orange-700">{formatUhid(patient.uhid)}</td>
                       <td className="p-3 font-mono text-xs font-semibold text-gray-600">{adm.ipdNumber}</td>
@@ -143,7 +173,7 @@ const DoctorIpdPatients = () => {
                           <div className={`absolute right-3 ${idx >= admissions.length - 2 && admissions.length > 2 ? 'bottom-full mb-1' : 'top-10'} z-50 w-44 bg-white rounded-2xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left`}>
                             <Link 
                               to={`/doctor/ipd-chart/${adm._id}`}
-                              onClick={() => setActiveMenuId(null)}
+                              onClick={(event) => { event.stopPropagation(); setActiveMenuId(null); }}
                               className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
                             >
                               <Eye className="h-3.5 w-3.5 text-orange-500" /> Medication Chart

@@ -860,7 +860,7 @@ const IpdMedicationChartContent = ({ admissionId }) => {
       {/* Demographics Header Card (Shows details if rendered standalone/embedded) */}
       <div className="card p-5 bg-gradient-to-br from-orange-50/50 to-white border border-orange-150 rounded-2xl">
         <div className="flex items-start gap-4">
-          <div className="flex-1 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-y-3 gap-x-6 text-sm">
+          <div className="flex-1 grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-y-3 gap-x-6 text-sm">
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">Patient Name</span>
               <span className="font-extrabold text-gray-900">{patient.patientName || 'N/A'}</span>

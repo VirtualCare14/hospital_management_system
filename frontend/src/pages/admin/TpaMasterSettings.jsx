@@ -604,7 +604,7 @@ const TpaMasterSettings = () => {
         <div className="space-y-4">
           {/* Filters Card */}
           <div className="card p-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Search */}
               <div className="md:col-span-2 relative">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -870,7 +870,7 @@ const TpaMasterSettings = () => {
         <div className="space-y-4">
           {/* Filters Card */}
           <div className="card p-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Search */}
               <div className="md:col-span-2 relative">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -1392,7 +1392,7 @@ const TpaMasterSettings = () => {
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 mb-2.5">
                     Operations & Tax Details
                   </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div>
                       <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">
                         Settlement TAT (Days)
@@ -1453,7 +1453,7 @@ const TpaMasterSettings = () => {
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 mb-2.5">
                     Address & Notes
                   </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="md:col-span-3">
                       <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">
                         Registered Address
@@ -1825,7 +1825,7 @@ const TpaMasterSettings = () => {
                       <span>No active insurance companies registered yet. Create active insurers in Tab 1 first.</span>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-44 overflow-y-auto p-2 border border-orange-100 rounded-2xl bg-orange-50/20 custom-scrollbar">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto p-2 border border-orange-100 rounded-2xl bg-orange-50/20 custom-scrollbar">
                       {activeInsurersList.map(insurer => {
                         const isChecked = tpaForm.associatedInsurers.includes(insurer._id);
                         return (
@@ -1894,7 +1894,7 @@ const TpaMasterSettings = () => {
                   <h4 className="text-xs font-extrabold uppercase tracking-wider text-orange-600 mb-2.5">
                     Address & Notes
                   </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="md:col-span-3">
                       <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-gray-500">
                         Office Address

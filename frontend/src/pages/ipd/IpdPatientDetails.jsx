@@ -830,7 +830,7 @@ const IpdPatientDetails = () => {
 
       {/* TAB: Patient Info */}
       {activeTab === 'patient-info' && (
-        <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div className="card p-5 space-y-4">
             <div className="flex items-center gap-2 border-b border-orange-100 pb-3"><User className="h-5 w-5 text-orange-500" /><h3 className="font-extrabold text-gray-900">Patient Information</h3></div>
             <div className="grid grid-cols-2 gap-4 text-sm">
@@ -860,7 +860,7 @@ const IpdPatientDetails = () => {
                 <Bed className="h-5 w-5 text-orange-500" />
                 <h3 className="font-extrabold text-gray-900">Bed Information</h3>
               </div>
-              {admission.status !== 'Discharged' && (
+              {admission.status !== 'Discharged' && userRole !== 'doctor' && (
                 <button
                   onClick={handleOpenChangeBedModal}
                   className="btn-secondary text-xs py-1 px-2.5 flex items-center gap-1 text-orange-600 border-orange-200 hover:bg-orange-50 cursor-pointer"

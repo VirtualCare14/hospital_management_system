@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Patient = require('../models/Patient');
 const Visit = require('../models/Visit');
+const { doctorOwnsPatient, getDoctorVisitFilter, getDoctorConsultationFilter } = require('../utils/doctorAccess');
 const User = require('../models/User');
 const Hospital = require('../models/Hospital');
 const HospitalSettings = require('../models/HospitalSettings');
@@ -807,9 +808,15 @@ const getPatients = async (req, res) => {
 
     // Role-based filtering
     if (req.user.role === 'doctor') {
-      const doctorVisits = await Visit.find(tenantQuery(req, { doctorId: req.user._id }))
+      const doctorVisits = await Visit.find(tenantQuery(req, await getDoctorVisitFilter(req)))
         .select('patientId');
-      const patientIds = [...new Set(doctorVisits.map(v => v.patientId.toString()))];
+      const pendingIpdPatientIds = await require('../models/IpdReferral').distinct('patientId', tenantQuery(req, {
+        referredByDoctor: req.user._id,
+        status: 'Pending'
+      }));
+      const pendingIpdPatientIdSet = new Set(pendingIpdPatientIds.map(id => String(id)));
+      const patientIds = [...new Set(doctorVisits.map(v => v.patientId.toString()))]
+        .filter(id => !pendingIpdPatientIdSet.has(id));
       query = { ...query, _id: { $in: patientIds } };
     } else if (req.user.role === 'clinic') {
       const clinicPatientIds = await getClinicPatientIds(req);
@@ -827,7 +834,7 @@ const getPatients = async (req, res) => {
 
       if (req.user.role === 'doctor') {
         sdtQuery.assignedStaffId = req.user._id;
-        visitQuery.doctorId = req.user._id;
+        visitQuery = { $and: [visitQuery, await getDoctorVisitFilter(req)] };
       }
 
       const sdtPatientIds = await SameDayTreatment.find(sdtQuery).distinct('patientId');
@@ -883,7 +890,8 @@ const getPatients = async (req, res) => {
         } else if (isMlcFlagged) {
           mlcDocStatus = 'Documentation Pending';
         }
-        const latestVisit = await Visit.findOne(tenantQuery(req, { patientId: pat._id }))
+        const latestVisitQuery = { patientId: pat._id, ...(req.user.role === 'doctor' ? await getDoctorVisitFilter(req) : {}) };
+        const latestVisit = await Visit.findOne(tenantQuery(req, latestVisitQuery))
           .populate('doctorId', 'doctorName username department opdFees')
           .populate('createdBy', 'username doctorName role')
           .sort({ createdAt: -1 });
@@ -971,15 +979,13 @@ const getPatientById = async (req, res) => {
     }
 
     if (req.user.role === 'doctor') {
-      const doctorVisit = await Visit.findOne(
-        tenantQuery(req, { patientId: patient._id, doctorId: req.user._id })
-      );
-      if (!doctorVisit) {
+      if (!await doctorOwnsPatient(req, patient._id)) {
         return res.status(403).json({ message: 'You are not authorized to access this patient' });
       }
     }
 
-    const latestVisit = await Visit.findOne(tenantQuery(req, { patientId: patient._id }))
+    const latestVisitQuery = { patientId: patient._id, ...(req.user.role === 'doctor' ? await getDoctorVisitFilter(req) : {}) };
+    const latestVisit = await Visit.findOne(tenantQuery(req, latestVisitQuery))
       .populate('doctorId', 'doctorName username department')
       .populate('createdBy', 'username doctorName role')
       .sort({ createdAt: -1 });
@@ -1041,7 +1047,11 @@ const getPatientById = async (req, res) => {
 // @access  Private
 const getPatientVisits = async (req, res) => {
   try {
-    const visits = await Visit.find(tenantQuery(req, { patientId: req.params.id }))
+    if (!await doctorOwnsPatient(req, req.params.id)) {
+      return res.status(403).json({ message: 'You are not authorized to access this patient' });
+    }
+    const visitsQuery = { patientId: req.params.id, ...(req.user.role === 'doctor' ? await getDoctorVisitFilter(req) : {}) };
+    const visits = await Visit.find(tenantQuery(req, visitsQuery))
       .populate('doctorId', 'doctorName username department')
       .sort({ createdAt: -1 });
 
@@ -1691,17 +1701,24 @@ const getPatientWithPrescription = async (req, res) => {
       return res.status(404).json({ message: 'Patient not found' });
     }
 
-    const latestVisit = await Visit.findOne(tenantQuery(req, { patientId: req.params.id }))
+    if (!await doctorOwnsPatient(req, patient._id)) {
+      return res.status(403).json({ message: 'You are not authorized to access this patient' });
+    }
+
+    const latestVisitQuery = { patientId: req.params.id, ...(req.user.role === 'doctor' ? await getDoctorVisitFilter(req) : {}) };
+    const latestVisit = await Visit.findOne(tenantQuery(req, latestVisitQuery))
       .populate('doctorId', 'doctorName username department')
       .sort({ createdAt: -1 });
 
     const Prescription = require('../models/Prescription');
     const Consultation = require('../models/Consultation');
 
-    const prescription = await Prescription.findOne(tenantQuery(req, { patientId: req.params.id }))
+    const prescriptionQuery = { patientId: req.params.id, ...(req.user.role === 'doctor' ? { $or: [{ doctorId: req.user._id }, { prescribedBy: req.user._id }] } : {}) };
+    const prescription = await Prescription.findOne(tenantQuery(req, prescriptionQuery))
       .sort({ createdAt: -1 });
 
-    const consultation = await Consultation.findOne(tenantQuery(req, { patientId: req.params.id }))
+    const consultationQuery = { patientId: req.params.id, ...(req.user.role === 'doctor' ? await getDoctorConsultationFilter(req) : {}) };
+    const consultation = await Consultation.findOne(tenantQuery(req, consultationQuery))
       .sort({ createdAt: -1 });
 
     const prescriptionData = prescription ? {
