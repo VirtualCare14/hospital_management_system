@@ -1,4 +1,5 @@
 const HospitalSettings = require('../models/HospitalSettings');
+const Hospital = require('../models/Hospital');
 const { v2: cloudinary } = require('cloudinary');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -17,8 +18,16 @@ const getHospitalSettings = asyncHandler(async (req, res) => {
     let settings = null;
     if (req.user && req.user.hospitalId) {
       settings = await HospitalSettings.findOne({ hospitalId: req.user.hospitalId });
-    }
-    if (!settings) {
+      if (!settings) {
+        const hospitalDoc = await Hospital.findById(req.user.hospitalId).select('name');
+        return res.status(200).json({
+          exists: false,
+          data: hospitalDoc?.name
+            ? { hospitalId: req.user.hospitalId, hospitalName: hospitalDoc.name }
+            : null
+        });
+      }
+    } else {
       settings = await HospitalSettings.findOne({});
     }
     
@@ -28,10 +37,16 @@ const getHospitalSettings = asyncHandler(async (req, res) => {
         data: null
       });
     }
-    
+
+    const outData = settings.toObject ? settings.toObject() : { ...settings };
+    if (!outData.hospitalName && req.user?.hospitalId) {
+      const hospitalDoc = await Hospital.findById(req.user.hospitalId).select('name');
+      if (hospitalDoc?.name) outData.hospitalName = hospitalDoc.name;
+    }
+
     res.status(200).json({
       exists: true,
-      data: settings
+      data: outData
     });
   } catch (error) {
     console.error('Get Hospital Settings Error:', error);
@@ -51,7 +66,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       gstEnabled, gstPercentage, gstRules,
       discountEnabled, discountReasons,
       discountPercentage, discountFixedAmount, patientSpecificDiscounts,
-      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, dueModificationEnabled, allowInvoiceEdit,
+      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, dueModificationEnabled,
       medicationGracePeriod, medicationMissedThreshold,
       letterheadImageUrl, letterheadImagePublicId, letterheadHeaderHeight, letterheadFooterHeight,
       useSystemLetterhead,
@@ -136,7 +151,6 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       accessDiscount: accessDiscount !== undefined ? Boolean(accessDiscount) : false,
       receptionSeePatientDue: receptionSeePatientDue !== undefined ? Boolean(receptionSeePatientDue) : false,
       dueModificationEnabled: dueModificationEnabled !== undefined ? Boolean(dueModificationEnabled) : false,
-      allowInvoiceEdit: allowInvoiceEdit !== undefined ? Boolean(allowInvoiceEdit) : false,
       medicationGracePeriod: medicationGracePeriod !== undefined ? Number(medicationGracePeriod) : 30,
       medicationMissedThreshold: medicationMissedThreshold !== undefined ? Number(medicationMissedThreshold) : 60
     };
@@ -151,8 +165,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
         { key: 'patientSpecificDiscounts', label: 'Patient Specific Discount Rules' },
         { key: 'gstEnabled', label: 'GST Active Status' },
         { key: 'gstPercentage', label: 'GST Percentage Rate' },
-        { key: 'accessDiscount', label: 'Direct Access Discount Permission' },
-        { key: 'allowInvoiceEdit', label: 'Edit Finalized Invoice Permission' }
+        { key: 'accessDiscount', label: 'Direct Access Discount Permission' }
       ];
 
       fieldsToCheck.forEach(field => {

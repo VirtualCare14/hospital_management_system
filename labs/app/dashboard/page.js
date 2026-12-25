@@ -54,12 +54,15 @@ import {
   Smartphone,
   ShieldCheck,
   Mail,
+  MessageCircle,
+  Send,
   Building,
   HelpCircle
 } from 'lucide-react';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import api from '../../lib/api';
+import { generateLabReportPdf, triggerPdfDownload } from '../../lib/labReportPdf';
 import { useToast } from '../../context/ToastContext';
 
 const STANDARD_MORPHOLOGY_TEMPLATES = {
@@ -369,12 +372,98 @@ function DashboardContent() {
   const [printModalTestFilter, setPrintModalTestFilter] = useState('all');
   const [showReportSavedModal, setShowReportSavedModal] = useState(false);
   const [savedReportRequest, setSavedReportRequest] = useState(null);
+  const [shareReportModal, setShareReportModal] = useState(null); // { channel: 'whatsapp' | 'email', reportReq }
+  const [shareRecipientInput, setShareRecipientInput] = useState('');
+  const [usePatientContact, setUsePatientContact] = useState(true);
+
+  const normalizeLabWhatsAppNumber = (phone) => {
+    const raw = String(phone || '').trim();
+    if (!raw) return null;
+    let digits = raw.replace(/[^\d+]/g, '');
+    if (digits.startsWith('+')) {
+      digits = digits.slice(1).replace(/\D/g, '');
+    } else {
+      digits = digits.replace(/\D/g, '');
+      if (digits.startsWith('00')) digits = digits.slice(2);
+      if (digits.length === 10) digits = `91${digits}`;
+      else if (digits.length === 11 && digits.startsWith('0')) digits = `91${digits.slice(1)}`;
+    }
+    return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  };
+
+  const buildLabReportShareText = (reportReq) => {
+    if (!reportReq) return '';
+    const p = reportReq.patientId || {};
+    const hospName = hospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Hospital Lab';
+    const testsArr = Array.isArray(reportReq.tests)
+      ? reportReq.tests
+      : (typeof reportReq.tests === 'string' ? reportReq.tests.split(',').map(t => t.trim()).filter(Boolean) : []);
+    const params = Array.isArray(reportReq.report?.parameters) ? reportReq.report.parameters : [];
+    const reportDate = reportReq.report?.reportedDate || new Date(reportReq.report?.completionDate || reportReq.createdAt || Date.now()).toLocaleDateString('en-IN');
+
+    const lines = [
+      `*${hospName} — Lab Report*`,
+      `Patient: ${p.patientName || 'Patient'}${p.uhid ? ` (UHID: ${p.uhid})` : ''}`,
+      `Lab ID: #LAB${reportReq.labId || ''}`,
+      `Date: ${reportDate}`,
+      testsArr.length > 0 ? `Tests: ${testsArr.join(', ')}` : ''
+    ].filter(Boolean);
+
+    if (params.length > 0) {
+      lines.push('', '*Results:*');
+      params.slice(0, 25).forEach((pr) => {
+        const val = `${pr.value ?? '-'}${pr.unit ? ` ${pr.unit}` : ''}`;
+        const ref = pr.referenceRange ? ` (Ref: ${pr.referenceRange})` : '';
+        lines.push(`• ${pr.displayName || pr.name}: ${val}${ref}`);
+      });
+    }
+
+    if (reportReq.report?.remarks) {
+      lines.push('', `Remarks: ${reportReq.report.remarks}`);
+    }
+    if (reportReq.report?.advice) {
+      lines.push(`Advice: ${reportReq.report.advice}`);
+    }
+    return lines.join('\n');
+  };
+
+  const openShareReportModal = (reportReq) => {
+    if (!reportReq) return;
+    const p = reportReq.patientId || {};
+    const defaultVal = p.whatsappNumber || p.mobile || p.phone || '';
+    setUsePatientContact(Boolean(defaultVal));
+    setShareRecipientInput(defaultVal);
+    setShareReportModal({ channel: 'whatsapp', reportReq });
+  };
+
+  const handleConfirmShareReport = async () => {
+    if (!shareReportModal) return;
+    const { reportReq } = shareReportModal;
+    const p = reportReq.patientId || {};
+    const patientVal = p.whatsappNumber || p.mobile || p.phone || '';
+    const target = (usePatientContact && patientVal ? patientVal : shareRecipientInput).trim();
+    const hospName = hospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Hospital Lab';
+    const pdfCaption = `Hello ${p.patientName || 'Patient'}, please find your Lab Report PDF (#LAB${reportReq.labId || ''}) from ${hospName} attached.`;
+
+    const normalized = normalizeLabWhatsAppNumber(target);
+    if (!normalized) {
+      showToast('Please enter a valid WhatsApp number (10 digits or with country code).', 'error');
+      return;
+    }
+    const { blob, filename } = generateLabReportPdf({ reportReq, hospitalSettings, user });
+    triggerPdfDownload(blob, filename);
+    const url = `https://wa.me/${normalized}?text=${encodeURIComponent(pdfCaption)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    showToast(`PDF downloaded (${filename}). Attach & send it in the opened WhatsApp chat.`, 'success');
+    setShareReportModal(null);
+  };
 
   // Field Edit Mode & Interpretation Printing States
   const [isEditLayoutMode, setIsEditLayoutMode] = useState(false);
   const [skippedParameters, setSkippedParameters] = useState({});
   const [customFieldDisplayNames, setCustomFieldDisplayNames] = useState({});
   const [printInterpretation, setPrintInterpretation] = useState(true);
+  const [printLetterheadMode, setPrintLetterheadMode] = useState('system'); // 'system' | 'preprinted' | 'photo'
 
   // Payment Collection Modal State
   const [selectedBillForPayment, setSelectedBillForPayment] = useState(null);
@@ -1118,8 +1207,9 @@ Clinical Interpretation:
     return found || null;
   };
 
-  const handlePrintReport = (reportData, filterTest = 'all') => {
+  const handlePrintReport = (reportData, filterTest = 'all', letterheadModeOverride = null) => {
     if (!reportData) return;
+    const activeLhMode = letterheadModeOverride || printLetterheadMode || 'system';
     const patient = reportData.patientId || {};
     let ageStr = '—';
     if (patient.age) {
@@ -1283,10 +1373,14 @@ Clinical Interpretation:
       return result;
     };
     
-    // Complete Hospital Details from Admin Settings
-    const hospName = hospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Aman Hospital';
-    const hospHeading = hospitalSettings?.hospitalHeading || '';
-    const hospAddress = hospitalSettings?.address || '';
+    // Complete Hospital Details from Admin Settings (tenant-safe)
+    const activeHospitalSettings =
+      hospitalSettings && (!user?.hospitalId || !hospitalSettings.hospitalId || String(hospitalSettings.hospitalId) === String(user.hospitalId))
+        ? hospitalSettings
+        : null;
+    const hospName = activeHospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Hospital';
+    const hospHeading = activeHospitalSettings?.hospitalHeading || '';
+    const hospAddress = activeHospitalSettings?.address || '';
     
     const contactNumbers = [];
     if (Array.isArray(hospitalSettings?.mobileNumbers)) {
@@ -1311,11 +1405,29 @@ Clinical Interpretation:
     const hospGst = hospitalSettings?.gstNumber || '';
     const hospLogo = hospitalSettings?.logoUrl || '';
 
+    const lhPhotoUrl = activeHospitalSettings?.letterheadImageUrl || '';
+    const customLhRawUrl = activeHospitalSettings?.customLetterheadUrl || '';
+    const customLhImgUrl = customLhRawUrl ? customLhRawUrl.replace(/\.pdf(\?.*)?$/i, '.png$1') : '';
+    const isCustomBgPrint = activeLhMode === 'photo' && !lhPhotoUrl && Boolean(customLhImgUrl);
+    const hasCustomDims = activeHospitalSettings?.customLetterheadHeaderHeight !== undefined;
+    const customHeaderMm = Number(activeHospitalSettings?.customLetterheadHeaderHeight ?? 45);
+    const customFooterMm = Number(activeHospitalSettings?.customLetterheadFooterHeight ?? 30);
+    const customLeftMm = Number(activeHospitalSettings?.customLetterheadLeftMargin ?? 12);
+    const customRightMm = Number(activeHospitalSettings?.customLetterheadRightMargin ?? 12);
+    const lhHeaderCm = activeHospitalSettings?.letterheadHeaderHeight || 4.6;
+    const lhFooterCm = activeHospitalSettings?.letterheadFooterHeight || 0;
     let letterheadHtml = '';
-    if (hospitalSettings?.letterheadImageUrl) {
+    if (isCustomBgPrint) {
+      letterheadHtml = '';
+    } else if (activeLhMode === 'preprinted') {
+      const preHeaderStyle = hasCustomDims ? `height: ${customHeaderMm}mm;` : `height: ${lhHeaderCm}cm;`;
       letterheadHtml = `
-        <div style="height: ${hospitalSettings.letterheadHeaderHeight || 4.6}cm; width: 100%; overflow: hidden; margin-bottom: 12px;">
-          <img src="${hospitalSettings.letterheadImageUrl}" style="width: 100%; height: 100%; object-fit: fill;" />
+        <div style="${preHeaderStyle} width: 100%; margin-bottom: 12px;"></div>
+      `;
+    } else if (activeLhMode === 'photo' && lhPhotoUrl) {
+      letterheadHtml = `
+        <div style="height: ${lhHeaderCm}cm; width: 100%; overflow: hidden; margin-bottom: 12px;">
+          <img src="${lhPhotoUrl}" style="width: 100%; height: 100%; object-fit: fill;" />
         </div>
       `;
     } else {
@@ -1591,19 +1703,24 @@ Clinical Interpretation:
             .report-page {
               page-break-after: always !important;
               break-after: page !important;
-              min-height: 100vh;
+              min-height: 297mm;
+              position: relative;
               box-sizing: border-box;
               background: #ffffff;
+              ${isCustomBgPrint ? `background-image: url('${customLhImgUrl}'); background-size: 100% 100%; background-repeat: no-repeat;` : ''}
             }
             .report-page:last-child {
               page-break-after: auto !important;
               break-after: auto !important;
             }
             .container {
-              padding: 0 24px 24px 24px;
-              padding-top: ${hospitalSettings?.letterheadImageUrl ? `${hospitalSettings.letterheadHeaderHeight || 0}cm` : '10px'};
-              padding-bottom: ${hospitalSettings?.letterheadImageUrl ? `${hospitalSettings.letterheadFooterHeight || 0}cm` : '10px'};
-              max-width: 800px;
+              padding: ${isCustomBgPrint
+                ? `${customHeaderMm}mm ${customRightMm}mm ${customFooterMm}mm ${customLeftMm}mm`
+                : activeLhMode === 'preprinted' && hasCustomDims
+                  ? `10px ${customRightMm}mm ${customFooterMm}mm ${customLeftMm}mm`
+                  : '10px 24px 24px 24px'};
+              padding-bottom: ${isCustomBgPrint || (activeLhMode === 'preprinted' && hasCustomDims) ? `${customFooterMm}mm` : (activeLhMode === 'preprinted' || activeLhMode === 'photo' ? `${lhFooterCm}cm` : '10px')};
+              max-width: ${isCustomBgPrint ? 'none' : '800px'};
               margin: 0 auto;
               box-sizing: border-box;
             }
@@ -3373,6 +3490,24 @@ Clinical Interpretation:
         payload.reportStatus = 'Signed off';
       }
 
+      if (String(selectedRequest._id || '').startsWith('req_demo_')) {
+        const demoSaved = {
+          ...selectedRequest,
+          reportStatus: 'Signed off',
+          status: 'completed',
+          report: {
+            ...(selectedRequest.report || {}),
+            ...payload,
+            completionDate: new Date().toISOString()
+          }
+        };
+        setShowReportEntryView(false);
+        setSelectedRequest(null);
+        setSavedReportRequest(demoSaved);
+        setShowReportSavedModal(true);
+        return;
+      }
+
       const endpoint = (statusToSet === 'completed' || statusToSet === 'signed_off')
         ? `/lab/requests/${selectedRequest._id}/report-generate`
         : `/lab/requests/${selectedRequest._id}/report-draft`;
@@ -3490,6 +3625,104 @@ Clinical Interpretation:
     return (
       <>
         {/* Report Saved Options Modal (Print/Preview/Download) */}
+        {/* SHARE REPORT VIA WHATSAPP MODAL */}
+        {shareReportModal && (() => {
+          const p = shareReportModal.reportReq?.patientId || {};
+          const patientContact = p.whatsappNumber || p.mobile || p.phone || '';
+          return (
+            <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+              <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <MessageCircle className="w-4.5 h-4.5 text-emerald-600" />
+                    <span>Send Lab Report via WhatsApp</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShareReportModal(null)}
+                    className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
+                  <p><strong className="text-slate-800">Patient:</strong> {p.patientName || 'Patient'} {p.uhid ? `(${p.uhid})` : ''}</p>
+                  <p><strong className="text-slate-800">Lab ID:</strong> #LAB{shareReportModal.reportReq?.labId || ''}</p>
+                  <p className="text-[11px] text-slate-500">
+                    Generates &amp; downloads the Lab Report PDF and opens your logged-in WhatsApp Web / Desktop to send it.
+                  </p>
+                </div>
+
+                {patientContact && (
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="shareTargetMode"
+                        checked={usePatientContact}
+                        onChange={() => {
+                          setUsePatientContact(true);
+                          setShareRecipientInput(patientContact);
+                        }}
+                        className="text-orange-500 cursor-pointer"
+                      />
+                      <span>Use patient&apos;s WhatsApp/Mobile: <strong className="text-slate-900">{patientContact}</strong></span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="shareTargetMode"
+                        checked={!usePatientContact}
+                        onChange={() => {
+                          setUsePatientContact(false);
+                          setShareRecipientInput('');
+                        }}
+                        className="text-orange-500 cursor-pointer"
+                      />
+                      <span>Send to a different WhatsApp number</span>
+                    </label>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    WhatsApp Number *
+                  </label>
+                  <input
+                    type="tel"
+                    value={usePatientContact && patientContact ? patientContact : shareRecipientInput}
+                    onChange={(e) => {
+                      if (usePatientContact) setUsePatientContact(false);
+                      setShareRecipientInput(e.target.value);
+                    }}
+                    placeholder="Enter 10-digit WhatsApp number (e.g. 9876543210)"
+                    className="w-full h-10 px-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setShareReportModal(null)}
+                    className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmShareReport}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send via WhatsApp</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {showReportSavedModal && savedReportRequest && (
           <div className="fixed inset-0 z-55 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl max-w-md w-full space-y-5 text-center">
@@ -3512,6 +3745,14 @@ Clinical Interpretation:
                   className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center justify-center gap-2"
                 >
                   🖨 Print / Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openShareReportModal(savedReportRequest)}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Send via WhatsApp (PDF)</span>
                 </button>
                 <button
                   type="button"
@@ -3669,15 +3910,15 @@ Clinical Interpretation:
               `}} />
 
               {/* Header Action bar - Hidden on print */}
-              <div className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md mb-4 no-print">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-extrabold text-slate-800 mr-1">Lab Report Preview:</span>
+              <div className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-md mb-4 no-print">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="text-xs font-extrabold text-slate-800 whitespace-nowrap">Lab Report Preview:</span>
                   {testList.length > 1 && (
-                    <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1 text-[11px] font-bold">
+                    <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1 text-[11px] font-bold">
                       <button
                         type="button"
                         onClick={() => setPrintModalTestFilter('all')}
-                        className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${printModalTestFilter === 'all' ? 'bg-orange-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${printModalTestFilter === 'all' ? 'bg-orange-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                       >
                         All Tests ({testList.length} Pages)
                       </button>
@@ -3686,7 +3927,7 @@ Clinical Interpretation:
                           key={idx}
                           type="button"
                           onClick={() => setPrintModalTestFilter(tName)}
-                          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${printModalTestFilter === tName ? 'bg-orange-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                          className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${printModalTestFilter === tName ? 'bg-orange-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                         >
                           {tName}
                         </button>
@@ -3694,23 +3935,52 @@ Clinical Interpretation:
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 select-none bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-300 transition-colors">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1 text-[11px] font-bold">
+                    {[
+                      { id: 'system', label: 'System Generated' },
+                      { id: 'preprinted', label: 'Pre-Printed' },
+                      { id: 'photo', label: 'Photo Letterhead' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPrintLetterheadMode(opt.id)}
+                        className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          printLetterheadMode === opt.id
+                            ? 'bg-orange-500 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 select-none bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-300 transition-colors whitespace-nowrap">
                     <input type="checkbox" checked={printInterpretation} onChange={(e) => setPrintInterpretation(e.target.checked)} className="rounded text-blue-600 cursor-pointer w-3.5 h-3.5" />
                     <span>Print Interpretation</span>
                   </label>
                   <button
                     type="button"
-                    onClick={() => handlePrintReport(selectedReportForPrint, printModalTestFilter)}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                    onClick={() => handlePrintReport(selectedReportForPrint, printModalTestFilter, printLetterheadMode)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <span>🖨</span>
                     <span>Print {printModalTestFilter === 'all' && testList.length > 1 ? `All (${testList.length} Pages)` : 'Report'}</span>
                   </button>
                   <button
                     type="button"
+                    onClick={() => openShareReportModal(selectedReportForPrint)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                    title="Send PDF via WhatsApp"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => { setShowReportPrintModal(false); setSelectedReportForPrint(null); }}
-                    className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold cursor-pointer"
+                    className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
                   >
                     Close
                   </button>
@@ -3723,9 +3993,13 @@ Clinical Interpretation:
                   ? testList.filter(t => t.toLowerCase() === printModalTestFilter.toLowerCase())
                   : (testList.length > 0 ? testList : ['LAB INVESTIGATION']);
 
-                const hospName = hospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Aman Hospital';
-                const hospHeading = hospitalSettings?.hospitalHeading || '';
-                const hospAddress = hospitalSettings?.address || '';
+                const activeHospitalSettings =
+                  hospitalSettings && (!user?.hospitalId || !hospitalSettings.hospitalId || String(hospitalSettings.hospitalId) === String(user.hospitalId))
+                    ? hospitalSettings
+                    : null;
+                const hospName = activeHospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Hospital';
+                const hospHeading = activeHospitalSettings?.hospitalHeading || '';
+                const hospAddress = activeHospitalSettings?.address || '';
                 
                 const contactNumbers = [];
                 if (Array.isArray(hospitalSettings?.mobileNumbers)) {
@@ -3771,8 +4045,37 @@ Clinical Interpretation:
                       const testInterpretation = matchedTest?.interpretation || selectedReportForPrint.report?.interpretation || '';
                       const hasInterpretation = testInterpretation && testInterpretation.trim() !== '' && printInterpretation && selectedReportForPrint.printInterpretation !== false;
 
+                      const lhBannerUrl = activeHospitalSettings?.letterheadImageUrl || '';
+                      const customLhRaw = activeHospitalSettings?.customLetterheadUrl || '';
+                      const customLhImg = customLhRaw ? customLhRaw.replace(/\.pdf(\?.*)?$/i, '.png$1') : '';
+                      const isCustomBgPreview = printLetterheadMode === 'photo' && !lhBannerUrl && Boolean(customLhImg);
+                      const hasCustomPreviewDims = activeHospitalSettings?.customLetterheadHeaderHeight !== undefined;
+                      const customHdrMm = Number(activeHospitalSettings?.customLetterheadHeaderHeight ?? 45);
+                      const customFtrMm = Number(activeHospitalSettings?.customLetterheadFooterHeight ?? 30);
+                      const customLftMm = Number(activeHospitalSettings?.customLetterheadLeftMargin ?? 12);
+                      const customRgtMm = Number(activeHospitalSettings?.customLetterheadRightMargin ?? 12);
+
                       return (
-                        <div key={tIdx} className="print-area w-full bg-white border border-slate-300 rounded-xl p-8 pt-4 shadow-xl space-y-5 text-xs text-slate-800 font-sans print:shadow-none print:border-0 print:p-0">
+                        <div
+                          key={tIdx}
+                          style={isCustomBgPreview ? {
+                            paddingTop: `${customHdrMm}mm`,
+                            paddingBottom: `${customFtrMm}mm`,
+                            paddingLeft: `${customLftMm}mm`,
+                            paddingRight: `${customRgtMm}mm`,
+                            minHeight: '297mm',
+                            position: 'relative'
+                          } : undefined}
+                          className={`print-area w-full bg-white border border-slate-300 rounded-xl ${isCustomBgPreview ? 'overflow-hidden' : 'p-8 pt-4'} shadow-xl space-y-5 text-xs text-slate-800 font-sans print:shadow-none print:border-0 print:p-0`}
+                        >
+                          {isCustomBgPreview && (
+                            <img
+                              src={customLhImg}
+                              alt="Custom Hospital Letterhead"
+                              className="absolute inset-0 w-full h-full object-fill pointer-events-none z-0"
+                            />
+                          )}
+                          <div className={isCustomBgPreview ? 'relative z-10 space-y-5' : 'space-y-5'}>
                           {testsForModal.length > 1 && (
                             <div className="flex items-center justify-between bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg text-orange-800 text-[11px] font-bold no-print mb-2">
                               <span>📄 Page {tIdx + 1} of {testsForModal.length}</span>
@@ -3780,10 +4083,23 @@ Clinical Interpretation:
                             </div>
                           )}
 
-                          {hospitalSettings?.letterheadImageUrl ? (
-                            <div style={{ height: `${hospitalSettings.letterheadHeaderHeight || 4.6}cm` }} className="w-full overflow-hidden mb-3">
-                              <img src={hospitalSettings.letterheadImageUrl} alt="Letterhead Header" className="w-full h-full object-fill" />
+                          {isCustomBgPreview ? null : printLetterheadMode === 'preprinted' ? (
+                            <div
+                              style={{ height: hasCustomPreviewDims ? `${customHdrMm}mm` : `${activeHospitalSettings?.letterheadHeaderHeight || 4.6}cm` }}
+                              className="w-full mb-3 border border-dashed border-slate-200 rounded-lg flex items-center justify-center text-[11px] font-semibold text-slate-400 print:border-0 print:text-transparent"
+                            >
+                              Pre-Printed Letterhead Space ({hasCustomPreviewDims ? `${customHdrMm} mm` : `${activeHospitalSettings?.letterheadHeaderHeight || 4.6} cm`})
                             </div>
+                          ) : printLetterheadMode === 'photo' ? (
+                            lhBannerUrl ? (
+                              <div style={{ height: `${activeHospitalSettings?.letterheadHeaderHeight || 4.6}cm` }} className="w-full overflow-hidden mb-3">
+                                <img src={lhBannerUrl} alt="Letterhead Header" className="w-full h-full object-fill" />
+                              </div>
+                            ) : (
+                              <div style={{ height: `${activeHospitalSettings?.letterheadHeaderHeight || 4.6}cm` }} className="w-full mb-3 border border-dashed border-amber-300 bg-amber-50/40 rounded-lg flex items-center justify-center text-xs font-semibold text-amber-700 print:border-0 print:text-transparent">
+                                No Photo / Custom Letterhead uploaded in Hospital Settings
+                              </div>
+                            )
                           ) : (
                             <div className="w-full border-b-2 border-slate-900 pb-3 mb-3 flex items-center justify-between">
                               <div className="flex items-center gap-3.5">
@@ -3956,6 +4272,7 @@ Clinical Interpretation:
 
                           <div className="flex items-center justify-center pt-4">
                             <span className="text-[10px] font-bold text-slate-400 tracking-wider">~~~ End of report ~~~</span>
+                          </div>
                           </div>
                         </div>
                       );
@@ -4522,6 +4839,7 @@ Clinical Interpretation:
   };
 
   const handleOpenReportPrint = (reqItem, liveData = null) => {
+    setPrintLetterheadMode('system');
     setSelectedReportForPrint(liveData || reqItem);
     setShowReportPrintModal(true);
   };
@@ -5533,6 +5851,58 @@ Clinical Interpretation:
               </table>
             </div>
           </div>
+
+          {/* CULTURE & SENSITIVITY QUICK TEMPLATES (NEGATIVE / POSITIVE) */}
+          {testNames.some(t => /c\/s|culture/i.test(String(t))) && (
+            <div className="flex flex-wrap items-center gap-3 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setParameterValues(prev => {
+                    const next = {
+                      ...prev,
+                      'Incubation Status': 'Sterile after 48 Hours. Incubation at 37°C.',
+                      'Date of Sample Collection': prev['Date of Sample Collection'] || datesInfo.collectedDate || '',
+                      'Date of Reporting': prev['Date of Reporting'] || datesInfo.reportedDate || '',
+                      'Organism Isolated': 'No Growth / Sterile',
+                      'Colony Count': 'No Growth'
+                    };
+                    Object.keys(prev).forEach((k) => {
+                      if (/^\d+\.\s/.test(k)) next[k] = '—';
+                    });
+                    return next;
+                  });
+                  showToast('Applied NEGATIVE (Sterile) Culture & Sensitivity template.', 'success');
+                }}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wide text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
+              >
+                NEGATIVE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setParameterValues(prev => {
+                    const next = {
+                      ...prev,
+                      'Incubation Status': 'Growth Seen after 48 Hours.',
+                      'Date of Sample Collection': prev['Date of Sample Collection'] || datesInfo.collectedDate || '',
+                      'Date of Reporting': prev['Date of Reporting'] || datesInfo.reportedDate || '',
+                      'Organism Isolated': prev['Organism Isolated'] === 'No Growth / Sterile' || prev['Organism Isolated'] === 'No Growth' ? '' : (prev['Organism Isolated'] || ''),
+                      'Colony Count': prev['Colony Count'] === 'No Growth' ? '' : (prev['Colony Count'] || '')
+                    };
+                    Object.keys(prev).forEach((k) => {
+                      if (/^\d+\.\s/.test(k) && next[k] === '—') next[k] = '';
+                    });
+                    return next;
+                  });
+                  showToast('Applied POSITIVE Culture & Sensitivity template. Enter organism & sensitivities.', 'info');
+                }}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wide text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
+              >
+                POSITIVE
+              </button>
+            </div>
+          )}
 
           {/* LOWER SECTION: TECHNICIAN INPUTS / EXPANSIONS */}
           <div className="space-y-4">
