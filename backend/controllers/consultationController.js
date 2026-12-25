@@ -827,9 +827,13 @@ const getCompletedConsultations = async (req, res) => {
   try {
     const { search, doctorId, dateFilter, page = 1, limit = 20 } = req.query;
     const query = tenantQuery(req, { consultationStatus: 'completed' });
-    if (req.user.role === 'doctor') Object.assign(query, await getDoctorConsultationFilter(req));
-    else if (req.user.role === 'clinic') query.doctorId = req.user._id;
-    else if (doctorId && doctorId !== 'all') query.doctorId = doctorId;
+    if (req.user.role === 'doctor') {
+      Object.assign(query, await getDoctorConsultationFilter(req));
+    } else if (req.user.role === 'clinic') {
+      query.doctorId = req.user._id;
+    } else if (doctorId && doctorId !== 'all') {
+      query.doctorId = doctorId;
+    }
 
     const consultations = await Consultation.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob department')
