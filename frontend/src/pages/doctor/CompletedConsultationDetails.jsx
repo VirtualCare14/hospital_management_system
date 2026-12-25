@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Calendar, FileText, Printer, X, Clock, Globe, FlaskConical, Eye, CheckCircle2, AlertCircle, Sparkles, Building2, Check, Download, ShieldCheck, Microscope, MessageCircle, Pencil, History } from 'lucide-react';
+import { ArrowLeft, Calendar, FileText, Printer, X, Clock, Globe, FlaskConical, Eye, CheckCircle2, AlertCircle, Sparkles, Building2, Check, Download, ShieldCheck, Microscope, MessageCircle, Pencil, History, Pill } from 'lucide-react';
 import client from '../../api/client';
 import { formatDate } from '../../utils/dateFormat';
 import toast from 'react-hot-toast';
@@ -295,9 +295,14 @@ const CompletedConsultationDetails = () => {
               </button>
             </>
           )}
-          {(prescription || allPrescriptions?.length > 0) && (
-            <Link to={`/doctor/prescription/${patient._id}/edit?editRxId=${(prescription || allPrescriptions[0])._id}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
+          {prescription && (
+            <Link to={`/doctor/prescription/${patient._id}/edit?editRxId=${prescription._id}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
               <Pencil className="h-4 w-4" /> Edit Prescription
+            </Link>
+          )}
+          {!prescription && (
+            <Link to={`/doctor/prescription/${patient._id}/edit?consultationId=${consultationId}&returnTo=${consultationId}`} className="btn bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm inline-flex items-center gap-1.5 shadow-xs">
+              <Pill className="h-4 w-4" /> Add Prescription
             </Link>
           )}
         </div>
