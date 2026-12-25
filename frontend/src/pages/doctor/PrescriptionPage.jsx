@@ -37,6 +37,7 @@ const PrescriptionPage = () => {
   const { patientId } = useParams();
   const [searchParams] = useSearchParams();
   const editRxId = searchParams.get('editRxId');
+  const consultationId = searchParams.get('consultationId');
   const returnTo = searchParams.get('returnTo');
   const addMoreMode = searchParams.get('addMore') === 'true';
   const navigate = useNavigate();
@@ -121,9 +122,12 @@ const PrescriptionPage = () => {
           setPatient(patientRes.value.data);
         }
 
-        if (consultationRes.status === 'fulfilled' && consultationRes.value.data?.length > 0) {
-          const latestCons = consultationRes.value.data[0];
-          setConsultation(latestCons);
+        if (consultationRes.status === 'fulfilled') {
+          const consultationList = consultationRes.value.data?.consultations || [];
+          const selectedConsultation = consultationId
+            ? consultationList.find(item => String(item._id) === String(consultationId))
+            : consultationList[0];
+          setConsultation(selectedConsultation || null);
         }
 
         if (prescriptionRes.status === 'fulfilled' && prescriptionRes.value.data) {
@@ -170,7 +174,7 @@ const PrescriptionPage = () => {
       }
     };
     loadData();
-  }, [patientId, addMoreMode, editRxId]);
+  }, [patientId, addMoreMode, editRxId, consultationId]);
 
   const updateMedicine = (index, field, value) => {
     const updated = [...medicines];
@@ -270,7 +274,7 @@ const PrescriptionPage = () => {
         : await client.post('/prescription/create', payload);
       toast.success(editRxId ? 'Prescription updated and revision saved!' : 'Prescription saved successfully!');
       if (navigateOnSuccess) {
-        navigate(editRxId && returnTo ? `/doctor/completed/${returnTo}` : '/doctor');
+        navigate(returnTo ? `/doctor/completed/${returnTo}` : '/doctor');
       }
       return data;
     } catch (err) {

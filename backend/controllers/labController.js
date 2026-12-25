@@ -21,19 +21,6 @@ const {
   ensureSystemCategoryForHospital,
   ensureDiagnosisTestForHospital
 } = require('../seeds/seedDiagnosisCategory');
-const {
-  ensureXrayCategoryForHospital,
-  seedXrayTests
-} = require('../seeds/seedXrayTests');
-const {
-  ensureDigitalXrayCategoryForHospital,
-  seedDigitalXrayTests
-} = require('../seeds/seedDigitalXrayTests');
-const {
-  ensureUsgCategoryForHospital,
-  seedUsgTests
-} = require('../seeds/seedUsgTests');
-const { standardTests } = require('../seeds/seedStandardLabTemplates');
 const generateUhid = require('../utils/generateUhid');
 const { isSamePatientName, normalizePatientName } = require('../utils/patientUtils');
 const { v2: cloudinary } = require('cloudinary');
@@ -172,42 +159,6 @@ const provisionStandardTemplatesForHospital = async (req) => {
     for (const testName of DIAGNOSIS_TESTS) {
       await ensureDiagnosisTestForHospital(hospitalId, testName);
     }
-    await ensureXrayCategoryForHospital(hospitalId);
-    await ensureDigitalXrayCategoryForHospital(hospitalId);
-    await ensureUsgCategoryForHospital(hospitalId);
-
-    if (!provisionedHospitals.has('xray_seeded')) {
-      const xrayCount = await LabTest.countDocuments({
-        categoryKey: 'xray',
-        $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }]
-      });
-      if (xrayCount < 39) {
-        await seedXrayTests().catch(err => console.warn('Auto-seed X-ray tests notice:', err.message));
-      }
-      provisionedHospitals.add('xray_seeded');
-    }
-
-    if (!provisionedHospitals.has('digital_xray_seeded')) {
-      const digitalXrayCount = await LabTest.countDocuments({
-        categoryKey: 'digital xray',
-        $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }]
-      });
-      if (digitalXrayCount < 35) {
-        await seedDigitalXrayTests().catch(err => console.warn('Auto-seed Digital X-ray tests notice:', err.message));
-      }
-      provisionedHospitals.add('digital_xray_seeded');
-    }
-
-    if (!provisionedHospitals.has('usg_seeded')) {
-      const usgCount = await LabTest.countDocuments({
-        categoryKey: 'usg',
-        $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }]
-      });
-      if (usgCount < 50) {
-        await seedUsgTests().catch(err => console.warn('Auto-seed USG tests notice:', err.message));
-      }
-      provisionedHospitals.add('usg_seeded');
-    }
 
     // Only ensure global baseline standard tests once globally if DB has no global tests
     if (!provisionedHospitals.has('global_seeded') && Array.isArray(standardTests) && standardTests.length > 0) {
@@ -245,6 +196,327 @@ const provisionStandardTemplatesForHospital = async (req) => {
         });
       }
       provisionedHospitals.add('global_seeded');
+    }
+
+    if (!provisionedHospitals.has('urine_cs_seeded')) {
+      const antibioticsList = [
+        'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+        'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+        'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+        'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+        'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+        'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+        'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+        'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+        'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+        'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+      ];
+      const urineCsHtml = `<div style="font-family: inherit; font-size: 13px; color: #1e293b;">
+<div style="text-align:center; font-weight:700; font-size:15px; letter-spacing:0.04em;">MICROBIOLOGY</div>
+<div style="text-align:center; font-weight:700; font-size:13px; margin-bottom:10px;">Culture and Sensitivity</div>
+<p>Sterile after 48 Hours. Incubation at 37&deg;C.</p>
+<p>Date of Sample Collection: <br/>Date of Reporting: </p>
+<p>Sample Type: <br/>Organism Isolated: <br/>Colony Count: &lt;count&gt; Cfu/ml.</p>
+<table style="width:100%; border-collapse:collapse; margin-top:8px;">
+<thead>
+<tr>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:60px;">S. No.</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Antibiotic</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:180px;">Sensitivity</th>
+</tr>
+</thead>
+<tbody>
+${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; padding:5px 8px;">${i + 1}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;">${a}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td></tr>`).join('\n')}
+</tbody>
+</table>
+</div>`;
+
+      const existingUrineCs = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'urine c/s' },
+          { title: /^urine c\/s$/i },
+          { test: /^urine c\/s$/i }
+        ]
+      });
+
+      if (!existingUrineCs) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'Urine c/s',
+          testKey: 'urine c/s',
+          title: 'Urine c/s',
+          description: 'Microbiological urine culture, colony count, organism identification, and 39-antibiotic sensitivity testing.',
+          interpretation: urineCsHtml,
+          notes: urineCsHtml,
+          basePrice: 600,
+          taxPercentage: 0,
+          totalAmount: 600,
+          isManualTotal: false,
+          parameters: [
+            { name: 'Incubation Status', displayName: 'Incubation Status', referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') })) },
+            { name: 'Date of Sample Collection', displayName: 'Date of Sample Collection', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { name: 'Date of Reporting', displayName: 'Date of Reporting', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { name: 'Sample Type', displayName: 'Sample Type', referenceRange: 'Urine', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: ['Midstream Clean-Catch Urine', 'Urine', 'Catheterized Urine', 'Suprapubic Aspirate Urine'].map(v => ({ value: v, isAbnormal: false })) },
+            { name: 'Organism Isolated', displayName: 'Organism Isolated', referenceRange: 'No Growth / Sterile', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', 'Sterile', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Proteus mirabilis', 'Enterococcus faecalis', 'Staphylococcus aureus', 'Staphylococcus saprophyticus', 'Acinetobacter baumannii', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' })) },
+            { name: 'Colony Count', displayName: 'Colony Count', referenceRange: '<count> Cfu/ml.', unit: 'Cfu/ml', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') })) },
+            ...antibioticsList.map((abx, idx) => ({
+              name: `${idx + 1}. ${abx}`,
+              displayName: `${idx + 1}. ${abx}`,
+              referenceRange: 'Sensitive',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+            }))
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Urine c/s seed notice:', err.message));
+      } else if (!existingUrineCs.interpretation || !String(existingUrineCs.interpretation).includes('<table')) {
+        await LabTest.updateOne(
+          { _id: existingUrineCs._id },
+          { $set: { interpretation: urineCsHtml, notes: urineCsHtml } }
+        ).catch(() => {});
+      }
+      provisionedHospitals.add('urine_cs_seeded');
+    }
+
+    if (!provisionedHospitals.has('tb_gold_seeded')) {
+      const existingTbGold = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'tb gold, interferon gamma release assay' },
+          { testKey: 'tb gold' },
+          { title: /tb gold/i },
+          { test: /tb gold/i }
+        ]
+      });
+
+      if (!existingTbGold) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'TB Gold',
+          testKey: 'tb gold',
+          title: 'TB Gold',
+          description: 'Interferon Gamma Release Assay (IGRA) for detection of Mycobacterium tuberculosis infection.',
+          interpretation: '',
+          notes: '',
+          basePrice: 2200,
+          taxPercentage: 0,
+          totalAmount: 2200,
+          isManualTotal: false,
+          parameters: [
+            { name: 'Gamma Interferon, Antigen tube', displayName: 'Gamma Interferon, Antigen tube', referenceRange: '', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Gamma Interferon, Nil tube', displayName: 'Gamma Interferon, Nil tube', referenceRange: '< 8.0', unit: 'IU/mL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            {
+              name: 'Final Result',
+              displayName: 'Final Result',
+              referenceRange: 'Negative',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'Negative', isAbnormal: false },
+                { value: 'Borderline Negative', isAbnormal: false },
+                { value: 'Positive', isAbnormal: true },
+                { value: 'Strong Positive', isAbnormal: true },
+                { value: 'Indeterminate', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('TB GOLD seed notice:', err.message));
+      } else if (existingTbGold.interpretation || existingTbGold.notes) {
+        await LabTest.updateOne(
+          { _id: existingTbGold._id },
+          { $set: { interpretation: '', notes: '' } }
+        ).catch(() => {});
+      }
+      provisionedHospitals.add('tb_gold_seeded');
+    }
+
+    if (!provisionedHospitals.has('troponin_t_seeded')) {
+      const existingTroponinT = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'troponin t' },
+          { title: /^troponin t$/i },
+          { test: /^troponin t$/i }
+        ]
+      }).select('_id');
+
+      if (!existingTroponinT) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'Troponin T',
+          testKey: 'troponin t',
+          title: 'Troponin T',
+          description: 'Method: Card',
+          interpretation: '',
+          notes: '',
+          basePrice: 800,
+          taxPercentage: 0,
+          totalAmount: 800,
+          isManualTotal: false,
+          parameters: [
+            {
+              name: 'Troponin T',
+              displayName: 'Troponin T',
+              description: 'Method: Card',
+              referenceRange: 'Negative',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'Negative', isAbnormal: false },
+                { value: 'Positive', isAbnormal: true },
+                { value: 'Weak Positive', isAbnormal: true },
+                { value: 'Invalid', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Troponin T seed notice:', err.message));
+      }
+      provisionedHospitals.add('troponin_t_seeded');
+    }
+
+    if (!provisionedHospitals.has('blood_cs_seeded')) {
+      const existingBloodCs = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'blood c/s' },
+          { title: /^blood c\/s$/i },
+          { test: /^blood c\/s$/i }
+        ]
+      }).select('_id');
+
+      if (!existingBloodCs) {
+        const antibioticsList = [
+          'AMOXYCLAV (AMC)', 'AMIKACIN (AK)', 'AMPICILLIN (AMP)', 'AMPICILLIN / SULBACTUM ( A/S)',
+          'AZITHROMYCIN (AZM)', 'AZTREONAM (AT)', 'BACITRACIN (B)', 'CEFADROXIL (CFR)',
+          'CEFAZOLIN (CZ)', 'CEFEPIME (CPM)', 'CEFOPERAZONE (CPZ)', 'CEFUROXIME (CXM)',
+          'CEPHALOTHIN (CEP)', 'CHLORAMPHENICOL (C)', 'CIPROFLOXACIN (CIP)', 'CLINDAMYCIN (CD)',
+          'CO - TRIMOXAZOLE (COT)', 'DOXYCYCLINE HYDROCHORIDE (DO)', 'ERTRAPENEM (ETP)', 'ERYTHROMYCIN (E)',
+          'FAROPENEM (FAR)', 'GENTAMICIN (GEN)', 'IMIPENEM (IPM)', 'LEVOFLOXACIN (LE)',
+          'LINEZOLIN (LZ)', 'MEROPENEM (MRP)', 'METHICILLIN (MET)', 'MOXIFLOXACIN (MO)',
+          'MUPIROCIN (MUP)', 'NALIDIXIC ACID (NA)', 'NETILLIN (NET)', 'NITROFURANTOIN (NIT)',
+          'NORFLOXACIN (NX)', 'OFLOXACIN (OF)', 'PIPERACILLIN /TAZOBACTAM (PIT)', 'RIFAMPICIN (RIF)',
+          'TEICOPLANIN (TEI)', 'TETRACYCLINE (TE)', 'VANCOMYCIN (VA)'
+        ];
+        const bloodCsHtml = `<div style="font-family: inherit; font-size: 13px; color: #1e293b;">
+<div style="text-align:center; font-weight:700; font-size:15px; letter-spacing:0.04em;">MICROBIOLOGY</div>
+<div style="text-align:center; font-weight:700; font-size:13px; margin-bottom:10px;">Culture and Sensitivity</div>
+<p>Sterile after 48 Hours. Incubation at 37&deg;C.</p>
+<p>Date of Sample Collection: <br/>Date of Reporting: </p>
+<p>Sample Type: <br/>Organism Isolated: <br/>Colony Count: &lt;count&gt; Cfu/ml.</p>
+<table style="width:100%; border-collapse:collapse; margin-top:8px;">
+<thead>
+<tr>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:60px;">S. No.</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left;">Antibiotic</th>
+<th style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; width:180px;">Sensitivity</th>
+</tr>
+</thead>
+<tbody>
+${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; padding:5px 8px;">${i + 1}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;">${a}</td><td style="border:1px solid #cbd5e1; padding:5px 8px;"></td></tr>`).join('\n')}
+</tbody>
+</table>
+</div>`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'Blood c/s',
+          testKey: 'blood c/s',
+          title: 'Blood c/s',
+          description: 'Microbiological blood culture, organism identification, colony count, and 39-antibiotic sensitivity testing.',
+          interpretation: bloodCsHtml,
+          notes: bloodCsHtml,
+          basePrice: 850,
+          taxPercentage: 0,
+          totalAmount: 850,
+          isManualTotal: false,
+          parameters: [
+            { name: 'Incubation Status', displayName: 'Incubation Status', referenceRange: 'Sterile after 48 Hours. Incubation at 37°C.', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['Sterile after 48 Hours. Incubation at 37°C.', 'Sterile after 24 Hours. Incubation at 37°C.', 'Growth Seen after 24 Hours.', 'Growth Seen after 48 Hours.'].map(v => ({ value: v, isAbnormal: v.startsWith('Growth') })) },
+            { name: 'Date of Sample Collection', displayName: 'Date of Sample Collection', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { name: 'Date of Reporting', displayName: 'Date of Reporting', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { name: 'Sample Type', displayName: 'Sample Type', referenceRange: 'Blood', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: ['Venous Blood', 'Aerobic Blood Culture Bottle', 'Anaerobic Blood Culture Bottle', 'Blood'].map(v => ({ value: v, isAbnormal: false })) },
+            { name: 'Organism Isolated', displayName: 'Organism Isolated', referenceRange: 'No Growth / Sterile', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', 'Sterile', 'Staphylococcus aureus', 'Methicillin-Resistant Staphylococcus aureus (MRSA)', 'Escherichia coli', 'Klebsiella pneumoniae', 'Pseudomonas aeruginosa', 'Salmonella typhi', 'Acinetobacter baumannii', 'Enterococcus faecalis', 'Streptococcus pneumoniae', 'Candida albicans'].map(v => ({ value: v, isAbnormal: v !== 'No Growth' && v !== 'Sterile' })) },
+            { name: 'Colony Count', displayName: 'Colony Count', referenceRange: '<count> Cfu/ml.', unit: 'Cfu/ml', fieldType: 'Text', gender: 'Both', valueOptions: ['No Growth', '< 10^3 Cfu/ml', '10^4 - 10^5 Cfu/ml', '> 10^5 Cfu/ml'].map(v => ({ value: v, isAbnormal: v.includes('10^5') })) },
+            ...antibioticsList.map((abx, idx) => ({
+              name: `${idx + 1}. ${abx}`,
+              displayName: `${idx + 1}. ${abx}`,
+              referenceRange: 'Sensitive',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: ['Sensitive', 'Resistant', 'Intermediate', 'Moderate Sensitive', 'Not Tested', '—'].map(v => ({ value: v, isAbnormal: v === 'Resistant' }))
+            }))
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Blood c/s seed notice:', err.message));
+      }
+      provisionedHospitals.add('blood_cs_seeded');
+    }
+
+    if (!provisionedHospitals.has('crp_seeded')) {
+      const existingCrp = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'crp' },
+          { title: /^crp$/i },
+          { test: /^crp$/i }
+        ]
+      }).select('_id');
+
+      if (!existingCrp) {
+        const crpInterpretation = `Interpretation
+- Produced in the liver and migrates in Y region, where it can produce a small pseudo paraprotein.
+- A marker of systemic inflammation
+- High Sensitivity CRP (hs CRP) assay may indicate cardiovascular risk
+- Seasonal variations with highest levels in winter.
+
+Note:
+1. CRP is an acute phase reactant which is used in inflammatory disorders for monitoring course and effect of therapy.
+2. It is most useful as an indicator of activity in Rheumatoid arthritis, Rheumatic fever, tissue injury or necrosis and infections
+3. As compared to ESR, CRP shows an earlier rise in inflammatory disorders which begins in 4-6 hrs, the intensity of the rise being higher than ESR and the recovery being earlier than ESR.
+4. Unlike ESR, CRP levels are not influenced by hematologic conditions like Anemia, Polycythemia etc.`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'CRP',
+          testKey: 'crp',
+          title: 'CRP',
+          description: 'Quantitative determination of C-Reactive Protein (CRP) in serum.',
+          interpretation: crpInterpretation,
+          notes: crpInterpretation,
+          basePrice: 400,
+          taxPercentage: 0,
+          totalAmount: 400,
+          isManualTotal: false,
+          parameters: [
+            {
+              name: 'C-Reactive Protein, CRP (Quantitative)',
+              displayName: 'C-Reactive Protein, CRP (Quantitative)',
+              referenceRange: '< 6 mg/L',
+              unit: 'mg/L',
+              fieldType: 'Number',
+              gender: 'Both',
+              valueOptions: []
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('CRP seed notice:', err.message));
+      }
+      provisionedHospitals.add('crp_seeded');
     }
   } catch (error) {
     console.error('Provision standard templates error:', error.message);
@@ -770,28 +1042,15 @@ const updateLabRequest = async (req, res) => {
 
 const listTests = async (req, res) => {
   await provisionStandardTemplatesForHospital(req);
-  const extra = {};
-  if (req.query.category) {
-    const cat = req.query.category;
-    const catNorm = normalizeKey(cat);
-    if (catNorm === 'xray' || catNorm === 'x-ray') {
-      extra.categoryKey = 'xray';
-    } else if (catNorm === 'digital xray' || catNorm === 'digital x-ray' || catNorm === 'digital_xray') {
-      extra.categoryKey = 'digital xray';
-    } else if (catNorm === 'usg' || catNorm === 'ultrasound' || catNorm === 'ultrasonography') {
-      extra.categoryKey = 'usg';
-    } else {
-      extra.category = cat;
-    }
-  }
+  const query = testMasterReadQuery(req);
+  if (req.query.category) query.category = req.query.category;
   if (req.query.q) {
-    extra.$or = [
+    query.$or = [
       { title: { $regex: req.query.q, $options: 'i' } },
       { test: { $regex: req.query.q, $options: 'i' } },
       { category: { $regex: req.query.q, $options: 'i' } }
     ];
   }
-  const query = testMasterReadQuery(req, extra);
   const tests = await LabTest.find(query).sort({ category: 1, test: 1, title: 1 });
 
   const tenantMap = new Map();
@@ -831,21 +1090,9 @@ const listTestCategories = async (req, res) => {
 
   const categoryMap = new Map();
   savedCategories.forEach((category) => {
-    let key = normalizeKey(category.name);
-    let catName = category.name;
-    if (key === 'x-ray' || key === 'xray') {
-      key = 'xray';
-      catName = 'XRAY';
-    } else if (key === 'digital x-ray' || key === 'digital_xray' || key === 'digital xray') {
-      key = 'digital xray';
-      catName = 'DIGITAL XRAY';
-    } else if (key === 'usg' || key === 'ultrasound' || key === 'ultrasonography') {
-      key = 'usg';
-      catName = 'USG';
-    }
-    categoryMap.set(key, {
+    categoryMap.set(normalizeKey(category.name), {
       _id: category._id,
-      name: catName,
+      name: category.name,
       status: category.status,
       isSystem: Boolean(category.isSystem),
       systemKey: category.systemKey || '',
@@ -853,22 +1100,11 @@ const listTestCategories = async (req, res) => {
     });
   });
   testCategories.filter(Boolean).forEach((name) => {
-    let key = normalizeKey(name);
-    let catName = name;
-    if (key === 'x-ray' || key === 'xray') {
-      key = 'xray';
-      catName = 'XRAY';
-    } else if (key === 'digital x-ray' || key === 'digital_xray' || key === 'digital xray') {
-      key = 'digital xray';
-      catName = 'DIGITAL XRAY';
-    } else if (key === 'usg' || key === 'ultrasound' || key === 'ultrasonography') {
-      key = 'usg';
-      catName = 'USG';
-    }
+    const key = normalizeKey(name);
     if (!categoryMap.has(key)) {
       const isSystem = key === normalizeKey(DIAGNOSIS_CATEGORY_NAME);
       categoryMap.set(key, {
-        name: catName,
+        name,
         isSystem,
         systemKey: isSystem ? DIAGNOSIS_SYSTEM_KEY : '',
         source: 'test'
@@ -1035,33 +1271,16 @@ const updateTestPrice = async (req, res) => {
     if (isNaN(newPrice) || newPrice < 0) {
       return res.status(400).json({ message: 'Valid positive price is required' });
     }
-    let normalizedCategory = String(category || 'LAB').trim().toUpperCase();
-    if (normalizedCategory === 'X-RAY' || normalizedCategory === 'X RAY') normalizedCategory = 'XRAY';
-    if (normalizedCategory === 'DIGITAL X-RAY' || normalizedCategory === 'DIGITAL X RAY') normalizedCategory = 'DIGITAL XRAY';
-    if (normalizedCategory === 'ULTRASOUND' || normalizedCategory === 'ULTRASONOGRAPHY') normalizedCategory = 'USG';
+    const normalizedCategory = String(category || 'LAB').trim().toUpperCase();
     const normalizedTitle = String(title || testName || '').trim();
 
     if (!normalizedTitle) {
       return res.status(400).json({ message: 'Test title or name is required' });
     }
 
-    await ensureCategory(req, normalizedCategory);
-
     let testDoc = null;
     if (testId && mongoose.Types.ObjectId.isValid(testId)) {
       testDoc = await LabTest.findOne(testMasterReadQuery(req, { _id: testId }));
-    }
-
-    if (!testDoc && normalizedCategory) {
-      const catKey = normalizeKey(normalizedCategory);
-      testDoc = await LabTest.findOne(testMasterReadQuery(req, {
-        categoryKey: catKey,
-        $or: [
-          { testKey: normalizeKey(normalizedTitle) },
-          { title: { $regex: `^${escapeRegex(normalizedTitle)}$`, $options: 'i' } },
-          { test: { $regex: `^${escapeRegex(normalizedTitle)}$`, $options: 'i' } }
-        ]
-      }));
     }
 
     if (!testDoc) {
@@ -1075,7 +1294,7 @@ const updateTestPrice = async (req, res) => {
     }
 
     if (testDoc) {
-      if (req.user?.hospitalId && (!testDoc.hospitalId || String(testDoc.hospitalId) !== String(req.user.hospitalId))) {
+      if (req.user.hospitalId && (!testDoc.hospitalId || String(testDoc.hospitalId) !== String(req.user.hospitalId))) {
         // Copy-on-write for hospital
         let tenantCopy = await LabTest.findOne({
           hospitalId: req.user.hospitalId,
@@ -1088,8 +1307,6 @@ const updateTestPrice = async (req, res) => {
         if (tenantCopy) {
           tenantCopy.basePrice = newPrice;
           tenantCopy.totalAmount = newPrice;
-          tenantCopy.category = normalizedCategory;
-          tenantCopy.categoryKey = normalizeKey(normalizedCategory);
           await tenantCopy.save();
           return res.json({ message: 'Price updated successfully in master', test: tenantCopy });
         } else {
@@ -1115,16 +1332,8 @@ const updateTestPrice = async (req, res) => {
       }
     } else {
       // Create new test entry in test master
-      const isRadio = ['XRAY', 'DIGITAL XRAY', 'USG', 'CT SCAN', 'MRI', 'EPS', 'OPG', 'MAMMOGRAPHY'].includes(normalizedCategory);
-      const defaultParams = isRadio ? [
-        { name: 'Findings', fieldType: 'Text', referenceRange: 'Normal radiological/sonographic appearance.', unit: '', status: 'Active' },
-        { name: 'Impression', fieldType: 'Text', referenceRange: 'No significant abnormality detected.', unit: '', status: 'Active' }
-      ] : [
-        { name: 'Result', fieldType: 'Text', referenceRange: 'Normal', unit: '', status: 'Active' }
-      ];
-
       const newTest = await LabTest.create({
-        hospitalId: req.user?.hospitalId || null,
+        hospitalId: req.user.hospitalId,
         category: normalizedCategory,
         categoryKey: normalizeKey(normalizedCategory),
         test: normalizedTitle,
@@ -1132,7 +1341,6 @@ const updateTestPrice = async (req, res) => {
         title: normalizedTitle,
         basePrice: newPrice,
         totalAmount: newPrice,
-        parameters: defaultParams,
         status: 'Active'
       });
       return res.json({ message: 'Price updated successfully in master', test: newTest });
@@ -1268,6 +1476,9 @@ const deleteAssistant = async (req, res) => {
 
 const saveReportDraft = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid lab request ID format' });
+    }
     const request = await LabRequest.findOne(tenantQuery(req, { _id: req.params.id }));
     if (!request) return res.status(404).json({ message: 'Lab request not found' });
     
@@ -1333,6 +1544,9 @@ const saveReportDraft = async (req, res) => {
 
 const generateReport = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid lab request ID format' });
+    }
     const request = await LabRequest.findOne(tenantQuery(req, { _id: req.params.id }))
       .populate('patientId')
       .populate('report.signatoryId');
@@ -1725,13 +1939,12 @@ const createDirectLabRequest = async (req, res) => {
         });
       } else {
         expandedTestList.push(testName);
-        const testDocs = await LabTest.find(testMasterReadQuery(req, {
+        const testDoc = await LabTest.findOne({
           $or: [
             { title: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } },
             { test: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } }
           ]
-        }));
-        const testDoc = testDocs.find(t => t.hospitalId && String(t.hospitalId) === String(req.user?.hospitalId)) || testDocs[0];
+        });
         if (testDoc) {
           baseTotal += (testDoc.basePrice || testDoc.totalAmount || 0);
         }
@@ -1866,7 +2079,6 @@ const createDirectLabRequest = async (req, res) => {
 
     let bill;
     try {
-
       bill = await LabBill.create({
         hospitalId: req.user.hospitalId || patient.hospitalId,
         labRequestId: labReq._id,

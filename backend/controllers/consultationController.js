@@ -152,6 +152,15 @@ const createConsultation = async (req, res) => {
       }
     }
 
+    // A lab referral completes the consultation even when no prescription is added.
+    // If a prescription is also created, createPrescription keeps the same
+    // completed status and records its own prescription as before.
+    const shouldSendToLab = sendToLab !== false && sendToLab !== 'false';
+    const hasLabTests = shouldSendToLab && Array.isArray(tests) && tests.some((test) => {
+      const testName = typeof test === 'string' ? test.trim() : (test?.test || test?.title || test?.name || '').trim();
+      return Boolean(testName);
+    });
+
     // 2. Prevent duplicate consultation for the same visit on reopen/resave
     let consultation = null;
     if (visit?._id) {
@@ -167,6 +176,10 @@ const createConsultation = async (req, res) => {
       consultation.patientAdvice = patientAdvice || '';
       consultation.vitals = sanitizeVitals(vitals);
       consultation.tests = tests || [];
+      if (hasLabTests) {
+        consultation.consultationStatus = 'completed';
+        consultation.consultationCompletedDate = consultation.consultationCompletedDate || new Date();
+      }
       consultation.followUpDate = followUpDate;
       consultation.followUpRemarks = followUpRemarks || '';
       if (isVisiting) {
@@ -194,6 +207,8 @@ const createConsultation = async (req, res) => {
         patientAdvice: patientAdvice || '',
         vitals: sanitizeVitals(vitals),
         tests: tests || [],
+        consultationStatus: hasLabTests ? 'completed' : 'pending',
+        consultationCompletedDate: hasLabTests ? new Date() : null,
         followUpDate,
         followUpRemarks: followUpRemarks || '',
         consultationDateTime: new Date()
@@ -221,7 +236,6 @@ const createConsultation = async (req, res) => {
     }
 
     // 3. Create Lab Request entries if tests are assigned
-    const shouldSendToLab = sendToLab !== false && sendToLab !== 'false';
     if (tests && Array.isArray(tests) && tests.length > 0 && shouldSendToLab) {
       const docName = isVisiting
         ? `Dr. ${visitingDoctorName} (Visiting Specialist)`
@@ -249,6 +263,13 @@ const createConsultation = async (req, res) => {
         };
       });
       await Promise.all(requests.map((request) => new LabRequest(request).save()));
+    }
+
+    // Keep the existing appointment flow in sync for lab-only consultations.
+    if (hasLabTests && visit) {
+      visit.consultationStatus = 'completed';
+      visit.consultationCompletedDate = visit.consultationCompletedDate || new Date();
+      await visit.save();
     }
 
     res.status(201).json({ message: 'Consultation saved successfully', consultation });

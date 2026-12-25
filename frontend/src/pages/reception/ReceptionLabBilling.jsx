@@ -402,6 +402,7 @@ export default function ReceptionLabBilling() {
 
   // Selected Services/Tests array
   const [selectedServices, setSelectedServices] = useState([]);
+  const autoDoctorLabLoadedRef = useRef('');
 
   // Payment State
   const [paymentData, setPaymentData] = useState({
@@ -610,6 +611,59 @@ export default function ReceptionLabBilling() {
       }
     }
   }, [searchParams]);
+
+  // When Reception opens Create Lab Bill from a patient's action menu,
+  // preselect tests from their latest completed lab-only doctor consultation.
+  useEffect(() => {
+    const patientId = searchParams.get('patientId');
+    const shouldLoadDoctorLab = searchParams.get('autoDoctorLab') === '1';
+    if (!patientId || !shouldLoadDoctorLab || allTests.length === 0 || autoDoctorLabLoadedRef.current === patientId) return;
+
+    autoDoctorLabLoadedRef.current = patientId;
+    const loadDoctorLabTests = async () => {
+      try {
+        const [consultationRes, prescriptionRes] = await Promise.all([
+          client.get(`/consultation/${patientId}`),
+          client.get(`/prescription/${patientId}`)
+        ]);
+        const consultations = consultationRes.data?.consultations || [];
+        const prescriptions = Array.isArray(prescriptionRes.data)
+          ? prescriptionRes.data
+          : (prescriptionRes.data ? [prescriptionRes.data] : []);
+        const latestConsultationWithTests = consultations.find(consultation =>
+          consultation.consultationStatus === 'completed' &&
+          Array.isArray(consultation.tests) &&
+          consultation.tests.some(test => String(typeof test === 'string' ? test : (test?.test || test?.title || test?.name || '')).trim())
+        );
+
+        if (!latestConsultationWithTests) return;
+        const hasPrescriptionForConsultation = prescriptions.some(rx =>
+          String(rx.consultationId?._id || rx.consultationId || '') === String(latestConsultationWithTests._id)
+        );
+        if (hasPrescriptionForConsultation) return;
+
+        const selectedDoctorTests = [...new Set(latestConsultationWithTests.tests
+          .map(test => String(typeof test === 'string' ? test : (test?.test || test?.title || test?.name || '')).trim())
+          .filter(Boolean))]
+          .map((title, index) => {
+            const match = allTests.find(test => test.title?.trim().toLowerCase() === title.toLowerCase());
+            return match
+              ? { ...match, price: Number(match.price) || 0 }
+              : { id: `doctor_lab_${index}`, title, category: 'LAB', price: 100 };
+          });
+
+        if (selectedDoctorTests.length > 0) {
+          setSelectedServices(selectedDoctorTests);
+          setSelectedCategory('LAB');
+          toast.success('Doctor-prescribed lab tests selected for this bill');
+        }
+      } catch (error) {
+        console.warn('Could not preselect doctor-prescribed lab tests:', error.message);
+      }
+    };
+
+    loadDoctorLabTests();
+  }, [searchParams, allTests]);
 
   const isPhoneValid = /^\d{10}$/.test(patientData.mobileNumber?.trim() || '');
 
