@@ -152,6 +152,15 @@ const createConsultation = async (req, res) => {
       }
     }
 
+    // A lab referral completes the consultation even when no prescription is added.
+    // If a prescription is also created, createPrescription keeps the same
+    // completed status and records its own prescription as before.
+    const shouldSendToLab = sendToLab !== false && sendToLab !== 'false';
+    const hasLabTests = shouldSendToLab && Array.isArray(tests) && tests.some((test) => {
+      const testName = typeof test === 'string' ? test.trim() : (test?.test || test?.title || test?.name || '').trim();
+      return Boolean(testName);
+    });
+
     // 2. Prevent duplicate consultation for the same visit on reopen/resave
     let consultation = null;
     if (visit?._id) {
@@ -167,6 +176,10 @@ const createConsultation = async (req, res) => {
       consultation.patientAdvice = patientAdvice || '';
       consultation.vitals = sanitizeVitals(vitals);
       consultation.tests = tests || [];
+      if (hasLabTests) {
+        consultation.consultationStatus = 'completed';
+        consultation.consultationCompletedDate = consultation.consultationCompletedDate || new Date();
+      }
       consultation.followUpDate = followUpDate;
       consultation.followUpRemarks = followUpRemarks || '';
       if (isVisiting) {
@@ -194,6 +207,8 @@ const createConsultation = async (req, res) => {
         patientAdvice: patientAdvice || '',
         vitals: sanitizeVitals(vitals),
         tests: tests || [],
+        consultationStatus: hasLabTests ? 'completed' : 'pending',
+        consultationCompletedDate: hasLabTests ? new Date() : null,
         followUpDate,
         followUpRemarks: followUpRemarks || '',
         consultationDateTime: new Date()
@@ -221,7 +236,6 @@ const createConsultation = async (req, res) => {
     }
 
     // 3. Create Lab Request entries if tests are assigned
-    const shouldSendToLab = sendToLab !== false && sendToLab !== 'false';
     if (tests && Array.isArray(tests) && tests.length > 0 && shouldSendToLab) {
       const docName = isVisiting
         ? `Dr. ${visitingDoctorName} (Visiting Specialist)`
@@ -249,6 +263,13 @@ const createConsultation = async (req, res) => {
         };
       });
       await Promise.all(requests.map((request) => new LabRequest(request).save()));
+    }
+
+    // Keep the existing appointment flow in sync for lab-only consultations.
+    if (hasLabTests && visit) {
+      visit.consultationStatus = 'completed';
+      visit.consultationCompletedDate = visit.consultationCompletedDate || new Date();
+      await visit.save();
     }
 
     res.status(201).json({ message: 'Consultation saved successfully', consultation });
@@ -806,35 +827,20 @@ const getCompletedConsultations = async (req, res) => {
   try {
     const { search, doctorId, dateFilter, page = 1, limit = 20 } = req.query;
     const query = tenantQuery(req, { consultationStatus: 'completed' });
-<<<<<<< Updated upstream
-    if (req.user.role === 'doctor' || req.user.role === 'clinic') {
-      query.doctorId = req.user._id;
-    } else if (doctorId && doctorId !== 'all') {
-      query.doctorId = doctorId;
-    }
-=======
     if (req.user.role === 'doctor') Object.assign(query, await getDoctorConsultationFilter(req));
     else if (req.user.role === 'clinic') query.doctorId = req.user._id;
->>>>>>> Stashed changes
+    else if (doctorId && doctorId !== 'all') query.doctorId = doctorId;
 
     const consultations = await Consultation.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob department')
       .populate('doctorId', 'doctorName username department')
       .populate({
         path: 'visitId',
-<<<<<<< Updated upstream
-        select: 'registrationNumber createdBy',
-        populate: {
-          path: 'createdBy',
-          select: 'username doctorName role'
-        }
-=======
-        select: 'createdBy doctorId',
+        select: 'registrationNumber createdBy doctorId',
         populate: [
           { path: 'createdBy', select: 'username doctorName role' },
           { path: 'doctorId', select: 'doctorName username department' }
         ]
->>>>>>> Stashed changes
       })
       .sort({ consultationCompletedDate: -1, updatedAt: -1 });
 
