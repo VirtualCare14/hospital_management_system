@@ -963,7 +963,16 @@ const ConsultationPage = () => {
         await client.post('/prescription/create', rxPayload);
       }
 
-      toast.success(data.sendToLab ? 'Consultation & Prescription saved and sent to lab' : 'Consultation & Prescription saved successfully');
+      const hasLabTests = selectedTests.length > 0 && data.sendToLab !== false;
+      if (hasLabTests && validMedicines.length > 0) {
+        toast.success('Consultation and prescription saved and sent to lab');
+      } else if (hasLabTests) {
+        toast.success('Consultation saved and sent to lab');
+      } else if (validMedicines.length > 0) {
+        toast.success('Prescription saved successfully');
+      } else {
+        toast.success('Consultation saved successfully');
+      }
       navigate('/doctor');
     } catch (error) {
       console.error('Saving failed:', error);

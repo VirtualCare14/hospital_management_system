@@ -57,7 +57,7 @@ const CompletedConsultations = () => {
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold text-gray-900">Completed Consultations</h1>
-          <p className="text-sm text-gray-500">View all completed consultations with prescriptions</p>
+          <p className="text-sm text-gray-500">View all completed consultations</p>
         </div>
         <div className="relative w-full md:w-96">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />

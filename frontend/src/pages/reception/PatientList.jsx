@@ -1165,7 +1165,8 @@ const PatientList = () => {
                                 mobile: reg.mobile || reg.phone || reg.contactNumber || '',
                                 gender: reg.gender || '',
                                 age: resolvedAge ? String(resolvedAge) : '',
-                                ref: reg.doctorName ? (String(reg.doctorName).trim().toLowerCase().startsWith('dr.') ? reg.doctorName : `Dr. ${reg.doctorName}`) : ''
+                                ref: reg.doctorName ? (String(reg.doctorName).trim().toLowerCase().startsWith('dr.') ? reg.doctorName : `Dr. ${reg.doctorName}`) : '',
+                                autoDoctorLab: '1'
                               });
                               navigate(`/reception/lab-billing?${params.toString()}`);
                             }}
