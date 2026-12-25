@@ -700,7 +700,7 @@ const IpdOtForm = () => {
         </div>
 
         {/* Workflow Status Bar */}
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Step 1: Consultation Template */}
           <div className={`p-3 rounded-xl border-2 ${getStepClass(1)} flex items-center gap-3`}>
             <div className={`p-2 rounded-lg ${getIconClass(1)}`}>

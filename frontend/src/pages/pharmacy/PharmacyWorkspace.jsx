@@ -300,7 +300,7 @@ const DashboardView = ({ changeSection }) => {
             <AlertCircle className="h-5 w-5 text-red-650" />
             <span>CRITICAL PHARMACY ALERTS</span>
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-4 font-semibold">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 font-semibold">
             {summary.lowStock > 0 && (
               <div className="bg-white/65 p-2.5 rounded-xl border border-red-100 flex justify-between items-center">
                 <span>⚠️ Low Stock Items</span>
@@ -330,7 +330,7 @@ const DashboardView = ({ changeSection }) => {
       )}
 
       {/* Main KPI Summary Widgets */}
-      <div className="grid gap-4 grid-cols-2 md:grid-cols-3 lg:grid-cols-5 text-xs">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 text-xs">
         {/* Today's Sales */}
         <div className="card p-5 bg-gradient-to-br from-white to-green-50/10 border-green-100 shadow-sm cursor-pointer hover:-translate-y-0.5 transition duration-300" onClick={() => changeSection('sales')}>
           <span className="text-[10px] uppercase font-bold text-gray-400">Today's Sales</span>
@@ -364,7 +364,7 @@ const DashboardView = ({ changeSection }) => {
       </div>
 
       {/* Grid count stats */}
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-4 text-xs font-bold text-gray-500">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 text-xs font-bold text-gray-500">
         <div className="p-3.5 bg-white border border-orange-100 rounded-2xl text-center shadow-sm">
           <span className="text-gray-400 font-bold block text-[10px] uppercase">Purchase Invoices</span>
           <span className="text-lg font-black text-gray-800 font-mono mt-1 block">{summary.totalPurchaseInvoices}</span>
@@ -1503,7 +1503,7 @@ const RequestsView = () => {
             </div>
 
             {/* Patient & Doctor Information */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 bg-orange-50/20 border border-orange-100 p-4 rounded-2xl text-xs text-gray-700">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 bg-orange-50/20 border border-orange-100 p-4 rounded-2xl text-xs text-gray-700">
               <div>
                 <span className="block text-[10px] font-bold uppercase text-gray-400">Patient Name</span>
                 <span className="font-bold text-gray-900 text-sm">{selectedRequest.patientId?.patientName}</span>
@@ -2079,7 +2079,7 @@ const OpdPrescriptionsView = ({ changeSection, setSelectedPrescription }) => {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {loading ? (
           <div className="col-span-full py-12 text-center text-gray-500">
             <Loader2 className="h-8 w-8 animate-spin mx-auto text-orange-500 mb-2" />
@@ -2673,7 +2673,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
     <div className="space-y-6 animate-fade-in text-gray-700">
       
       {/* Top Row: Patient Info (2/3 width) and GST Settings (1/3 width) */}
-      <div className="grid gap-6 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         {/* Patient header info */}
         <div className="md:col-span-2 card p-6 bg-gradient-to-br from-white to-orange-50/10 border-orange-100 space-y-4">
           <div className="flex justify-between items-center border-b border-orange-50 pb-2">
@@ -3072,7 +3072,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
       </div>
 
       {/* Bottom Summary & Checkout Row: responsive 3 columns */}
-      <div className="grid gap-6 md:grid-cols-3 items-stretch">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 items-stretch">
         
         {/* Billing Guide Details */}
         <div className="card p-6 bg-gray-50 border border-orange-100 flex flex-col justify-center text-xs space-y-3.5">
@@ -3586,7 +3586,7 @@ const SalesHistoryView = () => {
             />
           </div>
           
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
             <div>
               <select 
                 className="input py-2.5 text-xs font-semibold"
@@ -3857,7 +3857,7 @@ const SalesReturnView = () => {
       </div>
 
       {foundBill && (
-        <div className="grid gap-6 lg:grid-cols-3 items-start">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 items-start">
           
           <div className="space-y-6">
             {/* Bill summary info */}
@@ -4238,7 +4238,7 @@ const ReportsWorkspace = () => {
       
       {/* Filtering Options card */}
       <div className="card p-5 space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block font-bold text-gray-550">Choose Report Type *</label>
             <select
@@ -4283,7 +4283,7 @@ const ReportsWorkspace = () => {
         </div>
 
         {/* Dynamic Filters depending on chosen type */}
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 border-t border-orange-50 pt-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 border-t border-orange-50 pt-3">
           {(reportType === 'purchase' || reportType === 'supplier-outstanding' || reportType === 'stock-ledger') && (
             <div>
               <label className="mb-1 block font-bold text-gray-550">Filter by Supplier</label>
@@ -5316,7 +5316,7 @@ const PurchaseEntryView = ({ editId = null, onSaveComplete }) => {
     <form onSubmit={handleSavePurchase} className="space-y-6">
       
       {/* Invoice Header details */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs bg-orange-50/20 p-5 rounded-2xl border border-orange-100/50">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs bg-orange-50/20 p-5 rounded-2xl border border-orange-100/50">
         <div>
           <div className="flex justify-between items-center mb-1">
             <label className="font-bold text-gray-555">Supplier *</label>
@@ -6196,7 +6196,7 @@ const PurchaseHistoryView = ({ onEditClick }) => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-[11px] font-semibold text-gray-550 bg-orange-50/10 p-4 rounded-xl">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-[11px] font-semibold text-gray-550 bg-orange-50/10 p-4 rounded-xl">
               <div>
                 <span className="block font-bold text-gray-400">SUPPLIER:</span>
                 <span className="text-gray-800 text-xs font-extrabold">{selectedPurchase.supplierId?.name || selectedPurchase.supplierName || 'Direct Purchase'}</span>
@@ -7073,7 +7073,7 @@ const MedicineHistoryModal = ({ itemName, onClose }) => {
         ) : (
           <div className="space-y-4">
             
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-bold">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-bold">
               <div className="p-3 bg-orange-50/20 border border-orange-100 rounded-xl">
                 <span className="text-[10px] text-gray-400 block uppercase">Current Stock</span>
                 <span className="text-sm font-black text-orange-700 mt-1 block">{details.currentQty} Units</span>

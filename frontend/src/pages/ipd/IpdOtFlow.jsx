@@ -633,7 +633,7 @@ const IpdOtFlow = () => {
       </div>
 
       {/* Workflow Steps */}
-      <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3">
         {[
           { step: STEPS.CONSULTATION, label: 'Consultation Form', icon: ClipboardCheck },
           { step: STEPS.SCHEDULING, label: 'Schedule OT', icon: CalendarDays },

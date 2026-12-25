@@ -123,6 +123,8 @@ body {
 
 .input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 0.75rem;
   border: 1px solid #fed7aa;
   background: white;
@@ -167,6 +169,8 @@ body {
 }
 
 .card {
+  min-width: 0;
+  max-width: 100%;
   border-radius: 1rem;
   border: 1px solid #ffedd5;
   background: rgba(255, 255, 255, 0.92);

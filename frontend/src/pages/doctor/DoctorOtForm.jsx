@@ -392,7 +392,7 @@ const DoctorOtForm = () => {
           <ArrowLeft className="h-5 w-5 text-gray-600" />
         </button>
         <div className="flex-1 min-w-[200px]">
-          <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">OT Doctor Workspace</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight">OT Doctor Workspace</h1>
           <p className="text-sm text-gray-500">
             {patient.patientName} | UHID: {formatUhid(patient.uhid)} | IPD: {admission.ipdNumber}
           </p>
@@ -477,7 +477,7 @@ const DoctorOtForm = () => {
                 <FileText className="h-4 w-4 text-orange-500" />
                 Uploaded Documents & Scheduling Images ({otRecord.otDocuments.length})
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {otRecord.otDocuments.map((doc, idx) => {
                   const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(doc.fileUrl || doc.fileName || '');
                   return (
@@ -977,7 +977,7 @@ const DoctorOtForm = () => {
               {returnFormItems.map((item, idx) => (
                 <div key={idx} className="border border-orange-50 rounded-xl p-3 bg-gray-50/50 space-y-2">
                   <p className="text-sm font-bold text-gray-800">{item.itemName}</p>
-                  <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                  <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
                     <div className="bg-orange-50/50 p-2 rounded-lg border border-orange-100/50">
                       <p className="text-gray-500 font-semibold">Issued Qty</p>
                       <p className="text-sm font-bold text-orange-700 mt-0.5">{item.issuedQty}</p>

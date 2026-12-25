@@ -2233,7 +2233,7 @@ const BillingPage = () => {
               {/* Patient Card & IPD Bed Assignment info Banner */}
               {selectedPatient && (
                 <div className="bg-white p-5 rounded-2xl border border-orange-200/70 shadow-xs flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 items-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 flex-1 items-center">
                     {/* Patient Demographics with Avatar */}
                     <div className="md:border-r md:border-orange-100 md:pr-6 flex items-start gap-3.5">
                       <div className="w-12 h-12 rounded-full bg-orange-100/70 border border-orange-200/60 flex items-center justify-center shrink-0 mt-0.5">
@@ -2360,7 +2360,7 @@ const BillingPage = () => {
                   <SkeletonTable rows={5} columns={7} className="w-full" />
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
                   
                   {/* Items Table Checkbox Selector (Col-span 2) */}
                   <div className="lg:col-span-2 space-y-4">
@@ -2968,7 +2968,7 @@ const BillingPage = () => {
       {activeTab === 'registry' && (
         <div className="space-y-6 animate-fadeIn">
           {/* Filters Registry panel */}
-          <div className="card p-5 bg-gradient-to-br from-orange-50/10 to-white grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div className="card p-5 bg-gradient-to-br from-orange-50/10 to-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
             <div className="md:col-span-2 relative">
               <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
               <input
@@ -3407,7 +3407,7 @@ const BillingPage = () => {
               {/* SECTION 4: INVOICE STATUS BREAKDOWN */}
               <div className="bg-white border border-orange-200/80 rounded-2xl p-5 shadow-xs">
                 <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 mb-4">Invoice Ledger Status Summary</h4>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-center">
                   <div className="border-r border-orange-100 last:border-0 p-2">
                     <span className="text-2xl font-black text-emerald-600">{stats.billCounts.paid}</span>
                     <p className="text-xs text-gray-600 font-bold uppercase tracking-wider mt-1">Paid Invoices</p>

@@ -130,6 +130,7 @@ const Sidebar = () => {
     { to: '/doctor/ot-patients', label: 'OT Patients', icon: Scissors },
     { to: '/doctor/completed', label: 'Completed Consultations', icon: CheckCircle },
     { to: '/doctor/discharge-requests', label: 'Discharge Requests', icon: DoorOpen },
+    { to: '/doctor/medicine-packs', label: 'Medicine Packs', icon: Package },
     { to: '/doctor/edit-print-rx', label: 'Edit Print Rx', icon: Printer },
   ];
 
@@ -191,13 +192,14 @@ const Sidebar = () => {
   };
 
   return (
+    <>
     <aside
       onMouseEnter={() => {
         if (canHoverExpand()) setIsHovered(true);
       }}
       onMouseLeave={() => setIsHovered(false)}
-      className={`bg-white border-r border-orange-100 flex flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none shrink-0 ${
-        isExpanded ? 'w-64' : 'w-[76px]'
+      className={`${user.role === 'doctor' ? 'hidden md:flex' : 'flex'} bg-white border-r border-orange-100 flex-col h-screen sticky top-0 z-40 transition-all duration-300 shadow-xl md:shadow-none select-none shrink-0 ${
+        isExpanded ? 'w-56 lg:w-64' : 'w-16 lg:w-[76px]'
       }`}
     >
       {/* Brand Header & Toggle Pin Button */}
@@ -641,6 +643,22 @@ const Sidebar = () => {
         )}
       </nav>
     </aside>
+    {user.role === 'doctor' && (
+      <nav aria-label="Doctor mobile navigation" className="fixed inset-x-0 bottom-0 z-50 flex overflow-x-auto border-t border-orange-200 bg-white/95 px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-6px_20px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
+        {doctorLinks.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.to === '/doctor'}
+            title={link.label}
+            className={({ isActive }) => `flex min-w-[68px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1 text-[9px] font-semibold leading-tight transition-colors ${isActive ? 'text-orange-700' : 'text-gray-500 hover:bg-orange-50 hover:text-orange-700'}`}
+          >
+            {({ isActive }) => <><span className={`flex h-7 w-7 items-center justify-center rounded-lg ${isActive ? 'bg-orange-100' : ''}`}><link.icon className="h-4 w-4" /></span><span className="max-w-[68px] truncate">{link.label}</span></>}
+          </NavLink>
+        ))}
+      </nav>
+    )}
+    </>
   );
 };
 

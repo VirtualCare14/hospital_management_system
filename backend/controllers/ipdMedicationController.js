@@ -2,6 +2,7 @@ const IpdAdmission = require('../models/IpdAdmission');
 const IpdMedicationOrder = require('../models/IpdMedicationOrder');
 const IpdMedicationAdministration = require('../models/IpdMedicationAdministration');
 const IpdActivityTimeline = require('../models/IpdActivityTimeline');
+const { doctorOwnsAdmission } = require('../utils/doctorAccess');
 
 const tenantFilter = (req, query = {}) => (
   req.user.hospitalId ? { ...query, hospitalId: req.user.hospitalId } : query
@@ -78,6 +79,10 @@ const addTimeline = async (req, admissionId, patientId, activity, description, m
 const getMedicationOrders = async (req, res) => {
   try {
     const { admissionId } = req.params;
+
+    if (!await doctorOwnsAdmission(req, admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this admission' });
+    }
     
     // Find all medication orders for this admission
     const orders = await IpdMedicationOrder.find(tenantFilter(req, { admissionId }))
@@ -479,6 +484,9 @@ const updateAdministrationRecord = async (req, res) => {
     const adminRecord = await IpdMedicationAdministration.findOne(tenantFilter(req, { _id: adminId }));
     if (!adminRecord) {
       return res.status(404).json({ message: 'Administration record not found' });
+    }
+    if (!await doctorOwnsAdmission(req, adminRecord.admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to dismiss this alert' });
     }
 
     const admission = await IpdAdmission.findById(adminRecord.admissionId);

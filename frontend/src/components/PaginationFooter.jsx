@@ -48,7 +48,7 @@ const PaginationFooter = ({
   const pages = getPaginationRange(currentPage, totalPages);
 
   return (
-    <div className="px-5 py-3.5 bg-white border-t border-orange-100 flex flex-col sm:flex-row items-center justify-between gap-4 select-none">
+    <div className="flex flex-col items-center justify-between gap-3 border-t border-orange-100 bg-white px-3 py-3.5 select-none sm:px-4 md:flex-row md:gap-4 lg:px-5">
       {/* Left: Rows Per Page Dropdown */}
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-gray-500">Rows per page:</span>

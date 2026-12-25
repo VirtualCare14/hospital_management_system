@@ -1,6 +1,7 @@
 const IpdReferral = require('../models/IpdReferral');
 const Patient = require('../models/Patient');
 const Consultation = require('../models/Consultation');
+const { doctorOwnsPatient, getDoctorConsultationFilter } = require('../utils/doctorAccess');
 
 const tenantFilter = (req, query = {}) => (
   req.user.hospitalId ? { ...query, hospitalId: req.user.hospitalId } : query
@@ -36,20 +37,30 @@ const createReferral = async (req, res) => {
     if (!patient) {
       return res.status(404).json({ message: 'Patient not found' });
     }
+    if (!await doctorOwnsPatient(req, patient._id)) {
+      return res.status(403).json({ message: 'You are not authorized to refer this patient' });
+    }
 
     // Load consultation data if provided
     let consultation = null;
     let diagnosis = '';
     let symptoms = [];
     if (consultationId) {
-      consultation = await Consultation.findById(consultationId);
+      const consultationQuery = {
+        _id: consultationId,
+        patientId,
+        ...(req.user.role === 'doctor' ? await getDoctorConsultationFilter(req) : {})
+      };
+      consultation = await Consultation.findOne(tenantFilter(req, consultationQuery));
+      if (!consultation) return res.status(403).json({ message: 'You are not authorized to use this consultation' });
       if (consultation) {
         diagnosis = consultation.diagnosisRemark || '';
         symptoms = (consultation.symptoms || []).map(s => s.symptom).filter(Boolean);
       }
     } else {
       // Try to find the latest consultation for this patient
-      const latestConsultation = await Consultation.findOne({ patientId }).sort({ createdAt: -1 });
+      const consultationQuery = { patientId, ...(req.user.role === 'doctor' ? await getDoctorConsultationFilter(req) : {}) };
+      const latestConsultation = await Consultation.findOne(tenantFilter(req, consultationQuery)).sort({ createdAt: -1 });
       if (latestConsultation) {
         consultation = latestConsultation;
         diagnosis = latestConsultation.diagnosisRemark || '';
@@ -97,6 +108,10 @@ const getReferrals = async (req, res) => {
       query.status = status;
     }
 
+    if (req.user.role === 'doctor') {
+      query.referredByDoctor = req.user._id;
+    }
+
     if (search && search.trim()) {
       const regex = { $regex: search.trim(), $options: 'i' };
       query.$or = [
@@ -124,7 +139,8 @@ const getReferrals = async (req, res) => {
 // @access  Private
 const getReferralById = async (req, res) => {
   try {
-    const referral = await IpdReferral.findOne(tenantFilter(req, { _id: req.params.id }))
+    const referralQuery = { _id: req.params.id, ...(req.user.role === 'doctor' ? { referredByDoctor: req.user._id } : {}) };
+    const referral = await IpdReferral.findOne(tenantFilter(req, referralQuery))
       .populate('patientId', 'patientName uhid mobile dob gender address')
       .populate('referredByDoctor', 'doctorName username')
       .populate('admissionId', 'ipdNumber pidNumber status');
@@ -146,7 +162,8 @@ const getReferralById = async (req, res) => {
 const updateReferral = async (req, res) => {
   try {
     const { status, admissionId } = req.body;
-    const referral = await IpdReferral.findOne(tenantFilter(req, { _id: req.params.id }));
+    const referralQuery = { _id: req.params.id, ...(req.user.role === 'doctor' ? { referredByDoctor: req.user._id } : {}) };
+    const referral = await IpdReferral.findOne(tenantFilter(req, referralQuery));
 
     if (!referral) {
       return res.status(404).json({ message: 'Referral not found' });
@@ -171,7 +188,8 @@ const updateReferral = async (req, res) => {
 // @access  Private (Doctor or Admin)
 const cancelReferral = async (req, res) => {
   try {
-    const referral = await IpdReferral.findOne(tenantFilter(req, { _id: req.params.id }));
+    const referralQuery = { _id: req.params.id, ...(req.user.role === 'doctor' ? { referredByDoctor: req.user._id } : {}) };
+    const referral = await IpdReferral.findOne(tenantFilter(req, referralQuery));
 
     if (!referral) {
       return res.status(404).json({ message: 'Referral not found' });

@@ -73,7 +73,7 @@ const EditPrintRxSettings = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-4">
         <div>
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2.5">
             <Printer className="h-6 w-6 text-orange-600" /> Edit Print RX Settings & Layout
           </h1>
           <p className="text-sm text-gray-500 mt-1">
@@ -94,7 +94,7 @@ const EditPrintRxSettings = () => {
         {/* Left Column: Toggles & Options */}
         <div className="lg:col-span-5 space-y-5">
           {/* Mandatory Fixed Sections Card */}
-          <div className="card p-5 bg-orange-50/70 border border-orange-200/80 shadow-xs space-y-3">
+          <div className="card p-3 sm:p-5 bg-orange-50/70 border border-orange-200/80 shadow-xs space-y-3">
             <h2 className="text-sm font-black text-orange-950 uppercase tracking-wider flex items-center gap-2">
               <Lock className="h-4 w-4 text-orange-600" /> Mandatory Sections (Fixed)
             </h2>
@@ -118,7 +118,7 @@ const EditPrintRxSettings = () => {
           </div>
 
           {/* Toggleable Sections Card */}
-          <div className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
+          <div className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
             <h2 className="text-base font-extrabold text-gray-900 border-b border-gray-100 pb-3">
               Optional Print Sections
             </h2>

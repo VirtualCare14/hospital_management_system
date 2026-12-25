@@ -5,6 +5,7 @@ const IpdOtRecord = require('../models/IpdOtRecord');
 const IpdAdmission = require('../models/IpdAdmission');
 const Patient = require('../models/Patient');
 const { v2: cloudinary } = require('cloudinary');
+const { doctorOwnsAdmission } = require('../utils/doctorAccess');
 
 cloudinary.config({
   cloudinary_url: process.env.CLOUDINARY_URL || 'cloudinary://772968243941522:hnOybQ01s3e3AfYAmm3fBjF2TPk@df3dcum5n',
@@ -347,13 +348,18 @@ const getOtBookings = async (req, res) => {
     }
     if (status) query.status = status;
 
-    const bookings = await OtBooking.find(query)
+    let bookings = await OtBooking.find(query)
       .populate('otId', 'otCode otName')
       .populate('patientId', 'patientName uhid')
       .populate('admissionId', 'ipdNumber pidNumber provisionalDiagnosis')
       .populate('otRecordId', 'surgeon proceduresPerformed')
       .populate('createdBy', 'username doctorName')
       .sort({ surgeryDate: -1, startTime: 1 });
+
+    if (req.user.role === 'doctor') {
+      const ownership = await Promise.all(bookings.map(booking => doctorOwnsAdmission(req, booking.admissionId?._id || booking.admissionId)));
+      bookings = bookings.filter((_, index) => ownership[index]);
+    }
 
     res.json(bookings);
   } catch (error) {
@@ -365,6 +371,9 @@ const getOtBookings = async (req, res) => {
 const getOtBookingsByAdmission = async (req, res) => {
   try {
     const { admissionId } = req.params;
+    if (!await doctorOwnsAdmission(req, admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this admission' });
+    }
     await updateBookingStatusesDynamically(req.user.hospitalId);
     const bookings = await OtBooking.find(tenantFilter(req, { admissionId }))
       .populate('otId', 'otCode otName')

@@ -172,12 +172,12 @@ const PatientConsultationTrack = () => {
   }, [printData]);
 
   if (loading) {
-    return <div className="card p-5">Loading patient consultation history...</div>;
+    return <div className="card p-3 sm:p-5">Loading patient consultation history...</div>;
   }
 
   if (!patient) {
     return (
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <p className="text-gray-500">Patient not found</p>
         <button onClick={() => navigate(-1)} className="btn bg-red-600 hover:bg-red-700 text-white font-bold text-xs inline-flex items-center gap-1.5 mt-3 cursor-pointer">
           <X className="h-4 w-4 text-white stroke-[2.5]" /> Close & Go Back
@@ -199,7 +199,7 @@ const PatientConsultationTrack = () => {
           <X className="h-5 w-5 text-white stroke-[2.5]" />
         </button>
         <div className="flex-1">
-          <h1 className="text-2xl font-extrabold text-gray-900">Patient Consultation Track</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">Patient Consultation Track</h1>
           <p className="text-sm text-gray-500">Complete consultation and prescription history for this patient</p>
         </div>
         <Link to={`/doctor/prescription/${patientId}?addMore=true`} className="btn bg-green-600 hover:bg-green-700 text-white font-bold text-xs inline-flex items-center gap-1 shadow-xs">
@@ -208,7 +208,7 @@ const PatientConsultationTrack = () => {
       </div>
 
       {/* Patient Summary Card */}
-      <div className="card p-5">
+      <div className="card p-3 sm:p-5">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <p className="text-sm font-bold text-orange-600">{patient.uhid}</p>
@@ -227,7 +227,7 @@ const PatientConsultationTrack = () => {
 
       {/* No consultations yet */}
       {consultations.length === 0 && (
-        <div className="card p-5 text-center">
+        <div className="card p-3 sm:p-5 text-center">
           <p className="text-gray-500">No consultations found for this patient.</p>
           <Link to={`/doctor/prescription/${patientId}?addMore=true`} className="btn bg-green-600 hover:bg-green-700 text-white font-bold text-sm mt-3 inline-flex items-center gap-1 shadow-xs">
             <Plus className="h-4 w-4" /> Add Prescription
@@ -475,7 +475,7 @@ const PatientConsultationTrack = () => {
 
       {/* Prescription History Summary */}
       {prescriptions.length > 0 && (
-        <div className="card p-5">
+        <div className="card p-3 sm:p-5">
           <h2 className="font-bold text-gray-800 text-lg mb-4">
             All Prescriptions ({prescriptions.length} record{prescriptions.length > 1 ? 's' : ''})
           </h2>

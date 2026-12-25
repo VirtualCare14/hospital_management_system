@@ -510,7 +510,7 @@ const PreAuthManagement = () => {
         </div>
 
         {/* Summary Metric Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-5 pt-4 border-t border-orange-50">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-4 border-t border-orange-50">
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200/80">
             <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Total Claims</p>
             <p className="text-xl font-black text-gray-900 mt-0.5">{metrics.total}</p>

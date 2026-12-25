@@ -80,7 +80,15 @@ const prescriptionSchema = new mongoose.Schema({
   prescriptionDateTime: {
     type: Date,
     default: null
-  }
+  },
+  revisionHistory: [{
+    revisionNumber: { type: Number, required: true },
+    updatedAt: { type: Date, default: Date.now },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedByName: { type: String, default: '' },
+    previous: { type: mongoose.Schema.Types.Mixed, required: true },
+    updated: { type: mongoose.Schema.Types.Mixed, required: true }
+  }]
 }, { timestamps: true });
 
 module.exports = mongoose.model('Prescription', prescriptionSchema);

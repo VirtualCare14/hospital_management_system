@@ -1615,7 +1615,7 @@ const LabWorkspace = () => {
     <div className="space-y-5">
       
       {/* Summary Statistics Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {[
           { label: 'Total Lab Requests', value: dashboard.totalRequests, icon: ClipboardList, desc: 'Total Lab IDs generated', color: 'border-orange-200 text-orange-600 bg-orange-50/40' },
           { label: 'Total Patients', value: dashboard.totalPatients, icon: Users, desc: 'Unique Patient UHIDs', color: 'border-blue-200 text-blue-600 bg-blue-50/40' },
@@ -1647,7 +1647,7 @@ const LabWorkspace = () => {
         <h2 className="text-sm font-extrabold uppercase tracking-wider text-gray-600 mb-3 flex items-center gap-1.5">
           <Activity className="h-4 w-4 text-orange-500" /> Quick Actions
         </h2>
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {[
             { label: 'New Lab Request', icon: PlusCircle, action: () => openModal('directRequest'), color: 'hover:bg-orange-50 hover:text-orange-700 border-orange-100 hover:border-orange-200' },
             { label: 'Search Patient', icon: Search, action: () => { setSection('history'); }, color: 'hover:bg-blue-50 hover:text-blue-700 border-blue-100 hover:border-blue-200' },
@@ -2172,7 +2172,7 @@ const LabWorkspace = () => {
 
                         {isExpanded && (
                           <div className="p-4 bg-white border-t border-orange-100 space-y-5">
-                            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 text-xs border border-orange-50 p-3 rounded-lg bg-orange-50/10">
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs border border-orange-50 p-3 rounded-lg bg-orange-50/10">
                               <div><p className="text-gray-400 font-bold uppercase">Lab ID</p><p className="font-extrabold text-gray-800">{request.labId}</p></div>
                               <div><p className="text-gray-400 font-bold uppercase">Test Category</p><p className="font-extrabold text-gray-800">{tests.find(t => t.title === request.tests?.[0])?.category || 'General'}</p></div>
                               <div><p className="text-gray-400 font-bold uppercase">Test Name</p><p className="font-extrabold text-gray-800">{request.tests?.join(', ')}</p></div>
@@ -2568,7 +2568,7 @@ const LabWorkspace = () => {
           </div>
           <div className="space-y-3">
             {testForm.parameters.map((param, index) => (
-              <div key={index} className="grid gap-3 rounded-lg border border-orange-100 p-3 md:grid-cols-5">
+              <div key={index} className="grid grid-cols-1 gap-3 rounded-lg border border-orange-100 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <input className="input" placeholder="Parameter" value={param.name} onChange={(e) => setTestForm({ ...testForm, parameters: testForm.parameters.map((item, i) => i === index ? { ...item, name: e.target.value } : item) })} />
                 <input className="input" placeholder="Reference range" value={param.referenceRange} onChange={(e) => setTestForm({ ...testForm, parameters: testForm.parameters.map((item, i) => i === index ? { ...item, referenceRange: e.target.value } : item) })} />
                 <input className="input" list="unit-list" placeholder="Unit" value={param.unit} onChange={(e) => setTestForm({ ...testForm, parameters: testForm.parameters.map((item, i) => i === index ? { ...item, unit: e.target.value } : item) })} />
@@ -2634,7 +2634,7 @@ const LabWorkspace = () => {
                   })
                   .map((record) => (
                     <div key={record._id} className="rounded-lg border border-orange-100 p-4 hover:shadow-md transition-shadow">
-                      <div className="grid gap-3 md:grid-cols-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         <div>
                           <p className="text-xs font-bold uppercase text-orange-500">UHID</p>
                           <p className="font-extrabold text-gray-900">{formatUhid(record.uhid) || 'N/A'}</p>
@@ -2652,7 +2652,7 @@ const LabWorkspace = () => {
                           <p className="font-extrabold text-gray-900">{record.testName || 'N/A'}</p>
                         </div>
                       </div>
-                      <div className="grid gap-3 md:grid-cols-3 mt-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 mt-3">
                         <div>
                           <p className="text-xs font-bold uppercase text-gray-500">Lab ID</p>
                           <p className="text-sm text-gray-700">{record.labId || 'N/A'}</p>
@@ -2807,7 +2807,7 @@ const LabWorkspace = () => {
                 )}
 
                 {/* Read Only Patient Demographics & Test Details */}
-                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 rounded-lg bg-orange-50/60 p-4 border border-orange-100 text-xs">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-lg bg-orange-50/60 p-4 border border-orange-100 text-xs">
                   <div><p className="text-gray-500 font-bold">UHID</p><p className="font-extrabold text-gray-900">{formatUhid(activeRequest.patientId?.uhid)}</p></div>
                   <div><p className="text-gray-500 font-bold">Lab ID</p><p className="font-extrabold text-orange-700">{activeRequest.labId}</p></div>
                   <div><p className="text-gray-500 font-bold">Patient Name</p><p className="font-extrabold text-gray-900">{activeRequest.patientId?.patientName}</p></div>
@@ -3428,7 +3428,7 @@ const LabWorkspace = () => {
                     </div>
                   )}
 
-                  <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 rounded-lg border border-orange-100 bg-white p-4 text-xs relative shadow-sm">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-lg border border-orange-100 bg-white p-4 text-xs relative shadow-sm">
                     <button
                       type="button"
                       className="absolute top-2 right-2 text-gray-400 hover:text-rose-600 transition"
@@ -3515,7 +3515,7 @@ const LabWorkspace = () => {
                     <div className="border border-orange-100 rounded-lg p-4 bg-orange-50/10 space-y-3">
                       <h4 className="text-xs font-bold uppercase text-orange-900 tracking-wider">2. Add Tests / Request Items</h4>
                       
-                      <div className="grid gap-3 md:grid-cols-3 items-end">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 items-end">
                         <Field label="Test Category">
                           <SearchableDropdown
                             value={selectedCategory}

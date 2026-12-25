@@ -4,6 +4,7 @@ const Patient = require('../models/Patient');
 const HospitalSettings = require('../models/HospitalSettings');
 const IpdActivityTimeline = require('../models/IpdActivityTimeline');
 const OperationTheatre = require('../models/OperationTheatre');
+const { doctorOwnsAdmission } = require('../utils/doctorAccess');
 const { v2: cloudinary } = require('cloudinary');
 
 cloudinary.config({
@@ -331,6 +332,9 @@ const updateOtRecord = async (req, res) => {
 const getOtRecordsByAdmission = async (req, res) => {
   try {
     const { admissionId } = req.params;
+    if (!await doctorOwnsAdmission(req, admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this admission' });
+    }
     const records = await IpdOtRecord.find(
       tenantFilter(req, { admissionId })
     )
@@ -358,6 +362,10 @@ const getOtRecordsByAdmission = async (req, res) => {
 const getOtRecordsByPatient = async (req, res) => {
   try {
     const { patientId } = req.params;
+    const { doctorOwnsPatient } = require('../utils/doctorAccess');
+    if (!await doctorOwnsPatient(req, patientId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this patient' });
+    }
     const records = await IpdOtRecord.find(
       tenantFilter(req, { patientId })
     )
@@ -384,6 +392,9 @@ const getOtRecordById = async (req, res) => {
 
     if (!record) {
       return res.status(404).json({ message: 'OT record not found' });
+    }
+    if (!await doctorOwnsAdmission(req, record.admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this OT record' });
     }
 
     await checkAndAutoCompleteRecord(record);
@@ -452,6 +463,9 @@ const uploadOtDocument = async (req, res) => {
     const record = await IpdOtRecord.findOne(tenantFilter(req, { _id: otRecordId }));
     if (!record) {
       return res.status(404).json({ message: 'OT record not found' });
+    }
+    if (!await doctorOwnsAdmission(req, record.admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this OT record' });
     }
 
     // Upload to Cloudinary
@@ -533,6 +547,10 @@ const getOtRecordFull = async (req, res) => {
 
     if (!record) {
       return res.status(404).json({ message: 'OT record not found' });
+    }
+
+    if (!await doctorOwnsAdmission(req, record.admissionId)) {
+      return res.status(403).json({ message: 'You are not authorized to access this OT record' });
     }
 
     await checkAndAutoCompleteRecord(record);

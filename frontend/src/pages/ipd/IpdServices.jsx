@@ -411,7 +411,7 @@ const IpdServices = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         {/* Patient List */}
         <div className="lg:col-span-1">
           <div className="card overflow-hidden">

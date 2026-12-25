@@ -690,7 +690,7 @@ const AdminDashboard = () => {
         <div className="space-y-6">
           {loading ? (
             <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <SkeletonCard className="w-full h-36" headerHeight="1.5rem" bodyLines={2} />
                 <SkeletonCard className="w-full h-36" headerHeight="1.5rem" bodyLines={2} />
                 <SkeletonCard className="w-full h-36" headerHeight="1.5rem" bodyLines={2} />
@@ -708,7 +708,7 @@ const AdminDashboard = () => {
             </div>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <StatCard icon={Users} label="Total Users" value={users.length} />
                 <StatCard icon={Stethoscope} label="Doctors" value={doctors.length} />
                 <StatCard icon={Building2} label="Departments" value={departments.length} />

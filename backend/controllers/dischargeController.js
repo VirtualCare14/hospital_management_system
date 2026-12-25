@@ -534,6 +534,10 @@ const reviewDischarge = async (req, res) => {
       return res.status(404).json({ message: 'Discharge record not found' });
     }
 
+    if (req.user?.role === 'doctor' && String(record.assignedDoctorId || '') !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You are not authorized to review this discharge' });
+    }
+
     if (record.status !== 'Pending Review') {
       return res.status(400).json({ message: 'This record is not pending review' });
     }

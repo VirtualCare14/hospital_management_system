@@ -417,7 +417,7 @@ const PatientInsuranceSection = ({ patientId, patientName, onPolicyChange }) => 
 
       {/* Summary Metrics */}
       {policies.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-xl bg-gradient-to-br from-orange-50/80 to-amber-50/40 border border-orange-100">
             <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Total Policies</p>
             <p className="text-xl font-black text-gray-900 mt-0.5">{metrics.total}</p>

@@ -39,10 +39,12 @@ const getRequests = async (req, res) => {
     const { patientId, admissionId, status, search, doctorId, doctorNotifiedOfReturn } = req.query;
     let query = tenantFilter(req);
 
+    if (req.user.role === 'doctor') query.doctorId = req.user._id;
+
     if (patientId && patientId !== 'undefined' && patientId !== 'null') query.patientId = patientId;
     if (admissionId && admissionId !== 'undefined' && admissionId !== 'null') query.admissionId = admissionId;
     if (status && status !== 'undefined' && status !== 'null') query.status = status;
-    if (doctorId && doctorId !== 'undefined' && doctorId !== 'null') query.doctorId = doctorId;
+    if (req.user.role !== 'doctor' && doctorId && doctorId !== 'undefined' && doctorId !== 'null') query.doctorId = doctorId;
     if (doctorNotifiedOfReturn !== undefined) {
       query.doctorNotifiedOfReturn = doctorNotifiedOfReturn === 'true';
     }
@@ -412,6 +414,9 @@ const recordConsumption = async (req, res) => {
     const request = await PharmacyRequest.findOne(tenantFilter(req, { _id: req.params.id }));
     if (!request) {
       return res.status(404).json({ message: 'Request not found' });
+    }
+    if (req.user.role === 'doctor' && String(request.doctorId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You are not authorized to update this request' });
     }
 
     if (request.status !== 'Issued' && request.status !== 'Remaining Items Issued') {
@@ -790,6 +795,9 @@ const dismissNotification = async (req, res) => {
     const request = await PharmacyRequest.findOne(tenantFilter(req, { _id: req.params.id }));
     if (!request) {
       return res.status(404).json({ message: 'Request not found' });
+    }
+    if (req.user.role === 'doctor' && String(request.doctorId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You are not authorized to update this request' });
     }
 
     request.doctorNotifiedOfReturn = true;

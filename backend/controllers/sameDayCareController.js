@@ -5,6 +5,7 @@ const Patient = require('../models/Patient');
 const Visit = require('../models/Visit');
 const IpdAdmission = require('../models/IpdAdmission');
 const Billing = require('../models/Billing');
+const { doctorOwnsPatient } = require('../utils/doctorAccess');
 
 const tenantFilter = (req, query = {}) => (
   req.user.hospitalId ? { ...query, hospitalId: req.user.hospitalId } : query
@@ -34,6 +35,9 @@ const createTreatment = async (req, res) => {
 
     if (!patientId || !treatmentType) {
       return res.status(400).json({ message: 'Patient ID and care type are required' });
+    }
+    if (!await doctorOwnsPatient(req, patientId)) {
+      return res.status(403).json({ message: 'You are not authorized to refer this patient' });
     }
 
     // Get default price from settings if not provided

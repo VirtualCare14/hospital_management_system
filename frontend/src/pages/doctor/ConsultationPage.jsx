@@ -111,6 +111,9 @@ const ConsultationPage = () => {
     };
   });
   const [pharmacyMedicines, setPharmacyMedicines] = useState([]);
+  const [medicinePacks, setMedicinePacks] = useState([]);
+  const [packSearch, setPackSearch] = useState('');
+  const [selectedPackId, setSelectedPackId] = useState(null);
   const [activeMedIndex, setActiveMedIndex] = useState(null);
   const [medSuggestions, setMedSuggestions] = useState([]);
   const [medHighlightedIndex, setMedHighlightedIndex] = useState(-1);
@@ -244,6 +247,25 @@ const ConsultationPage = () => {
     };
     fetchPharmacyMedicines();
   }, []);
+
+  useEffect(() => {
+    client.get('/prescription/packs')
+      .then(({ data }) => setMedicinePacks(Array.isArray(data) ? data : []))
+      .catch((error) => console.warn('Could not load doctor medicine packs:', error.message));
+  }, []);
+
+  const addMedicinePack = (pack) => {
+    if (!pack?.medicines?.length) return;
+    const packMedicines = pack.medicines.map(m => ({
+      medicine: m.medicine || '', dosageForm: m.dosageForm || 'Tablet', strength: m.strength || '',
+      dose: String(m.dose ?? '1'), morning: Boolean(m.morning), afternoon: Boolean(m.afternoon), night: Boolean(m.night),
+      duration: String(m.duration || ''), qty: Number(m.qty) || 0, customQty: String(m.qty || ''), remarks: m.remarks || '', packId: pack._id
+    }));
+    setMedicines(current => [...current.filter(m => !m.packId && m.medicine), ...packMedicines]);
+    setSelectedPackId(pack._id);
+    setPackSearch('');
+    toast.success(`Added ${packMedicines.length} medicine(s) from ${pack.name}`);
+  };
 
   useEffect(() => {
     if (showSameDayModal) {
@@ -1420,15 +1442,15 @@ const ConsultationPage = () => {
           )}
 
           {/* Symptoms Section */}
-          <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
+          <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
             <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-3">
               Symptoms
             </h2>
 
             {symptoms.map((item, index) => (
               <div key={index} className="p-3 bg-slate-50/80 rounded-xl border border-gray-200/80 space-y-2 relative">
-                <div className="grid grid-cols-12 gap-3 items-center">
-                  <div className="col-span-12 lg:col-span-3 relative">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="col-span-1 sm:col-span-12 lg:col-span-3 relative">
                     <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">Symptom Name #{index + 1}</label>
                     <input 
                       className="input w-full text-sm font-bold text-gray-900 border-gray-300" 
@@ -1471,7 +1493,7 @@ const ConsultationPage = () => {
                     )}
                   </div>
 
-                  <div className="col-span-12 sm:col-span-4 lg:col-span-2">
+                  <div className="sm:col-span-4 lg:col-span-2">
                     <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">Duration</label>
                     <input 
                       type="number"
@@ -1483,7 +1505,7 @@ const ConsultationPage = () => {
                     />
                   </div>
 
-                  <div className="col-span-12 sm:col-span-4 lg:col-span-2">
+                  <div className="sm:col-span-4 lg:col-span-2">
                     <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">Unit</label>
                     <select 
                       className="input w-full text-sm font-bold text-gray-900 border-gray-300"
@@ -1496,7 +1518,7 @@ const ConsultationPage = () => {
                     </select>
                   </div>
 
-                  <div className="col-span-12 lg:col-span-3">
+                  <div className="sm:col-span-12 lg:col-span-3">
                     <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">Past History / Notes</label>
                     <input 
                       className="input w-full text-sm font-bold text-gray-900 border-gray-300" 
@@ -1506,7 +1528,7 @@ const ConsultationPage = () => {
                     />
                   </div>
 
-                  <div className="col-span-12 sm:col-span-4 lg:col-span-2 flex items-end">
+                  <div className="sm:col-span-4 lg:col-span-2 flex items-end">
                     {symptoms.length > 1 && (
                       <button 
                         type="button" 
@@ -1534,7 +1556,7 @@ const ConsultationPage = () => {
           {/* Row 1: General Past History AND Diagnosis / Remark */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* General Past History */}
-            <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
+            <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
                 <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex items-center gap-2">
                   <FileText className="h-5 w-5 text-orange-600" /> General Past History
@@ -1549,7 +1571,7 @@ const ConsultationPage = () => {
             </section>
 
             {/* Diagnosis / Remark */}
-            <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
+            <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
                 <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex items-center gap-2">
                   <Stethoscope className="h-5 w-5 text-orange-600" /> Diagnosis / Remark
@@ -1567,7 +1589,7 @@ const ConsultationPage = () => {
           {/* Row 2: Lab Investigations & Reports AND Advice for Patient */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Lab Investigations & Reports Box */}
-            <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
+            <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
                 <h2 className="text-base sm:text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-2 min-w-0">
@@ -1742,7 +1764,7 @@ const ConsultationPage = () => {
             </section>
 
             {/* Advice for Patient */}
-            <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
+            <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
                 <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-2.5 flex items-center gap-2">
                   <ClipboardList className="h-5 w-5 text-orange-600" /> Advice for Patient
@@ -1758,7 +1780,7 @@ const ConsultationPage = () => {
           </div>
 
           {/* Section: Prescription Medicines */}
-          <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
+          <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h2 className="text-lg font-black text-gray-900 flex items-center gap-2">
                 <Pill className="h-5 w-5 text-orange-600" /> Digital Rx / Prescription Medicines
@@ -1773,11 +1795,28 @@ const ConsultationPage = () => {
               </button>
             </div>
 
+            {medicinePacks.length > 0 && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 sm:p-4 space-y-2 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><p className="text-sm font-extrabold text-gray-900">Add a saved medicine pack</p><p className="text-xs text-gray-500">Pack medicines join the current list; you can still add or edit individual medicines.</p></div>
+                  <input className="input w-full sm:w-64 bg-white" placeholder="Search pack name or medicine…" value={packSearch} onChange={e => setPackSearch(e.target.value)} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {medicinePacks.filter(pack => `${pack.name} ${(pack.medicines || []).map(m => m.medicine).join(' ')}`.toLowerCase().includes(packSearch.toLowerCase())).slice(0, 8).map(pack => (
+                    <button key={pack._id} type="button" onClick={() => addMedicinePack(pack)} className={`rounded-lg border px-3 py-2 text-left transition-colors ${selectedPackId === pack._id ? 'border-orange-500 bg-orange-100 ring-1 ring-orange-300' : 'border-orange-200 bg-white hover:border-orange-500 hover:bg-orange-50'}`}>
+                      <span className="block text-xs font-extrabold text-orange-800">{pack.name}{selectedPackId === pack._id ? ' · Selected' : ''}</span><span className="text-[10px] text-gray-500">{pack.medicines?.length || 0} medicines</span>
+                    </button>
+                  ))}
+                  {!medicinePacks.some(pack => `${pack.name} ${(pack.medicines || []).map(m => m.medicine).join(' ')}`.toLowerCase().includes(packSearch.toLowerCase())) && <span className="text-xs text-gray-500 py-2">No matching packs</span>}
+                </div>
+              </div>
+            )}
+
             {/* Medicines List - Single Horizontal Flex Row */}
             <div className="space-y-3">
               {medicines.map((med, index) => (
                 <div key={index} className="p-3 bg-gradient-to-r from-orange-50/30 via-white to-blue-50/20 rounded-xl border border-orange-200/70 shadow-2xs">
-                  <div className="flex flex-wrap xl:flex-nowrap items-end gap-2.5">
+                  <div className={`flex flex-wrap items-end gap-2.5 ${showRightPanel ? '2xl:flex-nowrap' : 'xl:flex-nowrap'}`}>
                     {/* 1. Medicine Name */}
                     <div className="flex-1 min-w-[200px] relative">
                       <div className="flex items-center justify-between mb-0.5">
@@ -1998,7 +2037,7 @@ const ConsultationPage = () => {
           </section>
 
           {/* Follow-up Scheduling & Actions */}
-          <section className="card p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
+          <section className="card p-3 sm:p-5 bg-white border border-gray-200/80 shadow-xs space-y-4">
             <h2 className="text-lg font-black text-gray-900 border-b border-gray-100 pb-3">
               Follow-up Scheduling & Actions
             </h2>

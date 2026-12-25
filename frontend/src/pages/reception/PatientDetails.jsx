@@ -146,7 +146,7 @@ const PatientDetails = () => {
           </div>
         </div>
 
-        <div className="mt-5 grid gap-3 grid-cols-2 md:grid-cols-4 lg:grid-cols-5">
+        <div className="mt-5 grid gap-3 grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
           <div className="rounded-xl bg-orange-50 p-3"><p className="text-xs text-gray-500">Weight</p><p className="font-bold">{patient.demographics?.weight || '-'} kg</p></div>
           <div className="rounded-xl bg-orange-50 p-3"><p className="text-xs text-gray-500">Height</p><p className="font-bold">{patient.demographics?.height || '-'} cm</p></div>
           <div className="rounded-xl bg-orange-50 p-3"><p className="text-xs text-gray-500">BP</p><p className="font-bold">{patient.demographics?.bloodPressure || '-'}</p></div>
