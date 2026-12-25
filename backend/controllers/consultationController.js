@@ -806,35 +806,24 @@ const getCompletedConsultations = async (req, res) => {
   try {
     const { search, doctorId, dateFilter, page = 1, limit = 20 } = req.query;
     const query = tenantQuery(req, { consultationStatus: 'completed' });
-<<<<<<< Updated upstream
-    if (req.user.role === 'doctor' || req.user.role === 'clinic') {
+    if (req.user.role === 'doctor') {
+      Object.assign(query, await getDoctorConsultationFilter(req));
+    } else if (req.user.role === 'clinic') {
       query.doctorId = req.user._id;
     } else if (doctorId && doctorId !== 'all') {
       query.doctorId = doctorId;
     }
-=======
-    if (req.user.role === 'doctor') Object.assign(query, await getDoctorConsultationFilter(req));
-    else if (req.user.role === 'clinic') query.doctorId = req.user._id;
->>>>>>> Stashed changes
 
     const consultations = await Consultation.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob department')
       .populate('doctorId', 'doctorName username department')
       .populate({
         path: 'visitId',
-<<<<<<< Updated upstream
-        select: 'registrationNumber createdBy',
-        populate: {
-          path: 'createdBy',
-          select: 'username doctorName role'
-        }
-=======
-        select: 'createdBy doctorId',
+        select: 'registrationNumber createdBy doctorId',
         populate: [
           { path: 'createdBy', select: 'username doctorName role' },
           { path: 'doctorId', select: 'doctorName username department' }
         ]
->>>>>>> Stashed changes
       })
       .sort({ consultationCompletedDate: -1, updatedAt: -1 });
 
