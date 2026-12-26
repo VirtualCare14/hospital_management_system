@@ -240,10 +240,6 @@ const ExcelUploadView = () => {
             logs.push(`Row ${idx + 1}: Skipped because 'Medicine Name' is required.`);
             hasError = true;
           }
-          if (!packType) {
-            logs.push(`Row ${idx + 1}: Skipped because 'Pack Type' is required.`);
-            hasError = true;
-          }
           if (isNaN(unitsPerPack) || unitsPerPack <= 0) {
             logs.push(`Row ${idx + 1}: Skipped because 'Units / Pack' must be greater than zero.`);
             hasError = true;
