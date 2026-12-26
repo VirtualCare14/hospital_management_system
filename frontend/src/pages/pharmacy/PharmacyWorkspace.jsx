@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Download,
   Check,
+  Save,
   XCircle,
   ChevronLeft,
   ChevronRight,
@@ -103,7 +104,7 @@ const getStatusDetails = (qty, expiryDateStr, threshold = 10) => {
   if (isExpired) {
     if (isLow) {
       return {
-        label: 'Expired & Low Stock',
+        label: 'Critical Stock',
         colorClass: 'bg-blue-100 text-blue-800 border-blue-200',
         badgeColor: 'bg-blue-500',
         textClass: 'text-blue-700 font-extrabold',
@@ -122,7 +123,7 @@ const getStatusDetails = (qty, expiryDateStr, threshold = 10) => {
   if (isNearExpiry) {
     if (isLow) {
       return {
-        label: 'Near Expiry & Low Stock',
+        label: 'Critical Stock',
         colorClass: 'bg-blue-100 text-blue-800 border-blue-200',
         badgeColor: 'bg-blue-500',
         textClass: 'text-blue-700 font-extrabold',
@@ -130,7 +131,7 @@ const getStatusDetails = (qty, expiryDateStr, threshold = 10) => {
       };
     }
     return {
-      label: 'Near Expiry Warning',
+      label: 'Near Expiry',
       colorClass: 'bg-orange-100 text-orange-800 border-orange-200',
       badgeColor: 'bg-orange-500',
       textClass: 'text-orange-700 font-bold',
@@ -140,7 +141,7 @@ const getStatusDetails = (qty, expiryDateStr, threshold = 10) => {
 
   if (isLow) {
     return {
-      label: 'Low Stock Warning',
+      label: 'Low Stock',
       colorClass: 'bg-yellow-100 text-yellow-800 border-yellow-200',
       badgeColor: 'bg-yellow-500',
       textClass: 'text-yellow-700 font-bold',
@@ -149,7 +150,7 @@ const getStatusDetails = (qty, expiryDateStr, threshold = 10) => {
   }
 
   return {
-    label: 'Valid & Stable',
+    label: 'Healthy Stock',
     colorClass: 'bg-green-100 text-green-800 border-green-200',
     badgeColor: 'bg-green-500',
     textClass: 'text-green-700 font-bold',
@@ -488,6 +489,12 @@ const InventoryView = () => {
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [selectedMedForHistory, setSelectedMedForHistory] = useState(null);
+  const [showAddInventoryModal, setShowAddInventoryModal] = useState(false);
+  const [savingInventoryItem, setSavingInventoryItem] = useState(false);
+  const [manualItem, setManualItem] = useState({
+    itemName: '', batch: '', hsn: '', dosageForm: '', packType: '', quantityPacks: '', rateExGst: '',
+    unitsPerPack: '', sgst: '2.5', cgst: '2.5', expiry: '', thresholdMedicineNumber: ''
+  });
 
   // Filters state
   const [search, setSearch] = useState('');
@@ -594,39 +601,95 @@ const InventoryView = () => {
     }
   };
 
+  const resetManualItem = () => setManualItem({
+    itemName: '', batch: '', hsn: '', dosageForm: '', packType: '', quantityPacks: '', rateExGst: '',
+    unitsPerPack: '', sgst: '2.5', cgst: '2.5', expiry: '', thresholdMedicineNumber: ''
+  });
+
+  const handleAddInventoryItem = async (event) => {
+    event.preventDefault();
+    const itemName = manualItem.itemName.trim();
+    if (!itemName) {
+      toast.error('Medicine name is required.');
+      return;
+    }
+
+    setSavingInventoryItem(true);
+    try {
+      const optionalNumber = (value, existingValue, fallback = 0) => (
+        value !== '' && value !== undefined ? (Number(value) || 0) : (existingValue ?? fallback)
+      );
+      let existingBatch = null;
+      if (manualItem.batch.trim()) {
+        const { data } = await client.get(`/pharmacy/inventory?limit=100&search=${encodeURIComponent(itemName)}`);
+        existingBatch = (data.items || []).find(item =>
+          item.itemName?.trim().toLowerCase() === itemName.toLowerCase() &&
+          item.batch?.trim().toLowerCase() === manualItem.batch.trim().toLowerCase()
+        ) || null;
+      }
+
+      const payload = {
+        itemName,
+        batch: manualItem.batch.trim() || `MANUAL-${Date.now()}`,
+        description: existingBatch?.description || '',
+        dosageForm: manualItem.dosageForm.trim() || existingBatch?.dosageForm || '',
+        packType: manualItem.packType.trim() || existingBatch?.packType || '',
+        unitsPerPack: Number(manualItem.unitsPerPack) || existingBatch?.unitsPerPack || 1,
+        quantityPacks: Number(manualItem.quantityPacks) || 0,
+        expiry: manualItem.expiry || existingBatch?.expiry || undefined,
+        rateExGst: optionalNumber(manualItem.rateExGst, existingBatch?.rateExGst),
+        sgst: manualItem.sgst === '' ? 0 : (Number(manualItem.sgst) || 0),
+        cgst: manualItem.cgst === '' ? 0 : (Number(manualItem.cgst) || 0),
+        hsn: manualItem.hsn.trim() || existingBatch?.hsn || '0',
+        thresholdMedicineNumber: optionalNumber(manualItem.thresholdMedicineNumber, existingBatch?.thresholdMedicineNumber, 10)
+      };
+
+      const { data } = await client.post('/pharmacy/inventory', payload);
+      toast.success(data.message || 'Inventory item saved successfully.');
+      setShowAddInventoryModal(false);
+      resetManualItem();
+      await loadInventory();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to save inventory item.');
+    } finally {
+      setSavingInventoryItem(false);
+    }
+  };
+
   return (
     <div className="space-y-4 animate-fade-in">
       {/* Filters Card */}
-      <div className="card p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center">
-          <div className="relative w-full lg:max-w-xs">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-            <input 
-              type="text" 
-              placeholder="Search by Item Name or Batch..." 
-              className="input pl-9 text-sm py-2.5" 
-              value={search}
-              onChange={handleSearchChange}
-            />
-          </div>
-          
-          <div className="flex flex-wrap gap-4 items-center w-full lg:w-auto">
-            <div className="flex flex-wrap gap-1.5 items-center">
-              <span className="text-xs font-bold text-gray-550 mr-1.5">Filters:</span>
+      <div className="card p-4 sm:p-5 space-y-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+          <div className="min-w-0 space-y-3">
+            <div className="relative w-full max-w-xs">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search by Item Name or Batch..."
+                className="input w-full py-2.5 pl-9 text-sm"
+                value={search}
+                onChange={handleSearchChange}
+              />
+            </div>
+
+            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1">
+              <span className="mr-1.5 shrink-0 text-xs font-bold text-gray-550">Filters:</span>
               {[
-                { label: 'All', code: '' },
-                { label: 'Green', code: 'Green' },
-                { label: 'Yellow', code: 'Yellow' },
-                { label: 'Red', code: 'Red' },
-                { label: 'Blue', code: 'Blue' },
-                { label: 'Orange', code: 'Orange' }
+                { label: 'All Inventory', code: '' },
+                { label: 'Healthy Stock', code: 'Green' },
+                { label: 'Low Stock', code: 'Yellow' },
+                { label: 'Expired', code: 'Red' },
+                { label: 'Critical Stock', code: 'Blue' },
+                { label: 'Near Expiry', code: 'Orange' }
               ].map(f => (
-                <button 
-                  key={f.label} 
+                <button
+                  key={f.label}
                   onClick={() => handleStatusFilter(f.code)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold border transition ${
-                    status === f.code 
-                      ? 'bg-orange-500 text-white border-orange-500 shadow-sm' 
+                  title={f.code === 'Blue' ? 'Expired or near-expiry medicine with low stock' : undefined}
+                  className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                    status === f.code
+                      ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
                       : 'bg-orange-50/30 text-gray-700 border-orange-100 hover:bg-orange-50'
                   }`}
                 >
@@ -634,38 +697,50 @@ const InventoryView = () => {
                 </button>
               ))}
             </div>
+          </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-550">Sort By:</span>
-              <select
-                value={`${sortBy}-${sortOrder}`}
-                onChange={(e) => {
-                  const [field, order] = e.target.value.split('-');
-                  setSortBy(field);
-                  setSortOrder(order);
-                  setPage(1);
-                }}
-                className="input py-1.5 px-3 text-xs font-semibold w-[180px] bg-white border-orange-100 focus:border-orange-500 rounded-xl"
-              >
-                <option value="itemName-asc">Alphabetical (A-Z)</option>
-                <option value="itemName-desc">Alphabetical (Z-A)</option>
-                <option value="createdAt-desc">Date Added (Newest)</option>
-                <option value="createdAt-asc">Date Added (Oldest)</option>
-                <option value="sNo-asc">Serial Number (Asc)</option>
-                <option value="sNo-desc">Serial Number (Desc)</option>
-                <option value="quantity-desc">Quantity (High-Low)</option>
-                <option value="quantity-asc">Quantity (Low-High)</option>
-                <option value="expiry-asc">Expiry Date (Soonest)</option>
-                <option value="expiry-desc">Expiry Date (Latest)</option>
-              </select>
-            </div>
-
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <button
+              type="button"
+              onClick={() => setShowAddInventoryModal(true)}
+              className="btn flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <Plus className="h-4 w-4" /> Add Inventory
+            </button>
+            <button
+              type="button"
               onClick={handleDownloadStock}
-              className="btn py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-gradient-to-r from-green-600 to-emerald-605 text-white border-0 shadow-sm hover:from-green-700 hover:to-emerald-700 transition-all rounded-xl"
+              className="btn flex items-center justify-center gap-1.5 rounded-xl border-0 bg-gradient-to-r from-green-600 to-emerald-605 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:from-green-700 hover:to-emerald-700 cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4" /> Download Stock
             </button>
+          </div>
+        </div>
+
+        <div className="flex justify-end border-t border-orange-50 pt-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-gray-550">Sort By:</span>
+            <select
+              value={`${sortBy}-${sortOrder}`}
+              onChange={(e) => {
+                const [field, order] = e.target.value.split('-');
+                setSortBy(field);
+                setSortOrder(order);
+                setPage(1);
+              }}
+              className="input w-[180px] rounded-xl border-orange-100 bg-white px-3 py-1.5 text-xs font-semibold focus:border-orange-500"
+            >
+              <option value="itemName-asc">Alphabetical (A-Z)</option>
+              <option value="itemName-desc">Alphabetical (Z-A)</option>
+              <option value="createdAt-desc">Date Added (Newest)</option>
+              <option value="createdAt-asc">Date Added (Oldest)</option>
+              <option value="sNo-asc">Serial Number (Asc)</option>
+              <option value="sNo-desc">Serial Number (Desc)</option>
+              <option value="quantity-desc">Quantity (High-Low)</option>
+              <option value="quantity-asc">Quantity (Low-High)</option>
+              <option value="expiry-asc">Expiry Date (Soonest)</option>
+              <option value="expiry-desc">Expiry Date (Latest)</option>
+            </select>
           </div>
         </div>
       </div>
@@ -750,7 +825,7 @@ const InventoryView = () => {
                       <td className="p-3 text-center font-bold text-orange-700 bg-orange-50/50 rounded-xl">{item.thresholdMedicineNumber}</td>
                       <td className="p-3 font-bold text-gray-900 text-right">₹{item.amount.toFixed(2)}</td>
                       <td className="p-3 pr-4 text-center">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${stat.colorClass}`}>
+                        <span title={stat.code === 'Blue' ? 'Expired or near-expiry medicine with low stock' : undefined} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${stat.colorClass}`}>
                           <span className={`h-1.5 w-1.5 rounded-full ${stat.badgeColor}`}></span>
                           {stat.label}
                         </span>
@@ -788,6 +863,63 @@ const InventoryView = () => {
           </div>
         )}
       </div>
+      {showAddInventoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <form onSubmit={handleAddInventoryItem} className="max-h-[90vh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-3xl border border-orange-100 bg-white p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-4 border-b border-orange-100 pb-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-black text-gray-900">
+                  <Pill className="h-5 w-5 text-orange-600" /> Add Inventory
+                </h2>
+                <p className="mt-1 text-xs text-gray-500">Medicine name is the only required field. Matching medicine and batch adds the entered quantity to that stock.</p>
+              </div>
+              <button type="button" onClick={() => setShowAddInventoryModal(false)} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700" title="Close">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                { key: 'itemName', label: 'Medicine Name', type: 'text', required: true, placeholder: 'Enter medicine name' },
+                { key: 'batch', label: 'Batch Number', type: 'text', placeholder: 'Optional; used to match existing stock' },
+                { key: 'hsn', label: 'HSN Code', type: 'text', placeholder: 'Optional' },
+                { key: 'dosageForm', label: 'Dosage Form', type: 'text', placeholder: 'e.g. Tablet, Syrup' },
+                { key: 'packType', label: 'Pack Type', type: 'text', placeholder: 'e.g. Strip, Bottle' },
+                { key: 'quantityPacks', label: 'Quantity to Add (Packs)', type: 'number', placeholder: 'Default: 0' },
+                { key: 'rateExGst', label: 'Rate (Ex GST / Pack)', type: 'number', placeholder: 'Price for one pack' },
+                { key: 'unitsPerPack', label: 'Units / Pack', type: 'number', placeholder: 'Default: 1' },
+                { key: 'sgst', label: 'SGST %', type: 'number', placeholder: 'Default: 2.5%' },
+                { key: 'cgst', label: 'CGST %', type: 'number', placeholder: 'Default: 2.5%' },
+                { key: 'expiry', label: 'Expiry Date', type: 'date' },
+                { key: 'thresholdMedicineNumber', label: 'Threshold Medicine Number', type: 'number', placeholder: 'Default: 10' }
+              ].map(field => (
+                <label key={field.key} className="block font-bold text-gray-600">
+                  {field.label}{field.required ? ' *' : ''}
+                  <input
+                    type={field.type}
+                    step={field.type === 'number' ? 'any' : undefined}
+                    required={field.required || false}
+                    placeholder={field.placeholder || ''}
+                    value={manualItem[field.key]}
+                    onChange={event => setManualItem(current => ({ ...current, [field.key]: event.target.value }))}
+                    className="input mt-1 w-full py-2 text-xs font-medium"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-orange-100 pt-4 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setShowAddInventoryModal(false)} className="btn-secondary px-5 py-2.5 text-xs font-bold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingInventoryItem} className="btn flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-60">
+                {savingInventoryItem ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {savingInventoryItem ? 'Saving...' : 'Save Inventory'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {selectedMedForHistory && (
         <MedicineHistoryModal
           itemName={selectedMedForHistory}
@@ -4723,8 +4855,12 @@ const SupplierManagementView = () => {
                 <th className="p-3.5">Supplier Name</th>
                 <th className="p-3.5">Contact Person</th>
                 <th className="p-3.5">Mobile</th>
+                <th className="p-3.5">Email</th>
                 <th className="p-3.5">GSTIN</th>
-                <th className="p-3.5">City / State</th>
+                <th className="p-3.5">Drug License</th>
+                <th className="p-3.5">Address / Location</th>
+                <th className="p-3.5">Payment Terms</th>
+                <th className="p-3.5 text-right">Opening Balance</th>
                 <th className="p-3.5 text-center">Status</th>
                 <th className="p-3.5 pr-4 text-center">Actions</th>
               </tr>
@@ -4732,13 +4868,13 @@ const SupplierManagementView = () => {
             <tbody className="divide-y divide-orange-50">
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="p-8 text-center text-gray-400">
+                  <td colSpan="12" className="p-8 text-center text-gray-400">
                     <Loader2 className="h-5 w-5 animate-spin text-orange-550 inline mr-2" /> Loading supplier records...
                   </td>
                 </tr>
               ) : suppliers.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="p-8 text-center text-gray-400 font-bold">
+                  <td colSpan="12" className="p-8 text-center text-gray-400 font-bold">
                     No suppliers registered.
                   </td>
                 </tr>
@@ -4749,8 +4885,18 @@ const SupplierManagementView = () => {
                     <td className="p-3.5 font-bold text-gray-800">{s.name}</td>
                     <td className="p-3.5 font-semibold text-gray-600">{s.contactPerson || '-'}</td>
                     <td className="p-3.5 font-mono font-bold text-gray-700">{s.mobile}</td>
+                    <td className="p-3.5 text-gray-600">{s.email || '-'}</td>
                     <td className="p-3.5 font-mono text-gray-550 font-semibold">{s.gstin || '-'}</td>
-                    <td className="p-3.5 font-semibold text-gray-550">{s.city ? `${s.city}, ${s.state || ''}` : '-'}</td>
+                    <td className="p-3.5 font-mono text-gray-600">{s.drugLicenseNumber || '-'}</td>
+                    <td className="p-3.5 text-gray-600 min-w-48">
+                      <span className="block max-w-64 truncate" title={[s.address, s.city, s.state, s.pincode].filter(Boolean).join(', ')}>
+                        {[s.address, s.city, s.state, s.pincode].filter(Boolean).join(', ') || '-'}
+                      </span>
+                    </td>
+                    <td className="p-3.5 font-semibold text-gray-600">{s.paymentTerms || '-'}</td>
+                    <td className="p-3.5 text-right font-mono font-bold text-gray-700">
+                      ₹{(Number(s.openingBalance) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
                     <td className="p-3.5 text-center">
                       <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-black ${
                         s.status === 'Active' ? 'bg-green-50 border border-green-200 text-green-700' : 'bg-red-50 border border-red-200 text-red-750'
@@ -6068,42 +6214,48 @@ const PurchaseHistoryView = ({ onEditClick }) => {
   return (
     <div className="space-y-4">
       {/* Search filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-orange-50/10 p-4 rounded-2xl border border-orange-100/50">
-        <div className="relative w-full md:max-w-xs">
+      <div className="flex flex-col gap-4 rounded-2xl border border-orange-100/50 bg-orange-50/10 p-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="relative w-full xl:max-w-xs">
           <input
             type="text"
-            className="input pl-10 py-2 text-xs font-semibold"
+            className="input h-10 w-full pl-10 text-xs font-semibold"
             placeholder="Search by Invoice / Supplier / Receiver..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <Search className="absolute left-3.5 top-2.5 text-orange-400 h-4 w-4" />
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-orange-400" />
         </div>
 
-        <div className="flex flex-wrap gap-2.5 items-center text-xs">
-          <span className="font-bold text-gray-500">Date Filter:</span>
-          <input
-            type="date"
-            className="input py-1.5 text-xs font-semibold max-w-[130px]"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-          />
-          <span className="text-gray-400 font-bold">to</span>
-          <input
-            type="date"
-            className="input py-1.5 text-xs font-semibold max-w-[130px]"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-          />
-          {(fromDate || toDate) && (
-            <button
-              type="button"
-              onClick={() => { setFromDate(''); setToDate(''); }}
-              className="text-red-500 font-bold hover:underline cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
+        <div className="flex w-full min-w-0 flex-col gap-1.5 xl:w-auto">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Date Filter</span>
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={() => { setFromDate(''); setToDate(''); }}
+                className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-red-500 hover:bg-red-50 hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 xl:w-auto">
+            <input
+              type="date"
+              aria-label="Purchase history from date"
+              className="input h-10 min-w-0 w-full text-xs font-semibold xl:w-[150px]"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+            <span className="px-0.5 text-xs font-bold text-gray-400">to</span>
+            <input
+              type="date"
+              aria-label="Purchase history to date"
+              className="input h-10 min-w-0 w-full text-xs font-semibold xl:w-[150px]"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
@@ -6924,28 +7076,43 @@ const GstReportsView = () => {
     <div className="space-y-4 animate-fade-in text-gray-700">
       
       {/* Search filters */}
-      <div className="card p-5 space-y-4 bg-white">
-        <div className="flex flex-col md:flex-row justify-between items-center gap-3">
-          <div className="flex flex-wrap gap-2.5 items-center">
-            <span className="text-xs font-bold text-gray-500">Date Range:</span>
-            <input 
-              type="date" 
-              className="input py-2 text-xs font-semibold" 
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-            />
-            <span className="text-xs text-gray-400 font-bold">to</span>
-            <input 
-              type="date" 
-              className="input py-2 text-xs font-semibold" 
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-            />
+      <div className="card space-y-4 bg-white p-4 sm:p-5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <div className="flex w-full min-w-0 flex-col gap-1.5 xl:w-auto">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Date Range</span>
+              {(fromDate || toDate) && (
+                <button
+                  type="button"
+                  onClick={() => { setFromDate(''); setToDate(''); }}
+                  className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-red-500 hover:bg-red-50 hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 xl:w-auto">
+              <input
+                type="date"
+                aria-label="GST report from date"
+                className="input h-10 min-w-0 w-full text-xs font-semibold xl:w-[150px]"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+              />
+              <span className="px-0.5 text-xs font-bold text-gray-400">to</span>
+              <input
+                type="date"
+                aria-label="GST report to date"
+                className="input h-10 min-w-0 w-full text-xs font-semibold xl:w-[150px]"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+              />
+            </div>
           </div>
           <button 
             type="button"
             onClick={handleDownloadExcel}
-            className="btn-secondary py-2.5 px-5 text-xs font-bold flex items-center gap-1.5 border-orange-200 hover:bg-orange-50 cursor-pointer"
+            className="btn-secondary flex items-center justify-center gap-1.5 border-orange-200 px-5 py-2.5 text-xs font-bold hover:bg-orange-50 cursor-pointer"
           >
             <Download className="h-4 w-4 text-orange-500" /> Export Excel Sheet
           </button>
