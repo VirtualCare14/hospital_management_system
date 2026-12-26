@@ -42,15 +42,13 @@ import {
   Scissors,
   Edit3,
   DoorOpen,
-  ClipboardList,
-  ShieldCheck
+  ClipboardList
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import client from '../../api/client';
 import { formatUhid } from '../../utils/uhid';
 import { formatDate, formatDateIST, formatTimeIST } from '../../utils/dateFormat';
 import IpdMedicationChartContent from './IpdMedicationChartContent.jsx';
-import IpdInsuranceSection from '../../components/ipd/IpdInsuranceSection.jsx';
 
 const getStatusBadgeText = (status) => {
   switch (status) {
@@ -109,7 +107,6 @@ const getStatusBadgeClass = (status) => {
 
 const TABS = [
   { id: 'patient-info', label: 'Patient Info', icon: User },
-  { id: 'insurance', label: 'Insurance & Cashless', icon: ShieldCheck },
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
   { id: 'services', label: 'Services', icon: Syringe },
   { id: 'pharmacy-requests', label: 'Pharmacy Requests', icon: Pill },
@@ -196,7 +193,7 @@ const IpdPatientDetails = () => {
   const [consumables, setConsumables] = useState([]);
   const [consumablesLoading, setConsumablesLoading] = useState(false);
   const [showAddConsumable, setShowAddConsumable] = useState(false);
-  const [consumableForm, setConsumableForm] = useState({ serviceName: '', price: '', gst: '', quantity: '1' });
+  const [consumableForm, setConsumableForm] = useState({ serviceName: '', price: '', gst: '', quantity: '1', remarks: '' });
   const [medicines, setMedicines] = useState([]);
   const [medicinesLoading, setMedicinesLoading] = useState(false);
   const [showAddMedicine, setShowAddMedicine] = useState(false);
@@ -494,8 +491,12 @@ const IpdPatientDetails = () => {
 
   const handleAddConsumable = async (e) => {
     e.preventDefault();
-    const { serviceName, price, gst, quantity } = consumableForm;
-    if (!serviceName || !price || !quantity) { toast.error('Service name, price, and quantity are required'); return; }
+    const { serviceName, price, gst, quantity, remarks } = consumableForm;
+    const trimmedName = String(serviceName || '').trim();
+    if (!trimmedName || price === '' || isNaN(Number(price)) || Number(price) < 0 || !quantity || Number(quantity) < 1) {
+      toast.error('Service name, valid rate, and quantity are required');
+      return;
+    }
     try {
       const now = new Date();
       const day = String(now.getDate()).padStart(2, '0');
@@ -508,18 +509,19 @@ const IpdPatientDetails = () => {
 
       const payload = {
         admissionId: id,
-        serviceName,
+        serviceName: trimmedName,
         price: parseFloat(price),
         gst: parseFloat(gst || '0'),
-        quantity: parseInt(quantity),
+        quantity: parseInt(quantity, 10),
+        remarks: remarks ? remarks.trim() : '',
         date: dateStr,
         time: timeStr
       };
       const { data } = await client.post('/ipd/services/consumables', payload);
       toast.success(data.message);
       setShowAddConsumable(false);
-      setConsumableForm({ serviceName: '', price: '', gst: '', quantity: '1' });
-      loadConsumables(); loadBilling(); loadDashboard();
+      setConsumableForm({ serviceName: '', price: '', gst: '', quantity: '1', remarks: '' });
+      loadConsumables(); loadAdminSettings(); loadBilling(); loadDashboard();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to add consumable'); }
   };
 
@@ -885,17 +887,6 @@ const IpdPatientDetails = () => {
               <div><span className="block text-[10px] font-bold uppercase text-gray-400">Mobile Number</span><div className="flex items-center gap-1 font-bold text-gray-800"><Phone className="h-3.5 w-3.5 text-gray-400" />{admission.guardianMobile || 'N/A'}</div></div>
             </div>
           </div>
-
-          <div className="col-span-1 md:col-span-2">
-            <IpdInsuranceSection admission={admission} />
-          </div>
-        </div>
-      )}
-
-      {/* TAB: Insurance & Cashless */}
-      {activeTab === 'insurance' && (
-        <div className="space-y-6">
-          <IpdInsuranceSection admission={admission} />
         </div>
       )}
 
@@ -991,44 +982,116 @@ const IpdPatientDetails = () => {
               </div>
               {showAddConsumable && (
                 <div className="p-4 border-b border-orange-100 bg-orange-50/20">
-                  <form onSubmit={handleAddConsumable} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Service Name</label>
-                      <input list="ipd-consumables-datalist" className="input py-2 text-xs" placeholder="Search or select service" value={consumableForm.serviceName}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setConsumableForm(p => {
-                            const m = consumableServicesList.find(s => s.name === val);
-                            return {
+                  <form onSubmit={handleAddConsumable} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                      <div className="sm:col-span-5">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Service Name</label>
+                        <input
+                          list="ipd-consumables-datalist"
+                          className="input py-2 text-xs bg-white"
+                          placeholder="Search saved service or type custom name"
+                          value={consumableForm.serviceName}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const normalized = val.trim().toLowerCase();
+                            const matched = consumableServicesList.find(
+                              (s) => String(s.name || '').trim().toLowerCase() === normalized
+                            );
+                            setConsumableForm((p) => ({
                               ...p,
                               serviceName: val,
-                              price: m ? String(m.price || '0') : '',
-                              gst: m ? String(m.gst || '0') : ''
-                            };
-                          });
-                        }} />
+                              price: matched ? String(matched.price ?? '0') : p.price,
+                              gst: matched ? String(matched.gst ?? '0') : (p.gst || '0')
+                            }));
+                          }}
+                          required
+                        />
+                        {consumableForm.serviceName.trim() && !consumableServicesList.some(
+                          (s) => String(s.name || '').trim().toLowerCase() === consumableForm.serviceName.trim().toLowerCase()
+                        ) && (
+                          <p className="mt-1 text-[10px] font-semibold text-orange-600">
+                            New custom service — rate will be saved for next time
+                          </p>
+                        )}
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Rate (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="input py-2 text-xs bg-white font-semibold"
+                          placeholder="Enter rate"
+                          value={consumableForm.price}
+                          onChange={(e) => setConsumableForm((p) => ({ ...p, price: e.target.value }))}
+                          required
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Qty</label>
+                        <input
+                          type="number"
+                          min="1"
+                          className="input py-2 text-xs bg-white"
+                          value={consumableForm.quantity}
+                          onChange={(e) => setConsumableForm((p) => ({ ...p, quantity: e.target.value }))}
+                          required
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Remark (Optional)</label>
+                        <input
+                          type="text"
+                          className="input py-2 text-xs bg-white"
+                          placeholder="Enter remark..."
+                          value={consumableForm.remarks}
+                          onChange={(e) => setConsumableForm((p) => ({ ...p, remarks: e.target.value }))}
+                        />
+                      </div>
                     </div>
-                    <div><label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Qty</label><input type="number" min="1" className="input py-2 text-xs" value={consumableForm.quantity} onChange={(e) => setConsumableForm(p => ({ ...p, quantity: e.target.value }))} /></div>
-                    <div className="col-span-full flex justify-end gap-2"><button type="button" onClick={() => { setShowAddConsumable(false); setConsumableForm({ serviceName: '', price: '', gst: '', quantity: '1' }); }} className="btn-secondary text-xs py-2 px-4">Cancel</button><button type="submit" className="btn text-xs py-2 px-4"><Plus className="h-3.5 w-3.5" /> Add</button></div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="text-xs font-bold text-gray-600">
+                        {consumableForm.price !== '' && !isNaN(Number(consumableForm.price)) && (
+                          <span>
+                            Total: <span className="text-orange-700 font-extrabold">₹{(Number(consumableForm.price) * Math.max(1, parseInt(consumableForm.quantity || '1', 10))).toFixed(2)}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setShowAddConsumable(false); setConsumableForm({ serviceName: '', price: '', gst: '', quantity: '1', remarks: '' }); }}
+                          className="btn-secondary text-xs py-2 px-4"
+                        >
+                          Cancel
+                        </button>
+                        <button type="submit" className="btn text-xs py-2 px-4">
+                          <Plus className="h-3.5 w-3.5" /> Add
+                        </button>
+                      </div>
+                    </div>
                   </form>
                 </div>
               )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Service Name</th><th className="p-3">Qty</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
+                  <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Service Name</th><th className="p-3">Rate</th><th className="p-3">Qty</th><th className="p-3">Remark</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
                   <tbody className="divide-y divide-orange-50">
                     {consumablesLoading ? (
                       <tr>
-                        <td colSpan="6" className="p-8">
-                          <SkeletonTable rows={4} columns={6} className="w-full" />
+                        <td colSpan="8" className="p-8">
+                          <SkeletonTable rows={4} columns={8} className="w-full" />
 
                         </td>
                       </tr>
-                    ) : consumables.length === 0 ? <tr><td colSpan="6" className="p-8 text-center text-gray-400"><Activity className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No consumable services added yet</p></td></tr>
+                    ) : consumables.length === 0 ? <tr><td colSpan="8" className="p-8 text-center text-gray-400"><Activity className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No consumable services added yet</p></td></tr>
                       : consumables.map(c => (
                         <tr key={c._id} className="hover:bg-orange-50/20">
                           <td className="p-3 pl-4 text-xs">{c.date}</td><td className="p-3 text-xs">{c.time}</td>
-                          <td className="p-3 font-bold text-gray-800">{c.serviceName}</td><td className="p-3">{c.quantity}</td>
+                          <td className="p-3 font-bold text-gray-800">{c.serviceName}</td>
+                          <td className="p-3 text-xs font-semibold text-gray-700">₹{Number(c.price || 0).toFixed(2)}</td>
+                          <td className="p-3">{c.quantity}</td>
+                          <td className="p-3 text-xs text-gray-600">{c.remarks || '-'}</td>
                           <td className="p-3 text-xs text-gray-500">{c.addedBy?.doctorName || c.addedBy?.username || 'N/A'}</td>
                           <td className="p-3 pr-4 text-center">
                             {admission.status !== 'Discharged' && (

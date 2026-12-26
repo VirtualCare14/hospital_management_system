@@ -334,6 +334,15 @@ const Sidebar = () => {
             {renderSectionHeader('IPD Management')}
             <div className="space-y-1">
               <NavLink
+                to="/ipd/vitals"
+                onClick={handleOptionClick}
+                title="Patient Vitals"
+                className={({ isActive }) => getLinkClass(isActive)}
+              >
+                <HeartPulse className="h-5 w-5 shrink-0" />
+                {isExpanded && <span className="truncate">Patient Vitals</span>}
+              </NavLink>
+              <NavLink
                 to="/ipd/admission"
                 onClick={handleOptionClick}
                 title="IPD Admission"

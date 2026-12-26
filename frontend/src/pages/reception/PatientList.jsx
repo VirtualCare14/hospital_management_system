@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Printer, Search, Trash2, X, Calendar, Hash, Users, FileText, Clock, Filter, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Save, MoreVertical, CalendarCheck, CheckCircle, History, FlaskConical, Activity, ShieldCheck, RotateCcw } from 'lucide-react';
+import { Eye, Printer, Search, Trash2, X, Calendar, Hash, Users, FileText, Clock, Filter, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Save, MoreVertical, CalendarCheck, CheckCircle, History, FlaskConical, Activity, ShieldCheck, RotateCcw, IndianRupee } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
@@ -1590,15 +1590,15 @@ const PatientList = () => {
                   </div>
 
                   {/* Payment Details */}
-                  <div className="pt-2 border-t border-orange-100">
+                  <div className="col-span-full pt-2 border-t border-orange-100">
                     <h4 className="text-xs font-extrabold text-gray-800 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
                       <IndianRupee className="h-3.5 w-3.5 text-orange-600" /> Payment Details
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-orange-50/40 p-3 rounded-xl border border-orange-100">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-orange-50/40 p-3.5 rounded-xl border border-orange-100 w-full">
                       <div>
                         <label className="text-[10px] font-bold uppercase text-gray-500">Payment Status</label>
                         <select
-                          className="input text-xs py-1.5 bg-white font-semibold"
+                          className="input w-full text-xs py-2 bg-white font-semibold"
                           value={editForm.paymentStatus}
                           onChange={(e) => setEditForm({ ...editForm, paymentStatus: e.target.value })}
                           disabled={editForm.paymentStatus === 'Refunded'}

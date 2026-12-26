@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import html2canvas from 'html2canvas';
+import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
+import PatientReceipt from '../../components/PatientReceipt';
+import { openPdfPrintWindow } from '../../utils/pdfUtils';
 import { 
   Plus, 
   Search, 
@@ -68,9 +72,29 @@ const IpdAdmission = () => {
   const [newPatientName, setNewPatientName] = useState('');
   const [newPatientMobile, setNewPatientMobile] = useState('');
   const [newPatientAadhaar, setNewPatientAadhaar] = useState('');
-  const [newPatientDob, setNewPatientDob] = useState('');
+  const [newPatientAge, setNewPatientAge] = useState('');
   const [newPatientGender, setNewPatientGender] = useState('');
   const [newPatientAddress, setNewPatientAddress] = useState('');
+  const [newRmoDoctorName, setNewRmoDoctorName] = useState('');
+  const [rmoDoctorsList, setRmoDoctorsList] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('hms_rmo_doctors') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isAddingRmo, setIsAddingRmo] = useState(false);
+  const [newRmoInput, setNewRmoInput] = useState('');
+  const [emergencyFee, setEmergencyFee] = useState('0');
+  const [emergencyDiscountType, setEmergencyDiscountType] = useState('none');
+  const [emergencyDiscountValue, setEmergencyDiscountValue] = useState('');
+  const [emergencyPaymentStatus, setEmergencyPaymentStatus] = useState('Paid');
+  const [emergencyPaymentMode, setEmergencyPaymentMode] = useState('Cash');
+  const [rxLetterheadOption, setRxLetterheadOption] = useState('system');
+  const [rxPrintMode, setRxPrintMode] = useState('patient_slip');
+  const [emergencyRxPatient, setEmergencyRxPatient] = useState(null);
+  const rxReceiptRef = useRef(null);
   const [newPatientDept, setNewPatientDept] = useState('');
   const [newPatientDoc, setNewPatientDoc] = useState('');
   const [newPatientSlot, setNewPatientSlot] = useState('');
@@ -221,6 +245,23 @@ const IpdAdmission = () => {
     if (!user) return;
     loadConfigData();
   }, [user]);
+
+  useEffect(() => {
+    client.get('/admin/hospital-settings')
+      .then(({ data }) => {
+        if (data?.exists && data?.data) {
+          setHospitalSettings(data.data);
+          if (data.data.letterheadType === 'custom') {
+            setRxLetterheadOption('custom');
+          } else if (data.data.letterheadType === 'photo' || (data.data.useSystemLetterhead === false && data.data.letterheadImageUrl)) {
+            setRxLetterheadOption('image');
+          } else {
+            setRxLetterheadOption('system');
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Fetch patients when typing search query
   useEffect(() => {
@@ -687,9 +728,9 @@ const IpdAdmission = () => {
   const handleAdmissionSubmit = async (e) => {
     e.preventDefault();
 
-    // Validate bed allocation & consultant doctor selection upfront
-    if (!selectedRoomType || !selectedBedId || !selectedDoctorId) {
-      toast.error('Please select room type, bed number, and consultant doctor.');
+    // Validate bed allocation only if a room type was partially selected
+    if ((selectedRoomType && !selectedBedId) || (!selectedRoomType && selectedBedId)) {
+      toast.error('Please select both room type and bed number, or leave both empty.');
       return;
     }
 
@@ -704,28 +745,40 @@ const IpdAdmission = () => {
       finalPatientId = selectedPatient._id;
     } else {
       // Register new emergency patient first
-      if (!newPatientName || !newPatientMobile || !newPatientDob || !newPatientGender) {
-        toast.error('Patient Name, Mobile Number, Date of Birth, and Gender are required.');
+      const parsedAge = parseInt(newPatientAge, 10);
+      if (!newPatientName || !newPatientMobile || newPatientAge === '' || isNaN(parsedAge) || parsedAge < 0 || parsedAge > 150 || !newPatientGender) {
+        toast.error('Patient Name, Mobile Number, valid Age, and Gender are required.');
         return;
       }
 
       try {
+        const calculatedDob = `${new Date().getFullYear() - parsedAge}-01-01`;
+        const grossEmergencyFee = Math.max(0, parseFloat(emergencyFee) || 0);
+        const discEmergencyVal = Math.max(0, parseFloat(emergencyDiscountValue) || 0);
         const regPayload = {
           patientName: newPatientName,
           mobile: newPatientMobile,
           aadhaar: newPatientAadhaar,
-          dob: newPatientDob,
+          age: parsedAge,
+          dob: calculatedDob,
           gender: newPatientGender,
           address: newPatientAddress || '',
           isEmergency: true,
           isMlc: Boolean(isMlcCase),
           doctorId: selectedDoctorId,
-          department: 'Emergency'
+          rmoDoctorName: newRmoDoctorName ? newRmoDoctorName.trim() : '',
+          department: 'Emergency',
+          opdFee: grossEmergencyFee,
+          discountType: emergencyDiscountType,
+          discountValue: discEmergencyVal,
+          paymentStatus: emergencyPaymentStatus,
+          paymentMode: emergencyPaymentStatus === 'Not Paid' ? 'Pending' : emergencyPaymentMode
         };
 
         const { data: regRes } = await client.post('/patients/create', regPayload);
         finalPatientId = regRes.patient.patientId || regRes.patient._id;
         createdVisitId = regRes.patient.patientId ? regRes.patient._id : null;
+        setEmergencyRxPatient(regRes.patient);
       } catch (err) {
         toast.error(err.response?.data?.message || 'Failed to register emergency patient.');
         return;
@@ -745,9 +798,9 @@ const IpdAdmission = () => {
     try {
       const admitPayload = {
         patientId: finalPatientId,
-        roomId: roomsList.find(r => r.roomType === selectedRoomType)?._id,
-        bedId: selectedBedId,
-        doctorInCharge: selectedDoctorId,
+        roomId: selectedRoomType ? roomsList.find(r => r.roomType === selectedRoomType)?._id : undefined,
+        bedId: selectedBedId || undefined,
+        doctorInCharge: selectedDoctorId || undefined,
         referredDoctor: referredDoctorId || undefined,
         status: selectedStatus,
         admissionDate: finalAdmissionIsoDate,
@@ -803,9 +856,17 @@ const IpdAdmission = () => {
       setNewPatientName('');
       setNewPatientMobile('');
       setNewPatientAadhaar('');
-      setNewPatientDob('');
+      setNewPatientAge('');
       setNewPatientGender('');
       setNewPatientAddress('');
+      setNewRmoDoctorName('');
+      setIsAddingRmo(false);
+      setNewRmoInput('');
+      setEmergencyFee('0');
+      setEmergencyDiscountType('none');
+      setEmergencyDiscountValue('');
+      setEmergencyPaymentStatus('Paid');
+      setEmergencyPaymentMode('Cash');
       setNewPatientDept('');
       setNewPatientDoc('');
       setNewPatientDate('');
@@ -1502,13 +1563,16 @@ const IpdAdmission = () => {
 
                       <label className="block">
                         <span className="mb-1 block text-[12px] font-bold uppercase text-gray-500">
-                          Date of Birth <span className="text-red-500">*</span>
+                          Age (Years) <span className="text-red-500">*</span>
                         </span>
                         <input
-                          type="date"
+                          type="number"
+                          min="0"
+                          max="150"
+                          placeholder="Enter age in years"
                           className="input h-11 text-sm rounded-lg border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-750"
-                          value={newPatientDob}
-                          onChange={(e) => setNewPatientDob(e.target.value)}
+                          value={newPatientAge}
+                          onChange={(e) => setNewPatientAge(e.target.value)}
                         />
                       </label>
                     </div>
@@ -1522,6 +1586,163 @@ const IpdAdmission = () => {
                         onChange={(e) => setNewPatientAddress(e.target.value)}
                       />
                     </label>
+
+                    <div className="pt-1 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[12px] font-bold uppercase text-gray-500">RMO Doctor Name (Optional)</span>
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingRmo((v) => !v)}
+                          className="text-xs font-extrabold text-red-600 hover:text-red-700 underline cursor-pointer"
+                        >
+                          {isAddingRmo ? 'Cancel' : '+ Add RMO Doctor'}
+                        </button>
+                      </div>
+                      {isAddingRmo ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            className="input h-10 text-sm rounded-lg flex-1"
+                            placeholder="Enter RMO doctor name..."
+                            value={newRmoInput}
+                            onChange={(e) => setNewRmoInput(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const trimmed = newRmoInput.trim();
+                              if (!trimmed) {
+                                toast.error('Please enter RMO doctor name');
+                                return;
+                              }
+                              if (!rmoDoctorsList.some((r) => r.toLowerCase() === trimmed.toLowerCase())) {
+                                const updated = [...rmoDoctorsList, trimmed];
+                                setRmoDoctorsList(updated);
+                                try {
+                                  localStorage.setItem('hms_rmo_doctors', JSON.stringify(updated));
+                                } catch { /* ignore */ }
+                              }
+                              setNewRmoDoctorName(trimmed);
+                              setNewRmoInput('');
+                              setIsAddingRmo(false);
+                              toast.success(`RMO Doctor "${trimmed}" added`);
+                            }}
+                            className="btn px-4 h-10 text-xs bg-red-600 hover:bg-red-700 text-white"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-750"
+                          value={newRmoDoctorName}
+                          onChange={(e) => setNewRmoDoctorName(e.target.value)}
+                        >
+                          <option value="">Select RMO Doctor (Optional)</option>
+                          {rmoDoctorsList.map((rmo) => (
+                            <option key={rmo} value={rmo}>{rmo}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    {/* Emergency Fee & Discount Billing */}
+                    {(() => {
+                      const gross = Math.max(0, parseFloat(emergencyFee) || 0);
+                      const dVal = Math.max(0, parseFloat(emergencyDiscountValue) || 0);
+                      const dAmt = emergencyDiscountType === 'percent'
+                        ? Math.min(gross, (gross * dVal) / 100)
+                        : (emergencyDiscountType === 'amount' ? Math.min(gross, dVal) : 0);
+                      const net = Math.max(0, Number((gross - dAmt).toFixed(2)));
+                      return (
+                        <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+                          <div className="flex items-center justify-between border-b border-indigo-200/70 pb-2">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
+                              Emergency Fee & Discount Billing
+                            </span>
+                            <span className="text-xs font-black text-emerald-700 bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 rounded-md">
+                              Net Payable: ₹{net.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <label className="block">
+                              <span className="mb-1 block text-[11px] font-bold uppercase text-gray-600">Amount / Fee (₹)</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                className="input h-10 text-sm bg-white font-bold"
+                                placeholder="0"
+                                value={emergencyFee}
+                                onChange={(e) => setEmergencyFee(e.target.value)}
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="mb-1 block text-[11px] font-bold uppercase text-gray-600">Discount Mode</span>
+                              <select
+                                className="input h-10 text-sm bg-white font-semibold"
+                                value={emergencyDiscountType}
+                                onChange={(e) => setEmergencyDiscountType(e.target.value)}
+                              >
+                                <option value="none">No Discount</option>
+                                <option value="amount">Rupees (₹)</option>
+                                <option value="percent">Percent (%)</option>
+                              </select>
+                            </label>
+                            <label className="block">
+                              <span className="mb-1 block text-[11px] font-bold uppercase text-gray-600">
+                                {emergencyDiscountType === 'percent' ? 'Discount (%)' : 'Discount (₹)'}
+                              </span>
+                              <input
+                                type="number"
+                                min="0"
+                                max={emergencyDiscountType === 'percent' ? 100 : gross}
+                                step="0.01"
+                                disabled={emergencyDiscountType === 'none'}
+                                className="input h-10 text-sm bg-white font-bold disabled:bg-gray-100 disabled:text-gray-400"
+                                placeholder={emergencyDiscountType === 'percent' ? '%' : '₹'}
+                                value={emergencyDiscountValue}
+                                onChange={(e) => setEmergencyDiscountValue(e.target.value)}
+                              />
+                            </label>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <label className="block">
+                              <span className="mb-1 block text-[11px] font-bold uppercase text-gray-600">Payment Status</span>
+                              <select
+                                className="input h-10 text-sm bg-white font-bold"
+                                value={emergencyPaymentStatus}
+                                onChange={(e) => setEmergencyPaymentStatus(e.target.value)}
+                              >
+                                <option value="Paid">Paid</option>
+                                <option value="Not Paid">Not Paid</option>
+                              </select>
+                            </label>
+                            <label className="block">
+                              <span className="mb-1 block text-[11px] font-bold uppercase text-gray-600">Payment Mode</span>
+                              <select
+                                className="input h-10 text-sm bg-white font-bold disabled:bg-gray-100"
+                                value={emergencyPaymentStatus === 'Not Paid' ? 'Pending' : emergencyPaymentMode}
+                                disabled={emergencyPaymentStatus === 'Not Paid'}
+                                onChange={(e) => setEmergencyPaymentMode(e.target.value)}
+                              >
+                                {emergencyPaymentStatus === 'Not Paid' ? (
+                                  <option value="Pending">Pending</option>
+                                ) : (
+                                  <>
+                                    <option value="Cash">Cash</option>
+                                    <option value="UPI">UPI</option>
+                                    <option value="Card">Card</option>
+                                    <option value="Net Banking">Net Banking</option>
+                                    <option value="Other">Other</option>
+                                  </>
+                                )}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -1541,7 +1762,7 @@ const IpdAdmission = () => {
                 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
                   <label className="block">
                     <span className="mb-1 block text-[12px] font-bold uppercase tracking-wide text-gray-500">
-                      Room Type <span className="text-red-500">*</span>
+                      Room Type (Optional)
                     </span>
                     <select
                       className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-705"
@@ -1557,7 +1778,7 @@ const IpdAdmission = () => {
 
                   <label className="block">
                     <span className="mb-1 block text-[12px] font-bold uppercase tracking-wide text-gray-500">
-                      Bed Number <span className="text-red-500">*</span>
+                      Bed Number (Optional)
                     </span>
                     <select
                       className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-705"
@@ -1608,7 +1829,7 @@ const IpdAdmission = () => {
                 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
                   <label className="block">
                     <span className="mb-1 block text-[12px] font-bold uppercase tracking-wide text-gray-500">
-                      Consultant Doctor <span className="text-red-500">*</span>
+                      Consultant Doctor (Optional)
                     </span>
                     <select
                       className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-705"
@@ -1892,7 +2113,7 @@ const IpdAdmission = () => {
             </div>
 
             {/* Print Button & Keyboard Hint (Screen Only) */}
-            <div className="space-y-1.5 border-t border-gray-100 pt-2.5 no-print">
+            <div className="space-y-2 border-t border-gray-100 pt-2.5 no-print">
               <button
                 type="button"
                 onClick={triggerPrintAdmissionCard}
@@ -1900,6 +2121,111 @@ const IpdAdmission = () => {
               >
                 <Printer className="h-4 w-4" /> Print Admission Card
               </button>
+
+              {/* Prescription Print with Pre-Printed / System Generated / Photo Letterhead */}
+              <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-gray-600">Prescription Letterhead:</span>
+                  <select
+                    value={rxLetterheadOption}
+                    onChange={(e) => setRxLetterheadOption(e.target.value)}
+                    className="text-xs font-bold bg-white border border-gray-300 rounded-lg px-2 py-1 text-gray-800 cursor-pointer"
+                  >
+                    <option value="custom">📋 Pre-Printed Paper</option>
+                    <option value="system">⚙️ System Generated</option>
+                    <option value="image">🖼️ Photo Letterhead</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRxPrintMode('patient_slip');
+                      setTimeout(async () => {
+                        if (!rxReceiptRef.current) return;
+                        try {
+                          const canvas = await html2canvas(rxReceiptRef.current, {
+                            scale: 2,
+                            useCORS: true,
+                            backgroundColor: '#ffffff',
+                            imageTimeout: 20000
+                          });
+                          const imgData = canvas.toDataURL('image/png');
+                          const pdf = new jsPDF('p', 'mm', 'a4');
+                          const pdfWidth = pdf.internal.pageSize.getWidth();
+                          const drawHeight = (canvas.height * pdfWidth) / canvas.width;
+                          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, drawHeight);
+                          pdf.autoPrint();
+                          openPdfPrintWindow(pdf, 'Emergency Prescription Slip');
+                        } catch (err) {
+                          console.error('Prescription print error:', err);
+                          toast.error('Failed to print prescription');
+                        }
+                      }, 120);
+                    }}
+                    className="btn py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                  >
+                    <Printer className="h-3.5 w-3.5" /> Print Prescription
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRxPrintMode('bill_receipt');
+                      setTimeout(async () => {
+                        if (!rxReceiptRef.current) return;
+                        try {
+                          const canvas = await html2canvas(rxReceiptRef.current, {
+                            scale: 2,
+                            useCORS: true,
+                            backgroundColor: '#ffffff',
+                            imageTimeout: 20000
+                          });
+                          const imgData = canvas.toDataURL('image/png');
+                          const pdf = new jsPDF('p', 'mm', 'a4');
+                          const pdfWidth = pdf.internal.pageSize.getWidth();
+                          const drawHeight = (canvas.height * pdfWidth) / canvas.width;
+                          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, drawHeight);
+                          pdf.autoPrint();
+                          openPdfPrintWindow(pdf, 'Emergency Bill Receipt');
+                        } catch (err) {
+                          console.error('Bill receipt print error:', err);
+                          toast.error('Failed to print bill receipt');
+                        }
+                      }, 120);
+                    }}
+                    className="btn py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                  >
+                    <Printer className="h-3.5 w-3.5" /> Print Bill Receipt
+                  </button>
+                </div>
+              </div>
+
+              {/* Hidden off-screen PatientReceipt for Prescription & Bill Receipt printing */}
+              <div style={{ position: 'fixed', left: '-9999px', top: 0, width: '210mm', background: '#fff' }} aria-hidden="true">
+                <PatientReceipt
+                  ref={rxReceiptRef}
+                  patient={emergencyRxPatient || {
+                    uhid: receiptModalAdmission.patientId?.uhid,
+                    patientName: receiptModalAdmission.patientId?.patientName,
+                    mobile: receiptModalAdmission.patientId?.mobile,
+                    gender: receiptModalAdmission.patientId?.gender,
+                    dob: receiptModalAdmission.patientId?.dob,
+                    address: receiptModalAdmission.patientId?.address,
+                    aadhaar: receiptModalAdmission.patientId?.aadhaar,
+                    department: 'Emergency',
+                    doctorName: receiptModalAdmission.doctorInCharge?.doctorName || receiptModalAdmission.doctorInCharge?.username || '',
+                    rmoDoctorName: newRmoDoctorName || '',
+                    registrationNumber: receiptModalAdmission.ipdNumber || receiptModalAdmission.pidNumber,
+                    appointmentDate: receiptModalAdmission.admissionDate,
+                    slot: 'Emergency',
+                    visitType: 'Emergency'
+                  }}
+                  mode={rxPrintMode}
+                  letterheadMode={rxLetterheadOption}
+                  hospitalSettings={hospitalSettings}
+                />
+              </div>
+
               <p className="text-[10px] text-gray-400 font-extrabold text-center">
                 Press <kbd className="px-1.5 py-0.5 bg-gray-100 border border-gray-300 rounded text-gray-700 font-mono">ESC</kbd> key or click outside to close
               </p>

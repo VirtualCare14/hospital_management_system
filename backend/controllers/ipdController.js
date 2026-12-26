@@ -57,8 +57,8 @@ const admitPatient = async (req, res) => {
   try {
     const { patientId, roomId, bedId, doctorInCharge, referredDoctor, admissionDate, status, isSameDayCare, provisionalDiagnosis, isMlc } = req.body;
 
-    if (!patientId || !doctorInCharge) {
-      return res.status(400).json({ message: 'Patient and doctor in charge are required' });
+    if (!patientId) {
+      return res.status(400).json({ message: 'Patient is required' });
     }
 
     if ((roomId && !bedId) || (!roomId && bedId)) {
@@ -80,10 +80,13 @@ const admitPatient = async (req, res) => {
       return res.status(400).json({ message: 'This patient is already actively admitted in the system' });
     }
 
-    // 3. Verify doctor exists and is active
-    const doctor = await User.findOne(tenantFilter(req, { _id: doctorInCharge, role: { $in: ['doctor', 'nursing', 'admin'] } }));
-    if (!doctor) {
-      return res.status(400).json({ message: 'Selected consultant doctor is invalid' });
+    // 3. Verify doctor exists and is active (if provided)
+    let doctor = null;
+    if (doctorInCharge) {
+      doctor = await User.findOne(tenantFilter(req, { _id: doctorInCharge, role: { $in: ['doctor', 'nursing', 'admin'] } }));
+      if (!doctor) {
+        return res.status(400).json({ message: 'Selected consultant doctor is invalid' });
+      }
     }
 
     // Check for pending referral for this patient to auto-populate referredDoctor if not provided
@@ -144,7 +147,7 @@ const admitPatient = async (req, res) => {
       patientId,
       roomId: roomId || null,
       bedId: bedId || null,
-      doctorInCharge,
+      doctorInCharge: doctorInCharge || null,
       referredDoctor: finalReferredDoctor,
       admissionDate: parsedAdmissionDate,
       ipdNumber: formattedIpdNumber,

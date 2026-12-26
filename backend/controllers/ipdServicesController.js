@@ -1,4 +1,5 @@
 const IpdAdmission = require('../models/IpdAdmission');
+const IpdAdminSettings = require('../models/IpdAdminSettings');
 const IpdConsumable = require('../models/IpdConsumable');
 const IpdMedicine = require('../models/IpdMedicine');
 const IpdLabTest = require('../models/IpdLabTest');
@@ -343,7 +344,7 @@ const getIpdPatientDetails = async (req, res) => {
 // @access  Private
 const addConsumable = async (req, res) => {
   try {
-    const { admissionId, serviceName, price, gst, quantity, date, time } = req.body;
+    const { admissionId, serviceName, price, gst, quantity, date, time, remarks } = req.body;
 
     if (!admissionId || !serviceName || price === undefined || price === null || price === '' || !quantity) {
       return res.status(400).json({ message: 'Admission ID, service name, price, and quantity are required' });
@@ -370,15 +371,53 @@ const addConsumable = async (req, res) => {
       hospitalId: req.user.hospitalId,
       admissionId,
       patientId: admission.patientId,
-      serviceName,
-      price,
+      serviceName: String(serviceName).trim(),
+      price: Number(price),
       gst: gstAmount,
       quantity,
       totalAmount: Math.round(totalAmount * 100) / 100,
+      remarks: remarks ? String(remarks).trim() : '',
       date: dateStr,
       time: timeStr,
       addedBy: req.user._id
     });
+
+    // Save custom consumable service to IPD settings catalog for future use if not already present
+    try {
+      const trimmedName = String(serviceName).trim();
+      const normalizedName = trimmedName.toLowerCase();
+      if (trimmedName) {
+        const settingsFilter = req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {};
+        let settings = await IpdAdminSettings.findOne(settingsFilter);
+        if (!settings) {
+          settings = new IpdAdminSettings({
+            ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {}),
+            consumableServices: [{
+              name: trimmedName,
+              price: Number(price),
+              gst: Number(gstAmount) || 0,
+              isActive: true
+            }]
+          });
+          await settings.save();
+        } else {
+          const exists = (settings.consumableServices || []).some(
+            (s) => String(s.name || '').trim().toLowerCase() === normalizedName
+          );
+          if (!exists) {
+            settings.consumableServices.push({
+              name: trimmedName,
+              price: Number(price),
+              gst: Number(gstAmount) || 0,
+              isActive: true
+            });
+            await settings.save();
+          }
+        }
+      }
+    } catch (catalogErr) {
+      console.warn('Could not save custom consumable service to catalog:', catalogErr.message);
+    }
 
     // Add timeline entry
     await addTimeline(req, admissionId, admission.patientId, 'Service Added',

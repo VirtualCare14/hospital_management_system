@@ -36,6 +36,7 @@ import HospitalSettings from './pages/admin/HospitalSettings.jsx';
 import IpdAdminWorkspace from './pages/admin/IpdAdminWorkspace.jsx';
 import ConsumableServiceSettings from './pages/admin/ConsumableServiceSettings.jsx';
 import IpdAdmission from './pages/ipd/IpdAdmission.jsx';
+import IpdPatientVitals from './pages/ipd/IpdPatientVitals.jsx';
 import IpdPatientList from './pages/ipd/IpdPatientList.jsx';
 import IpdDischargedPatients from './pages/ipd/IpdDischargedPatients.jsx';
 import IpdPatientDetails from './pages/ipd/IpdPatientDetails.jsx';
@@ -145,6 +146,9 @@ function App() {
           <Route element={<ProtectedRoute allowedRoles={['admin', 'ipd', 'doctor', 'nursing']} requiredModule={5} />}>
             <Route path="/ipd/mlc" element={<MlcRegister />} />
             <Route path="/ipd/mlc/:id" element={<MlcCaseDetails />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['admin', 'reception', 'ipd', 'nursing']} requiredModule={5} />}>
+            <Route path="/ipd/vitals" element={<IpdPatientVitals />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['admin', 'reception', 'ipd']} requiredModule={5} />}>
             <Route path="/ipd/admission" element={<IpdAdmission />} />

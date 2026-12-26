@@ -42,6 +42,11 @@ const ipdConsumableSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  remarks: {
+    type: String,
+    default: '',
+    trim: true
+  },
   date: {
     type: String,
     required: true
