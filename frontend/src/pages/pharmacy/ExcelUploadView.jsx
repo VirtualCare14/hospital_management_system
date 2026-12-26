@@ -301,7 +301,8 @@ const ExcelUploadView = () => {
         });
 
         if (parsed.length === 0) {
-          toast.error('No valid rows could be imported.');
+          setValidationLogs(logs);
+          toast.error(`No valid rows could be imported. ${logs.find(log => !log.includes('Ignored empty row')) || ''}`);
           setFile(null);
           return;
         }
