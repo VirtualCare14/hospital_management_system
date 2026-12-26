@@ -84,9 +84,20 @@ const searchPrescriptions = async (req, res) => {
         visitType: 'OPD'
       })).sort({ registrationDate: -1 });
 
+      const patientObj = p.patientId
+        ? (typeof p.patientId.toObject === 'function' ? p.patientId.toObject() : { ...p.patientId })
+        : null;
+      if (patientObj && (patientObj.age === undefined || patientObj.age === null || patientObj.age === '') && patientObj.dob) {
+        const dobDate = new Date(patientObj.dob);
+        if (!Number.isNaN(dobDate.getTime())) {
+          const calcAge = new Date().getFullYear() - dobDate.getFullYear();
+          if (calcAge >= 0 && calcAge <= 150) patientObj.age = calcAge;
+        }
+      }
+
       return {
         _id: p._id,
-        patientDetails: p.patientId,
+        patientDetails: patientObj,
         doctorName: p.doctorId?.doctorName || p.doctorId?.username || 'N/A',
         consultationDate: p.updatedAt,
         prescriptionDetails: {
