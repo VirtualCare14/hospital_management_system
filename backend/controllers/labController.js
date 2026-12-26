@@ -350,6 +350,7 @@ ${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; paddin
       }).select('_id');
 
       if (!existingTroponinT) {
+        const tropComments = `Comments :\nTroponin T is only released following damage to the myocardial cells. In normal person test is negative.\nTroponin T first start to be released in to the blood 2 to 8 hour after myocardial damage has occurred, though some time it start later.\nTest has a diagnostic window that extends from 2 hour to 14 days. In a negative test if myocardial infarction is still suspected a repeat test at appropriate intervals is advised.`;
         await LabTest.create({
           hospitalId: null,
           category: 'LAB',
@@ -357,27 +358,27 @@ ${antibioticsList.map((a, i) => `<tr><td style="border:1px solid #cbd5e1; paddin
           test: 'Troponin T',
           testKey: 'troponin t',
           title: 'Troponin T',
-          description: 'Method: Card',
-          interpretation: '',
-          notes: '',
+          description: 'HAEMATOLOGY - TROPONIN T (TROP T)',
+          interpretation: tropComments,
+          notes: tropComments,
           basePrice: 800,
           taxPercentage: 0,
           totalAmount: 800,
           isManualTotal: false,
           parameters: [
             {
-              name: 'Troponin T',
-              displayName: 'Troponin T',
+              name: 'TROPONIN T (TROP T)',
+              displayName: 'TROPONIN T (TROP T)',
               description: 'Method: Card',
-              referenceRange: 'Negative',
+              referenceRange: 'NEGATIVE',
               unit: '',
               fieldType: 'Select',
               gender: 'Both',
               valueOptions: [
-                { value: 'Negative', isAbnormal: false },
-                { value: 'Positive', isAbnormal: true },
-                { value: 'Weak Positive', isAbnormal: true },
-                { value: 'Invalid', isAbnormal: true }
+                { value: 'NEGATIVE', isAbnormal: false },
+                { value: 'POSITIVE', isAbnormal: true },
+                { value: 'WEAK POSITIVE', isAbnormal: true },
+                { value: 'INVALID', isAbnormal: true }
               ]
             }
           ],
@@ -517,6 +518,472 @@ Note:
         }).catch(err => console.warn('CRP seed notice:', err.message));
       }
       provisionedHospitals.add('crp_seeded');
+    }
+
+    if (!provisionedHospitals.has('mountoux_seeded')) {
+      const existingMountoux = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'mountoux' },
+          { testKey: 'montoux' },
+          { title: /^m[ou]ntoux$/i },
+          { test: /^m[ou]ntoux$/i }
+        ]
+      }).select('_id');
+
+      if (!existingMountoux) {
+        const mountouxInterpretation = `INTERPRETATION :\nPOSITIVE   : Induration more than 10 mm.\nDOUGHTFULL : Induration of 05 - 09 mm\nNEGATIVE   : Induration less than 05 mm`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'MOUNTOUX',
+          testKey: 'mountoux',
+          title: 'MOUNTOUX',
+          description: 'MICROBIOLOGY - *MONTOUX* (Tuberculin Skin Test)',
+          interpretation: mountouxInterpretation,
+          notes: mountouxInterpretation,
+          basePrice: 200,
+          taxPercentage: 0,
+          totalAmount: 200,
+          isManualTotal: false,
+          parameters: [
+            {
+              name: 'INDURATION',
+              displayName: 'INDURATION',
+              referenceRange: '5-10 MM',
+              unit: 'MM',
+              fieldType: 'Number',
+              gender: 'Both',
+              valueOptions: []
+            },
+            {
+              name: 'ERYTHEMA',
+              displayName: 'ERYTHEMA',
+              referenceRange: '5-10 MM',
+              unit: 'MM',
+              fieldType: 'Number',
+              gender: 'Both',
+              valueOptions: []
+            },
+            {
+              name: 'RESULT',
+              displayName: 'RESULT',
+              referenceRange: 'NEGATIVE',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'NEGATIVE', isAbnormal: false },
+                { value: 'POSITIVE', isAbnormal: true },
+                { value: 'DOUBTFUL', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('MOUNTOUX seed notice:', err.message));
+      }
+      provisionedHospitals.add('mountoux_seeded');
+    }
+
+    if (!provisionedHospitals.has('esr_westergren_seeded')) {
+      const existingEsr = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'e.s.r. (westergren method)' },
+          { title: /^e\.s\.r\.\s*\(westergren method\)$/i },
+          { test: /^e\.s\.r\.\s*\(westergren method\)$/i }
+        ]
+      }).select('_id');
+
+      if (!existingEsr) {
+        const esrNote = `Reference Sedimentation rate (mm in 1 hour 20(+&-3 degree C)\nMen                     Women\n17-50 yr   10 or<       17 - 50yr   12 or<\n51-60 yr   12 or<       51-60 yr    19 or<\n61-70 yr   14 or<       61-70yr     20 or<\n>70 yr     30 or<       >70 yr      35 or<`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'E.S.R. (Westergren Method)',
+          testKey: 'e.s.r. (westergren method)',
+          title: 'E.S.R. (Westergren Method)',
+          description: 'Erythrocyte Sedimentation Rate (Westergren Method).',
+          interpretation: esrNote,
+          notes: esrNote,
+          basePrice: 150,
+          taxPercentage: 0,
+          totalAmount: 150,
+          isManualTotal: false,
+          parameters: [
+            {
+              name: 'E.S.R. (Westergren Method)',
+              displayName: 'E.S.R. (Westergren Method)',
+              referenceRange: '0-10',
+              unit: 'mm',
+              fieldType: 'Number',
+              gender: 'Both',
+              valueOptions: []
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('ESR Westergren seed notice:', err.message));
+      }
+      provisionedHospitals.add('esr_westergren_seeded');
+    }
+
+    if (!provisionedHospitals.has('cbc_seeded')) {
+      const existingCbc = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'cbc' },
+          { title: /^cbc$/i },
+          { test: /^cbc$/i }
+        ]
+      }).select('_id');
+
+      if (!existingCbc) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'CBC',
+          testKey: 'cbc',
+          title: 'CBC',
+          description: 'HAEMATOLOGY - Complete Blood Count (CBC).',
+          interpretation: '',
+          notes: '',
+          basePrice: 300,
+          taxPercentage: 0,
+          totalAmount: 300,
+          isManualTotal: false,
+          parameters: [
+            { name: 'HAEMOGLOBIN', displayName: 'HAEMOGLOBIN', referenceRange: '11 - 16', unit: 'gm%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'TOTAL LEUCOCYTE COUNT', displayName: 'TOTAL LEUCOCYTE COUNT', referenceRange: '4000 - 10000', unit: '/Cu mm', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Neutrophils', displayName: 'Neutrophils', referenceRange: '40-75', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Lymphocytes', displayName: 'Lymphocytes', referenceRange: '20-40', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Eosinophils', displayName: 'Eosinophils', referenceRange: '01-06', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Monocytes', displayName: 'Monocytes', referenceRange: '02-08', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'Basophils', displayName: 'Basophils', referenceRange: '0-1', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'TOTAL R.B.C. COUNT', displayName: 'TOTAL R.B.C. COUNT', referenceRange: '3.80 - 5.00', unit: 'Million/cu m', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'PLATELET COUNT', displayName: 'PLATELET COUNT', referenceRange: '1.50 - 4.50', unit: 'lac/cu mm', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'P.C.V/ Haematocrit Value', displayName: 'P.C.V/ Haematocrit Value', referenceRange: '30 - 45', unit: '%', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'M C V', displayName: 'M C V', referenceRange: '70 - 100', unit: 'fL', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'M C H', displayName: 'M C H', referenceRange: '24 - 32', unit: 'Pg', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { name: 'M C H C', displayName: 'M C H C', referenceRange: '33 - 37', unit: 'g/dl', fieldType: 'Number', gender: 'Both', valueOptions: [] }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('CBC seed notice:', err.message));
+      }
+      provisionedHospitals.add('cbc_seeded');
+    }
+
+    if (!provisionedHospitals.has('urine_examination_seeded')) {
+      const existingUrineExam = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'urine examination' },
+          { title: /^urine examination$/i },
+          { test: /^urine examination$/i }
+        ]
+      }).select('_id');
+
+      if (!existingUrineExam) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'URINE EXAMINATION',
+          testKey: 'urine examination',
+          title: 'URINE EXAMINATION',
+          description: 'URINE EXAMINATION REPORT — Physical, Biochemical, and Microscopic Examination.',
+          interpretation: '',
+          notes: '',
+          basePrice: 150,
+          taxPercentage: 0,
+          totalAmount: 150,
+          isManualTotal: false,
+          parameters: [
+            { group: 'PHYSICAL EXAMINATION', name: 'Volume', displayName: 'Volume', referenceRange: '', unit: 'ML', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { group: 'PHYSICAL EXAMINATION', name: 'Colour', displayName: 'Colour', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'YELLOW', isAbnormal: false }, { value: 'PALE YELLOW', isAbnormal: false }, { value: 'STRAW', isAbnormal: false }, { value: 'CLEAR', isAbnormal: false }, { value: 'AMBER', isAbnormal: true }, { value: 'RED', isAbnormal: true }] },
+            { group: 'PHYSICAL EXAMINATION', name: 'Appearance', displayName: 'Appearance', referenceRange: 'CLEAR', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'CLEAR', isAbnormal: false }, { value: 'SLIGHTLY TURBID', isAbnormal: true }, { value: 'TURBID', isAbnormal: true }, { value: 'HAZY', isAbnormal: true }] },
+            { group: 'BIOCHEMICAL EXAMINATION', name: 'PH', displayName: 'PH', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'BIOCHEMICAL EXAMINATION', name: 'Specific Gravity', displayName: 'Specific Gravity', referenceRange: '1.005-1.030', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'BIOCHEMICAL EXAMINATION', name: 'Blood', displayName: 'Blood', referenceRange: '', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }, { value: 'TRACE', isAbnormal: true }, { value: '+', isAbnormal: true }, { value: '++', isAbnormal: true }, { value: '+++', isAbnormal: true }] },
+            { group: 'BIOCHEMICAL EXAMINATION', name: 'Sugar', displayName: 'Sugar', referenceRange: 'NIL', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }, { value: 'TRACE', isAbnormal: true }, { value: '+', isAbnormal: true }, { value: '++', isAbnormal: true }, { value: '+++', isAbnormal: true }, { value: '++++', isAbnormal: true }] },
+            { group: 'BIOCHEMICAL EXAMINATION', name: 'Albumin', displayName: 'Albumin', referenceRange: 'NIL', unit: '', fieldType: 'Select', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }, { value: 'TRACE', isAbnormal: true }, { value: '+', isAbnormal: true }, { value: '++', isAbnormal: true }, { value: '+++', isAbnormal: true }, { value: '++++', isAbnormal: true }] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Pus Cells', displayName: 'Pus Cells', referenceRange: '0-5', unit: '/H.P.F.', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Epithelial Cells', displayName: 'Epithelial Cells', referenceRange: '0-5', unit: '/H.P.F.', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Red Blood Cells', displayName: 'Red Blood Cells', referenceRange: 'NIL', unit: '/H.P.F.', fieldType: 'Text', gender: 'Both', valueOptions: [] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Crystals', displayName: 'Crystals', referenceRange: 'NIL', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Casts', displayName: 'Casts', referenceRange: 'NIL', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Bacteria', displayName: 'Bacteria', referenceRange: 'NIL', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }] },
+            { group: 'MICROSCOPIC EXAMINATION', name: 'Other', displayName: 'Other', referenceRange: '', unit: '', fieldType: 'Text', gender: 'Both', valueOptions: [{ value: 'NIL', isAbnormal: false }] }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Urine Examination seed notice:', err.message));
+      }
+      provisionedHospitals.add('urine_examination_seeded');
+    }
+
+    if (!provisionedHospitals.has('prothrombin_time_seeded')) {
+      const existingPt = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'prothrombin time' },
+          { title: /^prothrombin time$/i },
+          { test: /^prothrombin time$/i }
+        ]
+      }).select('_id');
+
+      if (!existingPt) {
+        const ptInterpretation = `NOTE:\n1. INR is the parameter of choice in monitoring adequacy of oral anticoagulant therapy. Appropriate therapeutic range varies with disease and treatment intensity.\n2. Prolonged INR suggests potential bleeding disorder/bleeding complications.\n3. Results should be clinically correlated.\n4. Test conducted on Citrated plasma.\n\nRecommended Therapeutic range for Oral Anticoagulant therapy\nINR 2.0-3.0\n* Treatment of Venous thrombosis and pulmonary embolism\n* Prophylaxis of Venous thrombosis (High risk surgery)\n* Prevention of systemic embolism in tissue heart valves, AMI, Valvular heart disease & Atrial fibrillation\n* Bileaflet mechanical valve in aortic position.\n\nINR 2.5-3.5 :\n* Mechanical prosthetic valves\n* Systemic recurrent emboli\n\nComments: Prothrombin time measures the extrinsic coagulation pathway which consists of activated factor VII (VIIa), Tissue factor and proteins of the common pathway (Factors X, V, II & Fibrinogen). This assay is used to control long term oral anticoagulant therapy, evaluation of liver function & to evaluate coagulation disorders specially factors involved in the extrinsic pathway like factors V, VII, X, Prothrombin & Fibrinogen.`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'PROTHROMBIN TIME',
+          testKey: 'prothrombin time',
+          title: 'PROTHROMBIN TIME',
+          description: 'Coagulation assay — Prothrombin Time (PT) & International Normalized Ratio (INR).',
+          interpretation: ptInterpretation,
+          notes: ptInterpretation,
+          basePrice: 300,
+          taxPercentage: 0,
+          totalAmount: 300,
+          isManualTotal: false,
+          parameters: [
+            { group: 'PROTHROMBIN TIME', name: 'On Patients Blood', displayName: 'On Patients Blood', referenceRange: '11.0 - 16.0', unit: 'Seconds', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'PROTHROMBIN TIME', name: 'Prothrombin Control', displayName: 'Prothrombin Control', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'PROTHROMBIN TIME', name: 'International Normalized Ratio (INR)', displayName: 'International Normalized Ratio (INR)', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Prothrombin Time seed notice:', err.message));
+      }
+      provisionedHospitals.add('prothrombin_time_seeded');
+    }
+
+    if (!provisionedHospitals.has('hiv_hbsag_seeded')) {
+      const existingHiv12 = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [{ testKey: 'hiv 1 & 2' }, { title: /^hiv\s*1\s*&\s*2$/i }, { test: /^hiv\s*1\s*&\s*2$/i }]
+      }).select('_id');
+
+      if (!existingHiv12) {
+        const hivInterp = `COMMENTS: Non reactive results indicate that antibodies to HIV I/II have not been detected in the sample. This implies either non exposure to HIV I/II or that the individual might be in the Window Period, that is, prior to the development of detectable level of Antibodies. Therefore, a non-reactive result does not exclude the possibility of a persisting HIV infection. Reactive samples must be confirmed by using HIV Western Blot as some degree of cross reactivity for HIV antibodies has been noted with certain other naturally occurring antibodies and also antibodies formed in response to other bacterial and viral infections, and in certain autoimmune disorders. Post test counseling will be done by the concerned referring doctor. The sensitivity and specificity of this test has been determined by National HIV Reference Centers of Govt. of India and WHO collaborating center, using various other test panels.\nADVICE:- HIV should be confirmed by ELISA method`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'HIV 1 & 2',
+          testKey: 'hiv 1 & 2',
+          title: 'HIV 1 & 2',
+          description: 'SEROLOGY - HIV 1 & 2 screening test.',
+          interpretation: hivInterp,
+          notes: hivInterp,
+          basePrice: 350,
+          taxPercentage: 0,
+          totalAmount: 350,
+          isManualTotal: false,
+          parameters: [
+            {
+              group: 'SEROLOGY',
+              name: 'HIV 1 & 2',
+              displayName: 'HIV 1 & 2',
+              referenceRange: 'NON REACTIVE',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'NON REACTIVE', isAbnormal: false },
+                { value: 'REACTIVE', isAbnormal: true },
+                { value: 'INDETERMINATE', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('HIV 1 & 2 seed notice:', err.message));
+      }
+
+      const existingHbsagExact = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [{ testKey: 'hbsag' }, { title: /^hbsag$/i }, { test: /^hbsag$/i }]
+      }).select('_id');
+
+      if (!existingHbsagExact) {
+        const hbsagInterp = `NORMAL RANGE : NEGATIVE  : < 0.90\n               EQUIVOCAL : 0.90-1.10\n               POSITIVE  : >1.10\n\nCOMMENT:\nThis assay detects the first serological marker of Hepatitis B as early as 4-16 weeks after exposure.\nIt persists during acute illness and disappears 12-20 week after onset of symptoms.\nThe titres during the period of viral replication and is frequently associated with infectivity.\nPersistence of HBsAg for more than 6 months indicates development of carrier state or chronic liver disease.\n\nMETHOD: CLIA.`;
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'HBSAG',
+          testKey: 'hbsag',
+          title: 'HBSAG',
+          description: 'SEROLOGY - Hepatitis B Surface Antigen (HBsAg) CLIA.',
+          interpretation: hbsagInterp,
+          notes: hbsagInterp,
+          basePrice: 350,
+          taxPercentage: 0,
+          totalAmount: 350,
+          isManualTotal: false,
+          parameters: [
+            {
+              group: 'SEROLOGY',
+              name: 'HBSAG',
+              displayName: 'HBSAG',
+              referenceRange: 'NEGATIVE (< 0.90)',
+              unit: 'AI',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'NEGATIVE', isAbnormal: false },
+                { value: 'EQUIVOCAL', isAbnormal: true },
+                { value: 'POSITIVE', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('HBSAG seed notice:', err.message));
+      }
+
+      provisionedHospitals.add('hiv_hbsag_seeded');
+    }
+
+    if (!provisionedHospitals.has('tft_seeded')) {
+      const tftInterp = `NORMAL RANGE:\nPremature babies (TSH is measured 3-4 days after birth): Between 0.8 to 6.9 uIU/mL.\nNormal newborn infants (TSH measured 4 days after birth): Between 1.3 to 16 uIU/mL.\nBabies (1-11months): 0.9 to 7.7 uIU/mL.\nKids (1 year till the onset of puberty): 0.6 to 5.5 uIU/mL.\nADULT : 0.21-4.2 uIU/mL.\n\nTSH(Thyroid stimulating hormone: Thyrotropin) is a hormone secreted by the anterior pituitary. It is a recommended initial test for the screening and diagnosis of hyperthyroidism and hypothyroidism. It is especially useful in early or subclinical hypothyroidism before the patient develops clinical findings, goiter, or abnormalities of other thyroid tests.\n\nThyroxine, (Total T4 Assay) Is a hormone secreted by the thyroid gland which is predominantly bound to carrier proteins, (99%). it is used in the diagnosis of hyperthyroidism when it is increased. It is found decreased in hypothyroidism and hypoproteinemia. Its values are not affected by nonthyroidal iodine.\n\nTriiodothyronine (Total T3 Assay) Is a hormone produced by the thyroid gland (20%) and also from the peripheral deiodination mechanism which converts T4 to T3. As T3 is physiologically more active it plays an important part in maintaining euthyroidism. It is used in T3 thyrotoxicosis, monitoring the course of hyperthyroidism.\n\nMethod : Chemiluminescence Immuno Assays.`;
+      const existingTft = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'thyroid function test (tft)' },
+          { title: /^thyroid function test \(tft\)$/i },
+          { test: /^thyroid function test \(tft\)$/i }
+        ]
+      }).select('_id');
+
+      if (!existingTft) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'THYROID FUNCTION TEST (TFT)',
+          testKey: 'thyroid function test (tft)',
+          title: 'THYROID FUNCTION TEST (TFT)',
+          description: 'HORMONE - Thyroid Function Test (T3, T4, TSH).',
+          interpretation: tftInterp,
+          notes: tftInterp,
+          basePrice: 550,
+          taxPercentage: 0,
+          totalAmount: 550,
+          isManualTotal: false,
+          parameters: [
+            { group: 'HORMONE', name: 'Triiodothyronine (T3)', displayName: 'Triiodothyronine (T3)', referenceRange: '0.69-2.15', unit: 'ng/ml', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'HORMONE', name: 'Thyroxine (T4)', displayName: 'Thyroxine (T4)', referenceRange: '5.2-12.7', unit: 'ug/dl', fieldType: 'Number', gender: 'Both', valueOptions: [] },
+            { group: 'HORMONE', name: 'THYROID STIMULATING HORMONE [TSH.]', displayName: 'THYROID STIMULATING HORMONE [TSH.]', referenceRange: '0.3-4.5', unit: 'uIU/mL.', fieldType: 'Number', gender: 'Both', valueOptions: [] }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('TFT seed notice:', err.message));
+      }
+      provisionedHospitals.add('tft_seeded');
+    }
+
+    if (!provisionedHospitals.has('vdrl_seeded')) {
+      const vdrlInterp = 'The Venereal Disease Research Laboratory (VDRL) test is a blood test that screens for syphilis, a sexually transmitted infection (STI). The VDRL test measures antibodies produced by the body in response to the bacteria that causes syphilis.';
+      const existingVdrl = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'vdrl' },
+          { title: /^vdrl$/i },
+          { test: /^vdrl$/i }
+        ]
+      }).select('_id');
+
+      if (!existingVdrl) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'VDRL',
+          testKey: 'vdrl',
+          title: 'VDRL',
+          description: 'SEROLOGY - Venereal Disease Research Laboratory (VDRL) test.',
+          interpretation: vdrlInterp,
+          notes: vdrlInterp,
+          basePrice: 200,
+          taxPercentage: 0,
+          totalAmount: 200,
+          isManualTotal: false,
+          parameters: [
+            {
+              group: 'SEROLOGY',
+              name: 'VDRL',
+              displayName: 'VDRL',
+              referenceRange: 'NEGATIVE',
+              unit: '',
+              fieldType: 'Select',
+              gender: 'Both',
+              valueOptions: [
+                { value: 'NEGATIVE', isAbnormal: false },
+                { value: 'POSITIVE', isAbnormal: true },
+                { value: 'REACTIVE', isAbnormal: true },
+                { value: 'WEAKLY REACTIVE', isAbnormal: true }
+              ]
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('VDRL seed notice:', err.message));
+      }
+      provisionedHospitals.add('vdrl_seeded');
+    }
+
+    if (!provisionedHospitals.has('vitamin_b12_seeded')) {
+      const b12Interp = `Vitamin B12 and folate are critical to normal DNA synthesis, which in turn affects erythrocyte maturation.\nVitamin B12 is also necessary for myelin sheath formation and maintenance. Pernicious anemia is a macrocytic anemia caused by vitamin B12 deficiency that is due to lack of intrinsic factor. Low vitamin B12 intake, gastrectomy, diseases of small intestine, malabsorption and trans-cobalamine deficiency can also cause vitamin B12 deficiency.\n\nMETHOD : CLIA`;
+      const existingB12 = await LabTest.findOne({
+        categoryKey: 'lab',
+        $or: [
+          { testKey: 'serum vitamin b 12' },
+          { testKey: 'vitamin b12' },
+          { title: /^(serum\s+)?vitamin\s*b\s*12$/i },
+          { test: /^(serum\s+)?vitamin\s*b\s*12$/i }
+        ]
+      }).select('_id');
+
+      if (!existingB12) {
+        await LabTest.create({
+          hospitalId: null,
+          category: 'LAB',
+          categoryKey: 'lab',
+          test: 'SERUM VITAMIN B 12',
+          testKey: 'serum vitamin b 12',
+          title: 'SERUM VITAMIN B 12',
+          description: 'HORMONE - Serum Vitamin B12 (CLIA).',
+          interpretation: b12Interp,
+          notes: b12Interp,
+          basePrice: 800,
+          taxPercentage: 0,
+          totalAmount: 800,
+          isManualTotal: false,
+          parameters: [
+            {
+              group: 'HORMONE',
+              name: 'SERUM VITAMIN B 12',
+              displayName: 'SERUM VITAMIN B 12',
+              referenceRange: '211 - 911',
+              unit: 'pg/ml',
+              fieldType: 'Number',
+              gender: 'Both',
+              valueOptions: []
+            }
+          ],
+          status: 'Active'
+        }).catch(err => console.warn('Vitamin B12 seed notice:', err.message));
+      }
+      provisionedHospitals.add('vitamin_b12_seeded');
+    }
+
+    if (!provisionedHospitals.has('chikungunya_remarks_seeded')) {
+      const chikRemarks = `REMARKS:\nChikungunya virus (CHIKV) is an insect-borne virus, of the genus Alphavirus, that is transmitted to humans by virus-carrying Aedes mosquitoes. There have been recent breakouts of CHIKV associated with severe illness. CHIKV causes an illness with symptoms similar to dengue fever. CHIKV manifests itself with an acute febrile phase of the illness lasting only two to five days, followed by a prolonged arthralgic disease that affects the joints of the extremities. The pain associated with CHIKV infection of the joints persists for weeks or months, or in some cases years. As clinical symptoms & signs of this infection resemble those of many other infectious diseases including dengue fever, clinical findings need to be confirmed by laboratory diagnostic techniques.`;
+      await LabTest.updateMany(
+        { categoryKey: 'lab', $or: [{ testKey: 'chikungunya' }, { title: /^chikungunya$/i }, { test: /^chikungunya$/i }] },
+        { $set: { interpretation: chikRemarks, notes: chikRemarks } }
+      ).catch(() => {});
+      provisionedHospitals.add('chikungunya_remarks_seeded');
     }
   } catch (error) {
     console.error('Provision standard templates error:', error.message);
@@ -2340,7 +2807,8 @@ const getBills = async (req, res) => {
 
     const bills = await LabBill.find(query)
       .populate('patientId', 'uhid patientName mobile gender dob address')
-      .populate('doctorId', 'doctorName username department')
+      .populate('doctorId', 'doctorName username department mobile')
+      .populate('labRequestId', 'tests labId')
       .populate('payments.receivedBy', 'username doctorName')
       .sort({ createdAt: -1 });
 
@@ -2401,7 +2869,7 @@ const receivePayment = async (req, res) => {
 
     const populated = await LabBill.findById(bill._id)
       .populate('patientId', 'uhid patientName mobile gender dob address')
-      .populate('doctorId', 'doctorName username department')
+      .populate('doctorId', 'doctorName username department mobile')
       .populate('payments.receivedBy', 'username doctorName');
 
     res.json(populated);

@@ -63,6 +63,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import api from '../../lib/api';
 import { generateLabReportPdf, triggerPdfDownload } from '../../lib/labReportPdf';
+import { generateDoctorBillPdf } from '../../lib/doctorBillPdf';
 import { useToast } from '../../context/ToastContext';
 
 const STANDARD_MORPHOLOGY_TEMPLATES = {
@@ -149,7 +150,7 @@ function DashboardContent() {
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
   const activeSectionParam = searchParams.get('section');
-  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities', 'add-lab-test'].includes(activeSectionParam)
+  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities', 'add-lab-test', 'doctor-bill'].includes(activeSectionParam)
     ? activeSectionParam
     : 'lab-request';
   const isSingleSection = true;
@@ -468,6 +469,288 @@ function DashboardContent() {
   // Payment Collection Modal State
   const [selectedBillForPayment, setSelectedBillForPayment] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+
+  // Doctor Bill Module States
+  const [doctorBillDoctorFilter, setDoctorBillDoctorFilter] = useState('all');
+  const [doctorBillTestFilter, setDoctorBillTestFilter] = useState('all');
+  const [doctorBillSearch, setDoctorBillSearch] = useState('');
+  const [doctorBillDatePreset, setDoctorBillDatePreset] = useState('monthly'); // 'today' | 'yesterday' | 'single' | 'weekly' | 'monthly' | 'custom' | 'all'
+  const [doctorBillSingleDate, setDoctorBillSingleDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [doctorBillFromDate, setDoctorBillFromDate] = useState('');
+  const [doctorBillToDate, setDoctorBillToDate] = useState('');
+  const [doctorBillShareModal, setDoctorBillShareModal] = useState(false);
+  const [doctorBillWhatsAppInput, setDoctorBillWhatsAppInput] = useState('');
+
+  const getDoctorBillData = () => {
+    // Only include bills where receptionist has generated the bill & received payment (exclude unpaid/due bills)
+    const allBillsList = (Array.isArray(labBills) ? labBills : []).filter(
+      (b) => b.paymentStatus === 'Paid' || Number(b.paidAmount || 0) > 0
+    );
+
+    // Collect unique doctors & tests from bills
+    const doctorMap = new Map();
+    const testNameSet = new Set();
+    allBillsList.forEach((b) => {
+      const docObj = b.doctorId;
+      const docId = String(docObj?._id || docObj || '');
+      if (docId) {
+        const docName = docObj?.doctorName || docObj?.username || 'Doctor';
+        const dept = docObj?.department ? ` (${docObj.department})` : '';
+        if (!doctorMap.has(docId)) {
+          doctorMap.set(docId, {
+            id: docId,
+            name: `Dr. ${docName}${dept}`,
+            rawName: `Dr. ${docName}`,
+            mobile: docObj?.mobile || ''
+          });
+        }
+      }
+      const details = Array.isArray(b.testDetails) ? b.testDetails : [];
+      if (details.length > 0) {
+        details.forEach((td) => {
+          if (td?.name) testNameSet.add(td.name);
+        });
+      } else if (Array.isArray(b.labRequestId?.tests)) {
+        b.labRequestId.tests.forEach((tName) => {
+          if (tName) testNameSet.add(tName);
+        });
+      }
+    });
+
+    const doctorOptions = Array.from(doctorMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+    const testOptions = Array.from(testNameSet).sort((a, b) => a.localeCompare(b));
+
+    // Resolve date window
+    const now = new Date();
+    let startBoundary = null;
+    let endBoundary = null;
+    let periodLabel = 'All Dates';
+
+    if (doctorBillDatePreset === 'today') {
+      startBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      periodLabel = `Today (${startBoundary.toLocaleDateString('en-IN')})`;
+    } else if (doctorBillDatePreset === 'yesterday') {
+      const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      startBoundary = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(yest.getFullYear(), yest.getMonth(), yest.getDate(), 23, 59, 59, 999);
+      periodLabel = `Yesterday (${startBoundary.toLocaleDateString('en-IN')})`;
+    } else if (doctorBillDatePreset === 'single') {
+      const targetDateStr = doctorBillSingleDate || now.toISOString().split('T')[0];
+      const [y, m, d] = targetDateStr.split('-').map(Number);
+      startBoundary = new Date(y, m - 1, d, 0, 0, 0, 0);
+      endBoundary = new Date(y, m - 1, d, 23, 59, 59, 999);
+      periodLabel = `Date (${startBoundary.toLocaleDateString('en-IN')})`;
+    } else if (doctorBillDatePreset === 'weekly') {
+      const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      startBoundary = new Date(weekAgo.getFullYear(), weekAgo.getMonth(), weekAgo.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      periodLabel = `Weekly (${startBoundary.toLocaleDateString('en-IN')} - ${endBoundary.toLocaleDateString('en-IN')})`;
+    } else if (doctorBillDatePreset === 'monthly') {
+      startBoundary = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      periodLabel = `Monthly (${startBoundary.toLocaleDateString('en-IN')} - ${endBoundary.toLocaleDateString('en-IN')})`;
+    } else if (doctorBillDatePreset === 'custom') {
+      if (doctorBillFromDate) {
+        const [y, m, d] = doctorBillFromDate.split('-').map(Number);
+        startBoundary = new Date(y, m - 1, d, 0, 0, 0, 0);
+      }
+      if (doctorBillToDate) {
+        const [y, m, d] = doctorBillToDate.split('-').map(Number);
+        endBoundary = new Date(y, m - 1, d, 23, 59, 59, 999);
+      }
+      periodLabel = `Custom (${doctorBillFromDate || 'Start'} to ${doctorBillToDate || 'Today'})`;
+    }
+
+    const rows = [];
+    const matchedBillIds = new Set();
+    const billTotalsMap = new Map();
+    const testSummaryMap = new Map();
+    const doctorBreakdownMap = new Map();
+    const q = doctorBillSearch.trim().toLowerCase();
+
+    allBillsList.forEach((b) => {
+      const created = new Date(b.createdAt || Date.now());
+      if (startBoundary && created < startBoundary) return;
+      if (endBoundary && created > endBoundary) return;
+
+      const docId = String(b.doctorId?._id || b.doctorId || '');
+      if (doctorBillDoctorFilter !== 'all' && docId !== doctorBillDoctorFilter) return;
+
+      const docName = b.doctorId?.doctorName || b.doctorId?.username ? `Dr. ${b.doctorId?.doctorName || b.doctorId?.username}` : 'Doctor';
+      const patName = b.patientId?.patientName || 'Patient';
+      const patUhid = b.patientId?.uhid || '';
+
+      const reqTests = Array.isArray(b.labRequestId?.tests) ? b.labRequestId.tests.filter(Boolean) : [];
+      const details = Array.isArray(b.testDetails) && b.testDetails.length > 0
+        ? b.testDetails
+        : reqTests.length > 0
+        ? reqTests.map((tName, tIdx) => ({
+            name: tName,
+            category: 'LAB',
+            basePrice: tIdx === 0 ? Number(b.baseAmount || b.totalAmount || 0) : 0,
+            taxPercentage: tIdx === 0 ? Number(b.taxPercentage || 0) : 0,
+            taxAmount: tIdx === 0 ? Number(b.taxAmount || 0) : 0,
+            totalAmount: tIdx === 0 ? Number(b.totalAmount || 0) : 0
+          }))
+        : [{ name: 'Lab Investigation', category: 'LAB', basePrice: b.baseAmount || b.totalAmount || 0, taxPercentage: b.taxPercentage || 0, taxAmount: b.taxAmount || 0, totalAmount: b.totalAmount || 0 }];
+
+      details.forEach((td, idx) => {
+        const testName = td?.name || 'Lab Test';
+        if (doctorBillTestFilter !== 'all' && testName !== doctorBillTestFilter) return;
+        if (q) {
+          const matchesQuery =
+            testName.toLowerCase().includes(q) ||
+            docName.toLowerCase().includes(q) ||
+            patName.toLowerCase().includes(q) ||
+            String(patUhid).toLowerCase().includes(q) ||
+            String(b.billNo || '').toLowerCase().includes(q) ||
+            String(b.labId || '').toLowerCase().includes(q);
+          if (!matchesQuery) return;
+        }
+
+        const basePrice = Number(td?.basePrice || 0);
+        const taxAmount = Number(td?.taxAmount || 0);
+        const totalPrice = Number(td?.totalAmount ?? (basePrice + taxAmount));
+
+        matchedBillIds.add(b._id);
+        billTotalsMap.set(b._id, {
+          paidAmount: Number(b.paidAmount || 0),
+          dueAmount: Number(b.dueAmount || 0),
+          billTotal: Number(b.totalAmount || 0)
+        });
+
+        rows.push({
+          key: `${b._id}_${idx}`,
+          billId: b._id,
+          billNo: b.billNo || '',
+          labId: b.labId || '',
+          date: b.createdAt,
+          doctorId: docId,
+          doctorName: docName,
+          patientName: patName,
+          uhid: patUhid,
+          testName,
+          category: td?.category || 'LAB',
+          basePrice,
+          taxAmount,
+          totalPrice,
+          paymentStatus: b.paymentStatus || 'Pending'
+        });
+
+        const existingSummary = testSummaryMap.get(testName) || { testName, count: 0, totalAmount: 0 };
+        existingSummary.count += 1;
+        existingSummary.totalAmount = Number((existingSummary.totalAmount + totalPrice).toFixed(2));
+        testSummaryMap.set(testName, existingSummary);
+
+        const docKey = docId || docName;
+        const docEntry = doctorBreakdownMap.get(docKey) || {
+          doctorId: docKey,
+          doctorName: docName,
+          testsCount: 0,
+          totalAmount: 0,
+          testsMap: new Map()
+        };
+        docEntry.testsCount += 1;
+        docEntry.totalAmount = Number((docEntry.totalAmount + totalPrice).toFixed(2));
+        const docTest = docEntry.testsMap.get(testName) || { testName, count: 0, totalAmount: 0 };
+        docTest.count += 1;
+        docTest.totalAmount = Number((docTest.totalAmount + totalPrice).toFixed(2));
+        docEntry.testsMap.set(testName, docTest);
+        doctorBreakdownMap.set(docKey, docEntry);
+      });
+    });
+
+    const totalAmount = rows.reduce((sum, r) => sum + Number(r.totalPrice || 0), 0);
+    // When filtered by a specific test, proportional paid/due or bill-level when all tests shown
+    let paidAmount = 0;
+    let dueAmount = 0;
+    if (doctorBillTestFilter === 'all' && !q) {
+      billTotalsMap.forEach((bt) => {
+        paidAmount += bt.paidAmount;
+        dueAmount += bt.dueAmount;
+      });
+    } else {
+      rows.forEach((r) => {
+        if (r.paymentStatus === 'Paid') paidAmount += r.totalPrice;
+        else dueAmount += r.totalPrice;
+      });
+    }
+
+    const selectedDoctorObj = doctorBillDoctorFilter !== 'all'
+      ? doctorOptions.find((d) => d.id === doctorBillDoctorFilter)
+      : null;
+
+    const doctorBreakdown = Array.from(doctorBreakdownMap.values())
+      .map((d) => ({
+        doctorId: d.doctorId,
+        doctorName: d.doctorName,
+        testsCount: d.testsCount,
+        totalAmount: d.totalAmount,
+        tests: Array.from(d.testsMap.values()).sort((a, b) => b.totalAmount - a.totalAmount)
+      }))
+      .sort((a, b) => b.totalAmount - a.totalAmount);
+
+    return {
+      doctorOptions,
+      testOptions,
+      selectedDoctorObj,
+      doctorLabel: selectedDoctorObj ? selectedDoctorObj.rawName : 'All Doctors',
+      periodLabel,
+      testFilterLabel: doctorBillTestFilter === 'all' ? 'All Lab Tests' : doctorBillTestFilter,
+      rows,
+      testSummary: Array.from(testSummaryMap.values()).sort((a, b) => b.totalAmount - a.totalAmount),
+      doctorBreakdown,
+      totals: {
+        totalBills: matchedBillIds.size,
+        totalTests: rows.length,
+        baseAmount: Number(rows.reduce((sum, r) => sum + Number(r.basePrice || 0), 0).toFixed(2)),
+        taxAmount: Number(rows.reduce((sum, r) => sum + Number(r.taxAmount || 0), 0).toFixed(2)),
+        totalAmount: Number(totalAmount.toFixed(2)),
+        paidAmount: Number(paidAmount.toFixed(2)),
+        dueAmount: Number(dueAmount.toFixed(2))
+      }
+    };
+  };
+
+  const handleDownloadDoctorBillPdf = () => {
+    const data = getDoctorBillData();
+    const { blob, filename } = generateDoctorBillPdf({
+      ...data,
+      hospitalSettings,
+      user
+    });
+    triggerPdfDownload(blob, filename);
+    showToast(`Doctor Bill PDF downloaded (${filename}).`, 'success');
+  };
+
+  const openDoctorBillWhatsAppModal = () => {
+    const data = getDoctorBillData();
+    const defaultMobile = data.selectedDoctorObj?.mobile || '';
+    setDoctorBillWhatsAppInput(defaultMobile);
+    setDoctorBillShareModal(true);
+  };
+
+  const handleConfirmDoctorBillWhatsApp = () => {
+    const normalized = normalizeLabWhatsAppNumber(doctorBillWhatsAppInput);
+    if (!normalized) {
+      showToast('Please enter a valid WhatsApp number (10 digits or with country code).', 'error');
+      return;
+    }
+    const data = getDoctorBillData();
+    const { blob, filename } = generateDoctorBillPdf({
+      ...data,
+      hospitalSettings,
+      user
+    });
+    triggerPdfDownload(blob, filename);
+    const hospName = hospitalSettings?.hospitalName || user?.hospitalName || user?.hospital?.name || 'Hospital Lab';
+    const caption = `*${hospName} — Doctor Lab Billing Statement*\nDoctor: ${data.doctorLabel}\nPeriod: ${data.periodLabel}\nTests: ${data.totals.totalTests} | Total: Rs. ${data.totals.totalAmount.toFixed(2)}\nPlease find the attached PDF (${filename}).`;
+    const url = `https://wa.me/${normalized}?text=${encodeURIComponent(caption)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    showToast(`PDF downloaded (${filename}). Attach & send it in WhatsApp.`, 'success');
+    setDoctorBillShareModal(false);
+  };
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [paymentRef, setPaymentRef] = useState('');
@@ -3492,7 +3775,7 @@ Clinical Interpretation:
       }
 
       const formattedParameters = Object.entries(activeParamValues)
-        .filter(([pName, pVal]) => !skippedParameters[pName] && pVal !== undefined && pVal !== null)
+        .filter(([pName, pVal]) => !skippedParameters[pName] && pVal !== undefined && pVal !== null && String(pVal).trim() !== '')
         .map(([pName, pVal]) => {
           let refRange = '';
           let unit = '';
@@ -3710,6 +3993,74 @@ Clinical Interpretation:
   const renderSharedModals = () => {
     return (
       <>
+        {/* DOCTOR BILL WHATSAPP SHARE MODAL */}
+        {doctorBillShareModal && (() => {
+          const data = getDoctorBillData();
+          return (
+            <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+              <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <MessageCircle className="w-4.5 h-4.5 text-emerald-600" />
+                    <span>Send Doctor Bill PDF via WhatsApp</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setDoctorBillShareModal(false)}
+                    className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs text-slate-700 space-y-1">
+                    <div><span className="text-slate-500">Doctor:</span> <strong>{data.doctorLabel}</strong></div>
+                    <div><span className="text-slate-500">Period:</span> <strong>{data.periodLabel}</strong></div>
+                    <div><span className="text-slate-500">Total Tests:</span> <strong>{data.totals.totalTests}</strong> &bull; <span className="text-slate-500">Amount:</span> <strong className="text-emerald-700">₹{data.totals.totalAmount.toFixed(2)}</strong></div>
+                  </div>
+
+                  <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 font-medium">
+                    Downloads the Doctor Bill PDF and opens WhatsApp Web / Desktop so you can attach and send it directly.
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      WhatsApp Number *
+                    </label>
+                    <input
+                      type="text"
+                      value={doctorBillWhatsAppInput}
+                      onChange={(e) => setDoctorBillWhatsAppInput(e.target.value)}
+                      placeholder="Enter 10-digit WhatsApp number (e.g. 9876543210)"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setDoctorBillShareModal(false)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDoctorBillWhatsApp}
+                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Download PDF &amp; Open WhatsApp</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Report Saved Options Modal (Print/Preview/Download) */}
         {/* SHARE REPORT VIA WHATSAPP MODAL */}
         {shareReportModal && (() => {
@@ -4302,7 +4653,12 @@ Clinical Interpretation:
                                 ) : (
                                   (() => {
                                     let lastGroup = null;
-                                    return testParams.map((p, pIdx) => {
+                                    const filledParams = testParams.filter((p) => {
+                                      const rVal = selectedReportForPrint.report?.parameters?.find(rp => rp.name === p.name);
+                                      const valStr = rVal ? String(rVal.value ?? '').trim() : '';
+                                      return valStr !== '' && valStr !== '-';
+                                    });
+                                    return filledParams.map((p, pIdx) => {
                                       const rVal = selectedReportForPrint.report?.parameters?.find(rp => rp.name === p.name);
                                       const valText = rVal ? rVal.value : '';
                                       const isBad = isOutOfRange(p.name, valText, p, selectedReportForPrint.report?.patientId || selectedReportForPrint.patientId) || (rVal && rVal.isAbnormal);
@@ -4963,11 +5319,11 @@ Clinical Interpretation:
     }
 
     const previewParams = Object.entries(activeParamValues)
-      .filter(([pName]) => !skippedParameters[pName])
+      .filter(([pName, pVal]) => !skippedParameters[pName] && pVal !== undefined && pVal !== null && String(pVal).trim() !== '')
       .map(([pName, pVal]) => ({
         name: pName,
         displayName: customFieldDisplayNames[pName] || pName,
-        value: pVal !== '' ? pVal : '-',
+        value: pVal,
         remarks: parameterRemarks[pName] || ''
       }));
 
@@ -11517,6 +11873,332 @@ Clinical Interpretation:
             </form>
           </div>
           )}
+
+          {/* CARD 7: Doctor Bill (Doctor-wise Lab Test Billing) */}
+          {(!isSingleSection || activeSection === 'doctor-bill') && (() => {
+            const dbData = getDoctorBillData();
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                      <Receipt className="w-5 h-5 text-orange-500" />
+                      <span>Doctor Bill — Lab Test Statement</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Track lab tests added by each doctor with prices, filter by Yesterday / Weekly / Monthly / Custom dates, download PDF, and send via WhatsApp.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadDoctorBillPdf}
+                      className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Download PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openDoctorBillWhatsAppModal}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Send via WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filters Bar */}
+                <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Date Filter:</span>
+                    {[
+                      { id: 'yesterday', label: 'Yesterday' },
+                      { id: 'today', label: 'Today' },
+                      { id: 'single', label: 'Any Day' },
+                      { id: 'weekly', label: 'Weekly (7 Days)' },
+                      { id: 'monthly', label: 'Monthly' },
+                      { id: 'custom', label: 'Custom Range' },
+                      { id: 'all', label: 'All Time' }
+                    ].map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setDoctorBillDatePreset(preset.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                          doctorBillDatePreset === preset.id
+                            ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300 hover:text-orange-600'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Doctor</label>
+                      <select
+                        value={doctorBillDoctorFilter}
+                        onChange={(e) => setDoctorBillDoctorFilter(e.target.value)}
+                        className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                      >
+                        <option value="all">All Doctors ({dbData.doctorOptions.length})</option>
+                        {dbData.doctorOptions.map((d) => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Particular Lab Test</label>
+                      <select
+                        value={doctorBillTestFilter}
+                        onChange={(e) => setDoctorBillTestFilter(e.target.value)}
+                        className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                      >
+                        <option value="all">All Lab Tests ({dbData.testOptions.length})</option>
+                        {dbData.testOptions.map((tName) => (
+                          <option key={tName} value={tName}>{tName}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {doctorBillDatePreset === 'single' ? (
+                      <>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Select Any Date</label>
+                          <input
+                            type="date"
+                            value={doctorBillSingleDate}
+                            onChange={(e) => setDoctorBillSingleDate(e.target.value)}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Quick Search</label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={doctorBillSearch}
+                              onChange={(e) => setDoctorBillSearch(e.target.value)}
+                              placeholder="Search test, doctor, patient..."
+                              className="w-full h-9 pl-8 pr-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    ) : doctorBillDatePreset === 'custom' ? (
+                      <>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">From Date</label>
+                          <input
+                            type="date"
+                            value={doctorBillFromDate}
+                            onChange={(e) => setDoctorBillFromDate(e.target.value)}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">To Date</label>
+                          <input
+                            type="date"
+                            value={doctorBillToDate}
+                            onChange={(e) => setDoctorBillToDate(e.target.value)}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Quick Search (Test, Doctor, Patient, Bill #)</label>
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={doctorBillSearch}
+                            onChange={(e) => setDoctorBillSearch(e.target.value)}
+                            placeholder="Search test name, doctor, patient or bill number..."
+                            className="w-full h-9 pl-8 pr-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* KPI Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">Total Billed Patients</div>
+                    <div className="text-xl font-extrabold text-slate-900 mt-0.5">{dbData.totals.totalBills}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-orange-50/60 border border-orange-200/80">
+                    <div className="text-[11px] font-bold text-orange-700 uppercase">Lab Tests</div>
+                    <div className="text-xl font-extrabold text-orange-900 mt-0.5">{dbData.totals.totalTests}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80">
+                    <div className="text-[11px] font-bold text-emerald-700 uppercase">Total Billed Amount</div>
+                    <div className="text-xl font-extrabold text-emerald-800 mt-0.5">₹{dbData.totals.totalAmount.toFixed(2)}</div>
+                  </div>
+                </div>
+
+                {/* Doctor-wise Breakdown (Each Doctor's Tests & Subtotal + Grand Total) */}
+                {dbData.doctorBreakdown.length > 0 && (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                        Doctor-wise Billing Breakdown ({dbData.doctorBreakdown.length} {dbData.doctorBreakdown.length === 1 ? 'Doctor' : 'Doctors'})
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500">{dbData.periodLabel}</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-white border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                          <tr>
+                            <th className="py-2.5 px-4">Doctor</th>
+                            <th className="py-2.5 px-4">Particular Lab Tests &amp; Prices</th>
+                            <th className="py-2.5 px-4 text-center">Tests</th>
+                            <th className="py-2.5 px-4 text-right">Doctor Total (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {dbData.doctorBreakdown.map((doc) => (
+                            <tr key={doc.doctorId} className="hover:bg-orange-50/30 align-top">
+                              <td className="py-2.5 px-4 font-extrabold text-slate-900 whitespace-nowrap">{doc.doctorName}</td>
+                              <td className="py-2.5 px-4">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {doc.tests.map((t) => (
+                                    <span key={t.testName} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-semibold">
+                                      <span>{t.testName}</span>
+                                      <span className="text-orange-700 font-bold">×{t.count}</span>
+                                      <span className="text-emerald-700 font-bold">(₹{t.totalAmount.toFixed(2)})</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-bold text-orange-700">{doc.testsCount}</td>
+                              <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 whitespace-nowrap">₹{doc.totalAmount.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-emerald-50/70 border-t-2 border-emerald-200">
+                          <tr>
+                            <td colSpan={2} className="py-2.5 px-4 font-extrabold text-slate-900 uppercase">
+                              All Doctors Grand Total
+                            </td>
+                            <td className="py-2.5 px-4 text-center font-extrabold text-orange-800">{dbData.totals.totalTests}</td>
+                            <td className="py-2.5 px-4 text-right font-extrabold text-emerald-800 text-sm">₹{dbData.totals.totalAmount.toFixed(2)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Test-wise Summary */}
+                {dbData.testSummary.length > 0 && (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">Test-wise Summary ({dbData.doctorLabel})</span>
+                      <span className="text-[11px] font-semibold text-slate-500">{dbData.periodLabel}</span>
+                    </div>
+                    <div className="overflow-x-auto max-h-56 overflow-y-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-white border-b border-slate-200 sticky top-0 text-[11px] font-bold text-slate-500 uppercase">
+                          <tr>
+                            <th className="py-2 px-4">Lab Test Name</th>
+                            <th className="py-2 px-4 text-center">Count</th>
+                            <th className="py-2 px-4 text-right">Total Price (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {dbData.testSummary.map((item) => (
+                            <tr key={item.testName} className="hover:bg-orange-50/30">
+                              <td className="py-2 px-4 font-bold text-slate-800">{item.testName}</td>
+                              <td className="py-2 px-4 text-center font-bold text-orange-700">{item.count}</td>
+                              <td className="py-2 px-4 text-right font-extrabold text-slate-900">₹{item.totalAmount.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-orange-50/70 border-t-2 border-orange-200">
+                          <tr>
+                            <td className="py-2.5 px-4 font-extrabold text-slate-900 uppercase">Total (All Lab Tests)</td>
+                            <td className="py-2.5 px-4 text-center font-extrabold text-orange-800">{dbData.totals.totalTests}</td>
+                            <td className="py-2.5 px-4 text-right font-extrabold text-emerald-800 text-sm">₹{dbData.totals.totalAmount.toFixed(2)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Detailed Itemized Table */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">Itemized Doctor Lab Tests ({dbData.rows.length})</span>
+                    <span className="text-[11px] font-semibold text-slate-500">{dbData.periodLabel}</span>
+                  </div>
+                  {dbData.rows.length === 0 ? (
+                    <div className="p-10 text-center text-slate-500 text-xs font-medium">
+                      No lab test bills found for the selected doctor, test, and date range.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-slate-50/60 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                          <tr>
+                            <th className="py-2.5 px-3">Date &amp; Bill #</th>
+                            <th className="py-2.5 px-3">Doctor</th>
+                            <th className="py-2.5 px-3">Patient</th>
+                            <th className="py-2.5 px-3">Lab Test</th>
+                            <th className="py-2.5 px-3 text-right">Base (₹)</th>
+                            <th className="py-2.5 px-3 text-right">Tax (₹)</th>
+                            <th className="py-2.5 px-3 text-right">Total (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {dbData.rows.map((r) => (
+                            <tr key={r.key} className="hover:bg-orange-50/30">
+                              <td className="py-2.5 px-3">
+                                <div className="font-semibold text-slate-800">{r.date ? new Date(r.date).toLocaleDateString('en-IN') : '-'}</div>
+                                <div className="text-[11px] font-mono text-slate-500">{r.billNo || (r.labId ? `#LAB${r.labId}` : '-')}</div>
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-slate-800">{r.doctorName}</td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-semibold text-slate-800">{r.patientName}</div>
+                                {r.uhid && <div className="text-[11px] font-mono text-orange-700">{r.uhid}</div>}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-bold text-slate-900">{r.testName}</div>
+                                <div className="text-[10px] text-slate-500 uppercase">{r.category}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-medium text-slate-700">₹{r.basePrice.toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-medium text-slate-600">₹{r.taxAmount.toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-extrabold text-slate-900">₹{r.totalPrice.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-emerald-50/70 border-t-2 border-emerald-200">
+                          <tr>
+                            <td colSpan={4} className="py-3 px-3 text-right font-extrabold text-slate-900 uppercase">
+                              Grand Total ({dbData.totals.totalTests} Lab Tests):
+                            </td>
+                            <td className="py-3 px-3 text-right font-bold text-slate-800">₹{dbData.totals.baseAmount.toFixed(2)}</td>
+                            <td className="py-3 px-3 text-right font-bold text-slate-700">₹{dbData.totals.taxAmount.toFixed(2)}</td>
+                            <td className="py-3 px-3 text-right font-extrabold text-emerald-800 text-sm">₹{dbData.totals.totalAmount.toFixed(2)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         </div>
 

@@ -50,7 +50,8 @@ export function generateLabReportPdf({ reportReq, hospitalSettings, user }) {
   const testsArr = Array.isArray(reportReq?.tests)
     ? reportReq.tests
     : (typeof reportReq?.tests === 'string' ? reportReq.tests.split(',').map(t => t.trim()).filter(Boolean) : []);
-  const params = Array.isArray(reportReq?.report?.parameters) ? reportReq.report.parameters : [];
+  const params = (Array.isArray(reportReq?.report?.parameters) ? reportReq.report.parameters : [])
+    .filter((pr) => pr && pr.value !== undefined && pr.value !== null && String(pr.value).trim() !== '' && String(pr.value).trim() !== '-');
   const reportDate = reportReq?.report?.reportedDate || new Date(reportReq?.report?.completionDate || reportReq?.createdAt || Date.now()).toLocaleDateString('en-IN');
 
   let ageSex = '-';
@@ -144,7 +145,17 @@ export function generateLabReportPdf({ reportReq, hospitalSettings, user }) {
     pushText('No test parameters recorded.', 42, y, 9.5, false, [0.45, 0.5, 0.58]);
     y -= 18;
   } else {
+    let lastGroup = '';
     params.forEach((pr, idx) => {
+      const grp = String(pr.group || '').trim();
+      if (grp && grp !== lastGroup) {
+        lastGroup = grp;
+        ensureSpace(20);
+        pushRect(36, y - 13, 523, 16, [0.94, 0.95, 0.97]);
+        pushText(grp.toUpperCase(), 42, y - 9, 8.8, true, [0.08, 0.12, 0.18]);
+        y -= 18;
+      }
+
       const nameLines = wrapText(pr.displayName || pr.name || '-', 38);
       const valLines = wrapText(pr.value ?? '-', 16);
       const unitLines = wrapText(pr.unit || '-', 10);
@@ -158,9 +169,10 @@ export function generateLabReportPdf({ reportReq, hospitalSettings, user }) {
         pushRect(36, y - rowH + 8, 523, rowH, [0.99, 0.98, 0.96]);
       }
 
+      const nameX = grp ? 52 : 42;
       for (let i = 0; i < rowLines; i++) {
         const ly = y - i * 12;
-        if (nameLines[i]) pushText(nameLines[i], 42, ly, 8.8, i === 0);
+        if (nameLines[i]) pushText(nameLines[i], nameX, ly, 8.8, i === 0);
         if (valLines[i]) pushText(valLines[i], 270, ly, 8.8, true, pr.isAbnormal ? [0.75, 0.11, 0.11] : [0.07, 0.09, 0.15]);
         if (unitLines[i]) pushText(unitLines[i], 365, ly, 8.5, false, [0.35, 0.4, 0.48]);
         if (refLines[i]) pushText(refLines[i], 430, ly, 8.5, false, [0.35, 0.4, 0.48]);
