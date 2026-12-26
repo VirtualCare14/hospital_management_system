@@ -26,7 +26,8 @@ const HEADER_SECTIONS = [
   { id: 'payments-due', label: 'Payments due' },
   { id: 'recent-transactions', label: 'Recent transactions' },
   { id: 'recent-activities', label: 'Recent activities' },
-  { id: 'add-lab-test', label: 'Add Lab Test' }
+  { id: 'add-lab-test', label: 'Add Lab Test' },
+  { id: 'doctor-bill', label: 'Doctor Bill' }
 ];
 
 export default function Header({ toggleMobileSidebar }) {
