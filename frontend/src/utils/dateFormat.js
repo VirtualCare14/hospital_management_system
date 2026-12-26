@@ -83,6 +83,32 @@ export const formatDateIST = (dateInput, options = {}) => {
  * Format a time to Indian Standard Time (IST - Asia/Kolkata)
  * e.g., "08:45 PM"
  */
+/**
+ * Format a date string to DD-MM-YYYY format (e.g., "28-10-2026")
+ * Uses split parsing for YYYY-MM-DD to avoid timezone shifts.
+ * @param {string|Date} dateInput
+ * @returns {string} Formatted date string (e.g., "28-10-2026")
+ */
+export const formatDateDDMMYYYY = (dateInput) => {
+  if (!dateInput) return '';
+  if (typeof dateInput === 'string') {
+    const trimmed = dateInput.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, d] = trimmed.split('-');
+      return `${d}-${m}-${y}`;
+    }
+    if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  const date = new Date(dateInput);
+  if (isNaN(date.getTime())) return String(dateInput);
+  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const y = date.getFullYear();
+  return `${d}-${m}-${y}`;
+};
+
 export const formatTimeIST = (dateInput, options = {}) => {
   if (!dateInput) return '-';
   const date = new Date(dateInput);

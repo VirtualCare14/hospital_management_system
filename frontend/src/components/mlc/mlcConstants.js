@@ -1,3 +1,16 @@
+export const INCIDENT_TYPES = [
+  'RTA',
+  'Assault',
+  'Poisoning',
+  'Burn',
+  'Fall',
+  'Suicide/Self-Harm',
+  'Animal Bite',
+  'Industrial',
+  'Unknown',
+  'Other'
+];
+
 export const PROVISIONAL_OPINIONS = [
   'Simple',
   'Grievous',

@@ -109,6 +109,7 @@ const getStatusBadgeClass = (status) => {
 
 const TABS = [
   { id: 'patient-info', label: 'Patient Info', icon: User },
+  { id: 'insurance', label: 'Insurance & Cashless', icon: ShieldCheck },
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
   { id: 'services', label: 'Services', icon: Syringe },
   { id: 'pharmacy-requests', label: 'Pharmacy Requests', icon: Pill },
@@ -884,6 +885,17 @@ const IpdPatientDetails = () => {
               <div><span className="block text-[10px] font-bold uppercase text-gray-400">Mobile Number</span><div className="flex items-center gap-1 font-bold text-gray-800"><Phone className="h-3.5 w-3.5 text-gray-400" />{admission.guardianMobile || 'N/A'}</div></div>
             </div>
           </div>
+
+          <div className="col-span-1 md:col-span-2">
+            <IpdInsuranceSection admission={admission} />
+          </div>
+        </div>
+      )}
+
+      {/* TAB: Insurance & Cashless */}
+      {activeTab === 'insurance' && (
+        <div className="space-y-6">
+          <IpdInsuranceSection admission={admission} />
         </div>
       )}
 
@@ -1409,9 +1421,17 @@ const IpdPatientDetails = () => {
                         <td className="p-3 pr-4">
                           <div className="flex items-center justify-center gap-1">
                             <button onClick={() => navigate(`/ipd/discharge/${id}?dischargeId=${record._id}&view=true`)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer" title="View"><Eye className="h-3.5 w-3.5" /></button>
-                            {(record.status === 'Draft' || record.status === 'Rejected') && (
-                              <button onClick={() => navigate(`/ipd/discharge/${id}?dischargeId=${record._id}`)} className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer" title="Edit Summary"><Edit3 className="h-3.5 w-3.5" /></button>
-                            )}
+                            <button
+                              onClick={() => navigate(
+                                (record.status === 'Draft' || record.status === 'Rejected')
+                                  ? `/ipd/discharge/${id}?dischargeId=${record._id}`
+                                  : `/ipd/discharge/${id}?dischargeId=${record._id}&edit=true`
+                              )}
+                              className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                              title="Edit Summary"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               disabled={record.status !== 'Completed'}
                               onClick={() => { navigate(`/ipd/discharge/${id}?dischargeId=${record._id}&view=true`); setTimeout(() => window.print(), 1500); }}
@@ -1490,14 +1510,26 @@ const IpdPatientDetails = () => {
                   <div className="font-bold text-gray-900">{admission.mlcSummary.isSigned ? 'Yes (Locked)' : 'Pending'}</div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate(`/ipd/mlc/${admission.mlcSummary._id}`)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs cursor-pointer"
-              >
-                <ShieldAlert className="h-4 w-4" />
-                <span>Open Complete MLC Documentation &amp; MLR</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/ipd/mlc/${admission.mlcSummary._id}`)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  <ShieldAlert className="h-4 w-4" />
+                  <span>Open Complete MLC Documentation &amp; MLR</span>
+                </button>
+                {!admission.mlcSummary.isSigned && ['Draft', 'Registered', 'Under Examination'].includes(admission.mlcSummary.status) && ['admin', 'ipd', 'doctor'].includes(userRole) && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/ipd/mlc/${admission.mlcSummary._id}?edit=true`)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs cursor-pointer"
+                  >
+                    <Edit3 className="h-4 w-4" />
+                    <span>Edit MLC Details</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="p-5 rounded-2xl bg-red-50/30 border border-red-200 space-y-4 text-xs">
