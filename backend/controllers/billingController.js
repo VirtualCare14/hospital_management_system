@@ -451,8 +451,11 @@ const checkBillableItems = async (patientId, uhid = null, hospitalId = null) => 
   if (pendingConsultations.length > 0) {
     if (!categories.includes('OPD')) categories.push('OPD');
     if (!categories.includes('Consultation Completed')) categories.push('Consultation Completed');
-    if (pendingVisits.length === 0) {
-      totalPendingAmount += pendingConsultations.reduce((sum, c) => sum + (c.doctorId?.opdFees || 500), 0);
+    const unlinkedConsultations = pendingConsultations.filter(
+      c => !c.visitId || !visits.some(v => v._id.toString() === c.visitId.toString())
+    );
+    if (pendingVisits.length === 0 && unlinkedConsultations.length > 0) {
+      totalPendingAmount += unlinkedConsultations.reduce((sum, c) => sum + (c.doctorId?.opdFees || 500), 0);
     }
   }
 
@@ -884,6 +887,16 @@ const generateBillItems = async (req, res) => {
 
     let items = [];
 
+    // Pre-fetch non-cancelled LabBills so ConsultationTest rows don't duplicate tests already billed in LabBill
+    const allPatientLabBills = await LabBill.find(tenantFilter(req, { patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } })).sort({ createdAt: -1 });
+    const labBillTestNames = new Set();
+    allPatientLabBills.forEach(lb => {
+      (lb.testDetails || []).forEach(td => {
+        const n = String(td?.name || '').trim().toLowerCase();
+        if (n) labBillTestNames.add(n);
+      });
+    });
+
     // 1. OPD Charges
     if (!billType || billType === 'All' || billType === 'OPD' || billType === 'IPD' || billType === 'SameDayTreatment') {
       const visits = await Visit.find(tenantFilter(req, { patientId: { $in: patientIds }, visitType: 'OPD' }))
@@ -931,8 +944,9 @@ const generateBillItems = async (req, res) => {
 
       consultations.forEach(c => {
         if (billedSourceIds.has(c._id.toString())) return;
-        const hasMatchingVisit = items.some(it => it.sourceModel === 'Visit' && it.category === 'OPD');
-        if (!hasMatchingVisit) {
+        const visitAlreadyHandled = (c.visitId && visits.some(v => v._id.toString() === c.visitId.toString()))
+          || items.some(it => it.sourceModel === 'Visit' && it.category === 'OPD');
+        if (!visitAlreadyHandled) {
           const docFee = c.doctorId?.opdFees || 500;
           items.push({
             category: 'OPD',
@@ -954,6 +968,8 @@ const generateBillItems = async (req, res) => {
         }
         if (c.tests && Array.isArray(c.tests) && c.tests.length > 0) {
           c.tests.forEach((tName, tIdx) => {
+            const normTest = String(tName || '').trim().toLowerCase();
+            if (normTest && labBillTestNames.has(normTest)) return;
             const testSourceId = `${c._id}_test_${tIdx}`;
             if (!billedSourceIds.has(testSourceId)) {
               items.push({
@@ -1121,8 +1137,7 @@ const generateBillItems = async (req, res) => {
       });
 
       // Lab bills from lab / reception module (both Paid at Reception and Pending/Partial)
-      const labBills = await LabBill.find(tenantFilter(req, { patientId: { $in: patientIds }, status: { $ne: 'Cancelled' } })).sort({ createdAt: -1 });
-      labBills.forEach(lb => {
+      allPatientLabBills.forEach(lb => {
         if (nonLabBilledSourceIds.has(lb._id.toString())) return;
         const matchedDirectBill = directLabFinalBills.find(b =>
           b.invoiceNo === lb.billNo ||
@@ -1140,9 +1155,23 @@ const generateBillItems = async (req, res) => {
                   totalAmount: bi.total
                 }))
               : [{ name: 'Laboratory Tests', basePrice: totalAmt, totalAmount: totalAmt }]);
-        testsList.forEach((test) => {
+
+        // Track remaining unpaid balance so partially-paid or discounted LabBills never double-charge
+        let remainingDuePool = isPaidAtReception ? 0 : Math.max(0, Number((totalAmt - paidAmt).toFixed(2)));
+        testsList.forEach((test, idx) => {
           const testGross = Number(test.basePrice ?? test.totalAmount ?? totalAmt ?? 0);
-          const testNet = Number(test.totalAmount ?? test.basePrice ?? totalAmt ?? 0);
+          const testNet = testsList.length === 1 && totalAmt > 0
+            ? totalAmt
+            : Number(test.totalAmount ?? test.basePrice ?? totalAmt ?? 0);
+          let lineDue = 0;
+          if (!isPaidAtReception) {
+            if (idx === testsList.length - 1) {
+              lineDue = remainingDuePool;
+            } else {
+              lineDue = Math.min(testNet, remainingDuePool);
+              remainingDuePool = Math.max(0, Number((remainingDuePool - lineDue).toFixed(2)));
+            }
+          }
           items.push({
             category: 'Lab',
             date: fmtDate(lb.createdAt),
@@ -1150,7 +1179,7 @@ const generateBillItems = async (req, res) => {
             price: testGross,
             netFee: testNet,
             quantity: 1,
-            total: isPaidAtReception ? 0 : testNet,
+            total: lineDue,
             originalTotal: testNet,
             paymentStatus: lb.paymentStatus || (isPaidAtReception ? 'Paid' : 'Pending'),
             paymentMode: lb.payments?.[0]?.paymentMethod || matchedDirectBill?.paymentMode || 'Cash',
