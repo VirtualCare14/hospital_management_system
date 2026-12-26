@@ -15,15 +15,28 @@ const SuperAdminDashboard = () => {
   const { register, handleSubmit, reset, setValue } = useForm();
 
   const loadHospitals = async () => {
-    const { data } = await client.get('/super-admin/hospitals');
-    setHospitals(data);
+    const token = localStorage.getItem('hms_token');
+    if (!token) {
+      logout();
+      return;
+    }
+    try {
+      const { data } = await client.get('/super-admin/hospitals');
+      setHospitals(Array.isArray(data) ? data : []);
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        logout();
+        return;
+      }
+      toast.error(err.response?.data?.message || 'Failed to load hospitals');
+    }
   };
 
   useEffect(() => {
     if (user?.role === 'superadmin') loadHospitals();
   }, [user]);
 
-  if (!user) return <Navigate to="/super-admin" replace />;
+  if (!user || !localStorage.getItem('hms_token')) return <Navigate to="/super-admin" replace />;
   if (user.role !== 'superadmin') return <Navigate to="/" replace />;
 
   const onSubmit = async (data) => {

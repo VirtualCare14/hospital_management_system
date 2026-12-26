@@ -2239,7 +2239,15 @@ const OpdPrescriptionsView = ({ changeSection, setSelectedPrescription }) => {
                     </span>
                   </div>
                   <span className="text-[10px] font-bold uppercase text-gray-400 bg-gray-55 px-2 py-0.5 rounded">
-                    {pres.patientDetails?.gender || 'N/A'}, {pres.patientDetails?.age || 'N/A'} yrs
+                    {pres.patientDetails?.gender || 'N/A'}, {(() => {
+                      const pd = pres.patientDetails;
+                      if (pd?.age !== undefined && pd?.age !== null && pd?.age !== '') return pd.age;
+                      if (pd?.dob) {
+                        const d = new Date(pd.dob);
+                        if (!Number.isNaN(d.getTime())) return Math.max(0, new Date().getFullYear() - d.getFullYear());
+                      }
+                      return 'N/A';
+                    })()} yrs
                   </span>
                 </div>
 
@@ -2900,7 +2908,15 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
               <div>
                 <span className="block text-[10px] font-bold uppercase text-gray-400">Gender, Age</span>
                 <span className="font-semibold text-gray-750">
-                  {selectedPrescription.patientDetails?.gender || 'N/A'}, {selectedPrescription.patientDetails?.age || 'N/A'} Yrs
+                  {selectedPrescription.patientDetails?.gender || 'N/A'}, {(() => {
+                    const pd = selectedPrescription.patientDetails;
+                    if (pd?.age !== undefined && pd?.age !== null && pd?.age !== '') return pd.age;
+                    if (pd?.dob) {
+                      const d = new Date(pd.dob);
+                      if (!Number.isNaN(d.getTime())) return Math.max(0, new Date().getFullYear() - d.getFullYear());
+                    }
+                    return 'N/A';
+                  })()} Yrs
                 </span>
               </div>
             </div>

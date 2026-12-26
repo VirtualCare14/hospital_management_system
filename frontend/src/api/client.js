@@ -41,7 +41,7 @@ client.interceptors.request.use(
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    const isLoginAttempt = error.config?.url?.includes('/auth/login');
+    const isLoginAttempt = error.config?.url?.includes('/auth/login') || error.config?.url?.includes('/super-admin/login');
     const status = error.response?.status;
     const message = error.response?.data?.message || '';
 
