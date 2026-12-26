@@ -5,7 +5,8 @@ import toast from 'react-hot-toast';
 import {
   Printer, Save, Search, UserCheck, Clock, User, Phone, CreditCard,
   Calendar, MapPin, Building2, Stethoscope, IndianRupee, Tag, Wallet,
-  CheckCircle2, Activity, ChevronDown, ChevronUp, Check, Users, Coins, Eye, History, X, FlaskConical, Heart, Plus
+  CheckCircle2, Activity, ChevronDown, ChevronUp, Check, Users, Coins, Eye, History, X, FlaskConical, Heart, Plus,
+  Bed, ShieldAlert
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -208,6 +209,8 @@ const PatientRegistration = () => {
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const paramSpecialistId = searchParams.get('specialistId');
   const paramDept = searchParams.get('dept');
+  const [registrationMode, setRegistrationMode] = useState(searchParams.get('mode') === 'emergency' ? 'emergency' : 'opd');
+  const isEmergencyMode = registrationMode === 'emergency';
 
   const [departments, setDepartments] = useState([]);
   const [doctors, setDoctors] = useState([]);
@@ -1078,7 +1081,46 @@ const PatientRegistration = () => {
 
   return (
     <div className="space-y-6 w-full">
-      <form onSubmit={handleSubmit(onSubmit, onFormError)} className={`card p-6 space-y-6 bg-white shadow-md rounded-2xl border border-gray-200 w-full ${showReceipt ? 'no-print print:hidden' : ''}`}>
+      {/* Quick Action Bar: Admit Registered Patient & Emergency Register */}
+      {!showReceipt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-orange-100 rounded-2xl px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            {isEmergencyMode ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold">
+                <ShieldAlert className="h-3.5 w-3.5" /> Emergency Registration (Full Page)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-xs font-extrabold">
+                <Stethoscope className="h-3.5 w-3.5" /> OPD Patient Registration
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/reception/admit-patient')}
+              className="btn-secondary text-xs py-2 px-3.5 inline-flex items-center gap-1.5 font-bold cursor-pointer"
+            >
+              <Bed className="h-3.5 w-3.5 text-orange-600" />
+              Admit Registered Patient
+            </button>
+            <button
+              type="button"
+              onClick={() => setRegistrationMode(isEmergencyMode ? 'opd' : 'emergency')}
+              className={`text-xs py-2 px-3.5 rounded-xl font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isEmergencyMode
+                  ? 'bg-orange-600 hover:bg-orange-700 text-white shadow-xs'
+                  : 'bg-red-600 hover:bg-red-700 text-white shadow-xs'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {isEmergencyMode ? 'Back to OPD Register' : 'Emergency Register'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit(onSubmit, onFormError)} className={`card p-6 space-y-6 bg-white shadow-md rounded-2xl border ${isEmergencyMode ? 'border-red-300' : 'border-gray-200'} w-full ${showReceipt ? 'no-print print:hidden' : ''}`}>
         {isExistingPatient && (
           <div className="flex justify-end border-b border-gray-200 pb-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-green-700 bg-green-50 border border-green-300 px-3.5 py-1.5 rounded-full">
@@ -1583,7 +1625,7 @@ const PatientRegistration = () => {
                   <select
                     className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
                     {...register('department', {
-                      required: 'Department is required',
+                      required: isEmergencyMode ? false : 'Department is required',
                       onChange: (e) => {
                         const val = e.target.value;
                         if (doctorType === 'visiting' && selectedVisitingSchedule && selectedVisitingSchedule.department !== val) {
@@ -1656,14 +1698,14 @@ const PatientRegistration = () => {
                   )}
                 </Field>
               ) : (
-                <Field label="Doctor / Same Day Care" required icon={Stethoscope} error={errors.doctorId?.message}>
+                <Field label="Doctor / Same Day Care" required={!isEmergencyMode} icon={Stethoscope} error={errors.doctorId?.message}>
                   {doctorsLoading ? (
                     <SkeletonInput />
                   ) : (
                     <select
                       className="input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs"
                       {...register('doctorId', {
-                        required: doctorType === 'regular' ? 'Doctor / Provider selection is required' : false,
+                        required: (!isEmergencyMode && doctorType === 'regular') ? 'Doctor / Provider selection is required' : false,
                         onChange: (e) => {
                           const selectedDoc = doctors.find((d) => d._id === e.target.value);
                           if (selectedDoc?.department) {
@@ -1864,7 +1906,7 @@ const PatientRegistration = () => {
                 <div className="flex items-center gap-2.5">
                   <IndianRupee className="h-5 w-5 text-indigo-700 stroke-[2]" />
                   <h2 className="text-xs font-black text-indigo-950 uppercase tracking-wider">
-                    OPD Fee & Discount Billing
+                    {isEmergencyMode ? 'Emergency Fee & Discount Billing' : 'OPD Fee & Discount Billing'}
                   </h2>
                 </div>
                 {doctorType === 'regular' && selectedDoctorObj && selectedDoctorObj.opdFees > 0 && (
