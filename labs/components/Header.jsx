@@ -25,7 +25,8 @@ const HEADER_SECTIONS = [
   { id: 'complete-lab-report', label: 'Complete lab report' },
   { id: 'payments-due', label: 'Payments due' },
   { id: 'recent-transactions', label: 'Recent transactions' },
-  { id: 'recent-activities', label: 'Recent activities' }
+  { id: 'recent-activities', label: 'Recent activities' },
+  { id: 'add-lab-test', label: 'Add Lab Test' }
 ];
 
 export default function Header({ toggleMobileSidebar }) {
@@ -166,16 +167,6 @@ export default function Header({ toggleMobileSidebar }) {
             </div>
           )}
         </div>
-
-        {/* Notification Icon */}
-        <button
-          type="button"
-          className="relative p-2 rounded-xl text-slate-500 hover:bg-orange-50 hover:text-orange-600 transition-colors cursor-pointer"
-          aria-label="Notifications"
-        >
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-orange-500 rounded-full ring-2 ring-white"></span>
-        </button>
 
         {/* All Modules Button */}
         <a

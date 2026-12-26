@@ -149,7 +149,7 @@ function DashboardContent() {
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
   const activeSectionParam = searchParams.get('section');
-  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities'].includes(activeSectionParam)
+  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities', 'add-lab-test'].includes(activeSectionParam)
     ? activeSectionParam
     : 'lab-request';
   const isSingleSection = true;
@@ -473,6 +473,83 @@ function DashboardContent() {
   const [paymentRef, setPaymentRef] = useState('');
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [hospitalSettings, setHospitalSettings] = useState(null);
+
+  // Manual Add Lab Test state (Header tab: Add Lab Test)
+  const [manualTestCategories, setManualTestCategories] = useState([
+    'LAB', 'USG', 'DIGITAL XRAY', 'XRAY', 'OUTSOURCE LAB', 'ECG', 'CT SCAN', 'MRI', 'OPG', 'CARDIOLOGY', 'EEG', 'MAMMOGRAPHY'
+  ]);
+  const [manualTestForm, setManualTestForm] = useState({
+    category: 'LAB',
+    title: '',
+    basePrice: 0,
+    taxPercentage: 0,
+    sampleType: 'Blood',
+    turnaroundTime: 'Same Day',
+    description: '',
+    interpretation: '',
+    parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+  });
+  const [savingManualTest, setSavingManualTest] = useState(false);
+
+  const handleSaveManualLabTest = async (e) => {
+    e.preventDefault();
+    if (!manualTestForm.title.trim()) {
+      showToast('Please enter Test / Report Name.', 'error');
+      return;
+    }
+    setSavingManualTest(true);
+    try {
+      const baseAmt = Number(manualTestForm.basePrice) || 0;
+      const taxPct = Number(manualTestForm.taxPercentage) || 0;
+      const totalAmt = Number((baseAmt + (baseAmt * taxPct) / 100).toFixed(2));
+      const cleanParams = (manualTestForm.parameters || [])
+        .filter(p => String(p.name || '').trim() !== '')
+        .map(p => ({
+          name: String(p.name).trim(),
+          displayName: String(p.name).trim(),
+          referenceRange: String(p.referenceRange || '').trim(),
+          unit: String(p.unit || '').trim(),
+          fieldType: p.fieldType || 'Number',
+          gender: p.gender || 'Both',
+          valueOptions: p.fieldType === 'Select' && p.optionsText
+            ? String(p.optionsText).split(',').map(s => s.trim()).filter(Boolean).map(v => ({ value: v, isAbnormal: false }))
+            : []
+        }));
+
+      await api.post('/lab/tests', {
+        title: manualTestForm.title.trim(),
+        test: manualTestForm.title.trim(),
+        category: manualTestForm.category || 'LAB',
+        basePrice: baseAmt,
+        taxPercentage: taxPct,
+        totalAmount: totalAmt,
+        sampleType: manualTestForm.sampleType,
+        turnaroundTime: manualTestForm.turnaroundTime,
+        description: manualTestForm.description,
+        interpretation: manualTestForm.interpretation,
+        notes: manualTestForm.interpretation,
+        parameters: cleanParams
+      });
+
+      showToast(`Lab test "${manualTestForm.title.trim()}" added successfully!`, 'success');
+      setManualTestForm(prev => ({
+        category: prev.category || 'LAB',
+        title: '',
+        basePrice: 0,
+        taxPercentage: 0,
+        sampleType: 'Blood',
+        turnaroundTime: 'Same Day',
+        description: '',
+        interpretation: '',
+        parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+      }));
+      loadDashboardData();
+    } catch (err) {
+      showToast(err?.data?.message || err?.message || 'Failed to add lab test.', 'error');
+    } finally {
+      setSavingManualTest(false);
+    }
+  };
 
   const isAdminUser = user?.role === 'admin' || user?.role === 'lab_admin' || user?.role === 'labadmin' || user?.role === 'superadmin';
 
@@ -1791,13 +1868,22 @@ Clinical Interpretation:
   const loadDashboardData = async () => {
     setLoadingDashboard(true);
     try {
-      const [reqs, tests, bills, settingsRes, regRes] = await Promise.all([
+      const [reqs, tests, bills, settingsRes, regRes, catRes] = await Promise.all([
         api.get('/lab/requests').catch(() => []),
         api.get('/lab/tests').catch(() => []),
         api.get('/lab/bills').catch(() => []),
         api.get('/admin/hospital-settings').catch(() => null),
-        api.get('/patients/registrations/list').catch(() => [])
+        api.get('/patients/registrations/list').catch(() => []),
+        api.get('/lab/test-categories').catch(() => [])
       ]);
+      if (Array.isArray(catRes) && catRes.length > 0) {
+        const catNames = catRes
+          .map(c => String(c.name || c.category || '').trim().toUpperCase())
+          .filter(c => c && c !== 'DIAGNOSIS');
+        if (catNames.length > 0) {
+          setManualTestCategories(Array.from(new Set(catNames)));
+        }
+      }
       setLabRequests(Array.isArray(reqs) ? reqs : []);
       setAvailableLabTests(Array.isArray(tests) ? tests : []);
       setLabBills(Array.isArray(bills) ? bills : []);
@@ -5590,22 +5676,42 @@ Clinical Interpretation:
                                         <div className="relative">
                                           <input
                                             type="text"
+                                            data-lab-param-input="true"
                                             value={parameterValues[p.name] || ''}
                                             onChange={(e) => handleParamValueChange(p.name, e.target.value)}
+                                            onFocus={() => {
+                                              setActiveValueOptionsDropdown('');
+                                            }}
                                             onClick={() => {
-                                              const hasOpts = (p.valueOptions || []).length > 0;
-                                              if (!hasOpts && hasRefRangeOrRules) return;
-                                              if (activeValueOptionsDropdown === p.name) {
+                                              setActiveValueOptionsDropdown('');
+                                            }}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                                e.preventDefault();
                                                 setActiveValueOptionsDropdown('');
-                                              } else {
-                                                setActiveValueOptionsDropdown(p.name);
-                                                setNewValueOptionText('');
-                                                setNewValueOptionAbnormal(false);
-                                                setEditingValueOptionIdx(null);
+                                                const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
+                                                const curIdx = allInputs.indexOf(e.currentTarget);
+                                                const nextInput = curIdx >= 0 ? allInputs[curIdx + 1] : null;
+                                                if (nextInput) {
+                                                  nextInput.focus();
+                                                  nextInput.select?.();
+                                                  nextInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                                }
+                                              } else if (e.key === 'ArrowUp') {
+                                                e.preventDefault();
+                                                setActiveValueOptionsDropdown('');
+                                                const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
+                                                const curIdx = allInputs.indexOf(e.currentTarget);
+                                                const prevInput = curIdx > 0 ? allInputs[curIdx - 1] : null;
+                                                if (prevInput) {
+                                                  prevInput.focus();
+                                                  prevInput.select?.();
+                                                  prevInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                                }
                                               }
                                             }}
                                             placeholder="Value..."
-                                            className={`w-full px-3.5 py-1.5 rounded-lg text-xs font-bold focus:outline-none focus:ring-2 focus:ring-orange-500 focus:bg-white border cursor-pointer ${
+                                            className={`w-full px-3.5 py-1.5 rounded-lg text-xs font-bold focus:outline-none focus:ring-2 focus:ring-orange-500 focus:bg-white border ${
                                               isBad 
                                                 ? 'border-red-500 bg-red-50 text-red-600 font-black focus:ring-red-500' 
                                                 : formulaInfo
@@ -5613,7 +5719,7 @@ Clinical Interpretation:
                                                   : 'border-slate-200 bg-slate-50 text-slate-800'
                                             }`}
                                           />
-                                          {((p.valueOptions || []).length > 0 || !hasRefRangeOrRules) && (
+                                          {(p.valueOptions || []).length > 0 && (
                                             <button
                                               type="button"
                                               onClick={() => {
@@ -5634,102 +5740,29 @@ Clinical Interpretation:
                                           )}
                                         </div>
 
-                                        {/* VALUE CHOICE CONFIG DROPDOWN CARD OVERLAY */}
-                                        {activeValueOptionsDropdown === p.name && (
-                                          <div className="absolute left-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3.5 z-40 text-xs font-semibold text-slate-700 space-y-3">
-                                            
-                                            {/* Predefined Choices List */}
-                                            <div className="max-h-32 overflow-y-auto divide-y divide-slate-100">
-                                              {(p.valueOptions || []).length === 0 ? (
-                                                <div className="text-[10px] text-slate-400 py-1 font-medium">No options configured. Add one below.</div>
-                                              ) : (
-                                                (p.valueOptions || []).map((opt, oIdx) => (
-                                                  <div key={oIdx} className="flex items-center justify-between py-1.5 hover:bg-slate-50 rounded px-1 transition-colors">
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => {
-                                                        handleParamValueChange(p.name, opt.value);
-                                                        setActiveValueOptionsDropdown('');
-                                                      }}
-                                                      className="flex-1 text-left font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
-                                                    >
-                                                      <span>{opt.value}</span>
-                                                      {opt.isAbnormal && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-600 font-extrabold text-[8px] tracking-wide uppercase">
-                                                          Abnormal
-                                                        </span>
-                                                      )}
-                                                    </button>
-                                                    <div className="flex items-center gap-1">
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                          setNewValueOptionText(opt.value);
-                                                          setNewValueOptionAbnormal(opt.isAbnormal);
-                                                          setEditingValueOptionIdx(oIdx);
-                                                        }}
-                                                        className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
-                                                        title="Edit Option"
-                                                      >
-                                                        📝
-                                                      </button>
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteValueOption(p.name, oIdx)}
-                                                        className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500 cursor-pointer"
-                                                        title="Delete Option"
-                                                      >
-                                                        🗑
-                                                      </button>
-                                                    </div>
-                                                  </div>
-                                                ))
-                                              )}
+                                        {/* VALUE CHOICE DROPDOWN (only when ▼ is clicked and choices exist) */}
+                                        {activeValueOptionsDropdown === p.name && (p.valueOptions || []).length > 0 && (
+                                          <div className="absolute left-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-xl shadow-lg p-2 z-40 text-xs font-semibold text-slate-700">
+                                            <div className="max-h-44 overflow-y-auto divide-y divide-slate-100">
+                                              {(p.valueOptions || []).map((opt, oIdx) => (
+                                                <button
+                                                  key={oIdx}
+                                                  type="button"
+                                                  onClick={() => {
+                                                    handleParamValueChange(p.name, opt.value);
+                                                    setActiveValueOptionsDropdown('');
+                                                  }}
+                                                  className="w-full flex items-center justify-between py-2 px-2.5 hover:bg-orange-50 rounded-lg text-left font-bold text-slate-800 cursor-pointer transition-colors"
+                                                >
+                                                  <span>{opt.value}</span>
+                                                  {opt.isAbnormal && (
+                                                    <span className="px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-600 font-extrabold text-[8px] tracking-wide uppercase">
+                                                      Abnormal
+                                                    </span>
+                                                  )}
+                                                </button>
+                                              ))}
                                             </div>
-
-                                            {/* Add Option Input Row */}
-                                            <div className="border-t border-slate-100 pt-2 space-y-2">
-                                              <input
-                                                type="text"
-                                                value={newValueOptionText}
-                                                onChange={(e) => setNewValueOptionText(e.target.value)}
-                                                placeholder="Enter choice value..."
-                                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-400"
-                                              />
-                                              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-bold text-slate-600">
-                                                <input
-                                                  type="checkbox"
-                                                  checked={newValueOptionAbnormal}
-                                                  onChange={(e) => setNewValueOptionAbnormal(e.target.checked)}
-                                                  className="rounded text-red-500 cursor-pointer focus:ring-red-500"
-                                                />
-                                                <span>Abnormal</span>
-                                              </label>
-                                            </div>
-
-                                            {/* Card Footer Actions */}
-                                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setActiveValueOptionsDropdown('');
-                                                  setNewValueOptionText('');
-                                                  setNewValueOptionAbnormal(false);
-                                                  setEditingValueOptionIdx(null);
-                                                }}
-                                                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-[10px] font-bold text-slate-500 hover:bg-slate-50 cursor-pointer"
-                                              >
-                                                Cancel
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleSaveValueOption(p.name)}
-                                                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
-                                              >
-                                                Save
-                                              </button>
-                                            </div>
-
                                           </div>
                                         )}
                                       </div>
@@ -11184,6 +11217,304 @@ Clinical Interpretation:
                 </>
               );
             })()}
+          </div>
+          )}
+
+          {/* CARD 6: Add Lab Test Manually */}
+          {(!isSingleSection || activeSection === 'add-lab-test') && (
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                  <FlaskConical className="w-5 h-5 text-orange-500" />
+                  <span>Add Lab Test Manually</span>
+                </h2>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Create a new lab test with price, parameters, reference ranges, and interpretation — synced across Lab Admin, Create Report, and Reception.
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                Total Price: ₹{((Number(manualTestForm.basePrice) || 0) + ((Number(manualTestForm.basePrice) || 0) * (Number(manualTestForm.taxPercentage) || 0)) / 100).toFixed(2)}
+              </span>
+            </div>
+
+            <form onSubmit={handleSaveManualLabTest} className="space-y-5">
+              {/* Step 1: Test & Category */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <label className="lab-label lab-label-required">Category</label>
+                  <select
+                    value={manualTestForm.category}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, category: e.target.value }))}
+                    className="lab-input cursor-pointer"
+                  >
+                    {manualTestCategories.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <label className="lab-label lab-label-required">Test / Report Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={manualTestForm.title}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, title: e.target.value }))}
+                    placeholder="e.g. Vitamin B12, Serum Calcium, Urine c/s"
+                    className="lab-input"
+                  />
+                </div>
+                <div>
+                  <label className="lab-label">Base Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={manualTestForm.basePrice}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, basePrice: e.target.value }))}
+                    className="lab-input"
+                  />
+                </div>
+                <div>
+                  <label className="lab-label">Tax (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={manualTestForm.taxPercentage}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, taxPercentage: e.target.value }))}
+                    className="lab-input"
+                  />
+                </div>
+                <div>
+                  <label className="lab-label">Sample Type</label>
+                  <input
+                    type="text"
+                    value={manualTestForm.sampleType}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, sampleType: e.target.value }))}
+                    placeholder="e.g. Blood, Urine, Serum"
+                    className="lab-input"
+                  />
+                </div>
+                <div>
+                  <label className="lab-label">Turnaround Time</label>
+                  <input
+                    type="text"
+                    value={manualTestForm.turnaroundTime}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, turnaroundTime: e.target.value }))}
+                    placeholder="e.g. Same Day, 24 Hours"
+                    className="lab-input"
+                  />
+                </div>
+                <div>
+                  <label className="lab-label">Short Description</label>
+                  <input
+                    type="text"
+                    value={manualTestForm.description}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, description: e.target.value }))}
+                    placeholder="Optional test method or note"
+                    className="lab-input"
+                  />
+                </div>
+              </div>
+
+              {/* Step 2: Parameters */}
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800">
+                      Test Parameters ({manualTestForm.parameters.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">Add result fields, units, and normal reference ranges</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setManualTestForm(prev => ({
+                      ...prev,
+                      parameters: [...prev.parameters, { name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+                    }))}
+                    className="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Parameter</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {manualTestForm.parameters.map((param, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 items-center">
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Parameter Name</label>
+                        <input
+                          type="text"
+                          value={param.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setManualTestForm(prev => {
+                              const next = [...prev.parameters];
+                              next[idx] = { ...next[idx], name: val };
+                              return { ...prev, parameters: next };
+                            });
+                          }}
+                          placeholder="e.g. Hemoglobin"
+                          className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-orange-500"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Gender</label>
+                        <select
+                          value={param.gender}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setManualTestForm(prev => {
+                              const next = [...prev.parameters];
+                              next[idx] = { ...next[idx], gender: val };
+                              return { ...prev, parameters: next };
+                            });
+                          }}
+                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                        >
+                          <option value="Both">Both</option>
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Reference Range</label>
+                        <input
+                          type="text"
+                          value={param.referenceRange}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setManualTestForm(prev => {
+                              const next = [...prev.parameters];
+                              next[idx] = { ...next[idx], referenceRange: val };
+                              return { ...prev, parameters: next };
+                            });
+                          }}
+                          placeholder="e.g. 13.5 - 17.5"
+                          className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                        />
+                      </div>
+                      <div className="sm:col-span-1">
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Unit</label>
+                        <input
+                          type="text"
+                          value={param.unit}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setManualTestForm(prev => {
+                              const next = [...prev.parameters];
+                              next[idx] = { ...next[idx], unit: val };
+                              return { ...prev, parameters: next };
+                            });
+                          }}
+                          placeholder="g/dL"
+                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Type</label>
+                        <select
+                          value={param.fieldType}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setManualTestForm(prev => {
+                              const next = [...prev.parameters];
+                              next[idx] = { ...next[idx], fieldType: val };
+                              return { ...prev, parameters: next };
+                            });
+                          }}
+                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                        >
+                          <option value="Number">Number</option>
+                          <option value="Text">Text</option>
+                          <option value="Select">Dropdown (Select)</option>
+                          <option value="Multiline">Multiline</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-1 flex items-center justify-center gap-1 pt-4 sm:pt-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualTestForm(prev => ({
+                              ...prev,
+                              parameters: prev.parameters.filter((_, i) => i !== idx)
+                            }));
+                          }}
+                          disabled={manualTestForm.parameters.length <= 1}
+                          className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30 rounded-lg hover:bg-red-50 cursor-pointer"
+                          title="Remove parameter"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {param.fieldType === 'Select' && (
+                        <div className="sm:col-span-12 pt-1 border-t border-slate-200/70">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Dropdown Choices (comma-separated, e.g. Negative, Positive)
+                          </label>
+                          <input
+                            type="text"
+                            value={param.optionsText || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], optionsText: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            placeholder="Negative, Positive, Indeterminate"
+                            className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step 3: Default Interpretation */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <label className="lab-label">Default Interpretation / Notes (Optional)</label>
+                <textarea
+                  rows={3}
+                  value={manualTestForm.interpretation}
+                  onChange={(e) => setManualTestForm(prev => ({ ...prev, interpretation: e.target.value }))}
+                  placeholder="Optional default interpretation or clinical remarks..."
+                  className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setManualTestForm({
+                    category: 'LAB',
+                    title: '',
+                    basePrice: 0,
+                    taxPercentage: 0,
+                    sampleType: 'Blood',
+                    turnaroundTime: 'Same Day',
+                    description: '',
+                    interpretation: '',
+                    parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+                  })}
+                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Reset
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingManualTest}
+                  className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  {savingManualTest ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  <span>Save Lab Test</span>
+                </button>
+              </div>
+            </form>
           </div>
           )}
 

@@ -6,6 +6,7 @@ import {
   Search,
   RefreshCw,
   Eye,
+  Edit3,
   X,
   AlertTriangle,
   Clock,
@@ -296,6 +297,16 @@ const MlcRegister = () => {
               <tbody className="divide-y divide-gray-100 text-xs">
                 {cases.map((c) => {
                   const pat = c.patientId || {};
+                  const userRole = user?.role?.toLowerCase?.().trim?.() || '';
+                  const currentUserId = String(user?._id || user?.id || '');
+                  const isEditableStatus = !c.isSigned && ['Draft', 'Registered', 'Under Examination'].includes(c.status);
+                  const isAssignedDoc = Boolean(
+                    userRole === 'doctor' &&
+                    currentUserId &&
+                    c.examiningDoctorId &&
+                    String(c.examiningDoctorId?._id || c.examiningDoctorId) === currentUserId
+                  );
+                  const canEditRow = isEditableStatus && (['admin', 'ipd'].includes(userRole) || isAssignedDoc);
                   return (
                     <tr key={c._id} className="hover:bg-orange-50/40 transition-colors">
                       <td className="py-3.5 px-4 font-mono font-black text-red-700">
@@ -354,14 +365,27 @@ const MlcRegister = () => {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/ipd/mlc/${c._id}`)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold text-xs transition-colors cursor-pointer"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>View</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/ipd/mlc/${c._id}`)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold text-xs transition-colors cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>View</span>
+                          </button>
+                          {canEditRow && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/ipd/mlc/${c._id}?edit=true`)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-colors cursor-pointer"
+                              title="Edit MLC Case Details"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

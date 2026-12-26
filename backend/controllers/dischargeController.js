@@ -45,7 +45,7 @@ const createDischarge = async (req, res) => {
   try {
     const {
       admissionId, patientId, uhid, pidNumber, ipdNumber,
-      patientName, patientAge, treatingDoctor, admissionDate, reason,
+      patientName, admissionDate, reason,
       diagnosisAtInternment, treatmentSummary,
       dischargeDate, dischargeTime,
       physicianApproval, dischargeReason, otherDischargeReason,
@@ -93,8 +93,6 @@ const createDischarge = async (req, res) => {
       discharge.futureTreatmentRequired = futureTreatmentRequired || '';
       discharge.medicationPrescribed = medicationPrescribed || '';
       discharge.dischargingPhysicianTitle = dischargingPhysicianTitle || discharge.dischargingPhysicianTitle;
-      if (patientAge !== undefined) discharge.patientAge = patientAge;
-      if (treatingDoctor !== undefined) discharge.treatingDoctor = treatingDoctor;
       discharge.dischargingPhysicianFirstName = dischargingPhysicianFirstName || discharge.dischargingPhysicianFirstName;
       discharge.dischargingPhysicianMiddleName = dischargingPhysicianMiddleName || discharge.dischargingPhysicianMiddleName;
       discharge.dischargingPhysicianLastName = dischargingPhysicianLastName || discharge.dischargingPhysicianLastName;
@@ -110,8 +108,6 @@ const createDischarge = async (req, res) => {
         pidNumber: pidNumber || '',
         ipdNumber: ipdNumber || '',
         patientName: patientName || '',
-        patientAge: patientAge || '',
-        treatingDoctor: treatingDoctor || '',
         admissionDate: admissionDate || null,
         reason: reason || '',
         diagnosisAtInternment: diagnosisAtInternment || '',
@@ -149,7 +145,7 @@ const completeDischarge = async (req, res) => {
   try {
     const {
       admissionId, patientId, uhid, pidNumber, ipdNumber,
-      patientName, patientAge, treatingDoctor, admissionDate, reason,
+      patientName, admissionDate, reason,
       diagnosisAtInternment, treatmentSummary,
       dischargeDate, dischargeTime,
       physicianApproval, dischargeReason, otherDischargeReason,
@@ -228,8 +224,6 @@ const completeDischarge = async (req, res) => {
         pidNumber: pidNumber || '',
         ipdNumber: ipdNumber || '',
         patientName: patientName || '',
-        patientAge: patientAge || '',
-        treatingDoctor: treatingDoctor || '',
         admissionDate: admissionDate || null,
         reason: reason || '',
         diagnosisAtInternment: diagnosisAtInternment || '',
@@ -308,9 +302,7 @@ const updateDischarge = async (req, res) => {
       return res.status(404).json({ message: 'Discharge record not found' });
     }
 
-    if (record.status === 'Completed') {
-      return res.status(400).json({ message: 'Cannot update a completed discharge record' });
-    }
+    const wasCompleted = record.status === 'Completed';
 
     // Reset status to Draft if it was Rejected
     if (record.status === 'Rejected') {
@@ -319,7 +311,7 @@ const updateDischarge = async (req, res) => {
     }
 
     const updatableFields = [
-      'patientName', 'patientAge', 'treatingDoctor', 'admissionDate', 'reason',
+      'patientName', 'admissionDate', 'reason',
       'diagnosisAtInternment', 'treatmentSummary',
       'dischargeDate', 'dischargeTime',
       'physicianApproval', 'dischargeReason', 'otherDischargeReason',
@@ -331,9 +323,23 @@ const updateDischarge = async (req, res) => {
 
     updatableFields.forEach(field => {
       if (updateData[field] !== undefined) {
+        if (field === 'status' && wasCompleted) {
+          return;
+        }
         record[field] = updateData[field];
       }
     });
+
+    if (wasCompleted) {
+      record.status = 'Completed';
+      if (updateData.dischargeDate && record.admissionId) {
+        await IpdAdmission.updateOne(
+          { _id: record.admissionId, status: 'Discharged' },
+          { $set: { dischargeDate: new Date(updateData.dischargeDate) } }
+        ).catch(() => {});
+      }
+    }
+    record.updatedBy = req.user?._id || record.updatedBy;
 
     record.updatedBy = req.user?._id;
     const updated = await record.save();

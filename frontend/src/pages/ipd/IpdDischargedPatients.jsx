@@ -18,7 +18,8 @@ import {
   Syringe,
   CheckCircle,
   DoorOpen,
-  MoreVertical
+  MoreVertical,
+  FileText
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useHeader } from '../../context/HeaderContext';
@@ -36,7 +37,6 @@ const IpdDischargedPatients = () => {
   const [loading, setLoading] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState(null);
-  const [menuPos, setMenuPos] = useState({ top: null, bottom: null, right: 0 });
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -44,15 +44,8 @@ const IpdDischargedPatients = () => {
         setActiveMenuId(null);
       }
     };
-    const handleScrollOrResize = () => setActiveMenuId(null);
     document.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('scroll', handleScrollOrResize, true);
-    window.addEventListener('resize', handleScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('scroll', handleScrollOrResize, true);
-      window.removeEventListener('resize', handleScrollOrResize);
-    };
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   // Search state
@@ -422,20 +415,7 @@ const IpdDischargedPatients = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (activeMenuId === admission._id) {
-                              setActiveMenuId(null);
-                              return;
-                            }
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const menuHeight = 160;
-                            const spaceBelow = window.innerHeight - rect.bottom;
-                            const openUpwards = spaceBelow < menuHeight && rect.top > spaceBelow;
-                            setMenuPos({
-                              top: openUpwards ? null : rect.bottom + 6,
-                              bottom: openUpwards ? window.innerHeight - rect.top + 6 : null,
-                              right: Math.max(12, window.innerWidth - rect.right)
-                            });
-                            setActiveMenuId(admission._id);
+                            setActiveMenuId(activeMenuId === admission._id ? null : admission._id);
                           }}
                           className="p-1.5 hover:bg-orange-100/70 text-gray-700 hover:text-orange-700 rounded-lg transition-colors border border-orange-200/80 bg-white shadow-sm inline-flex items-center justify-center cursor-pointer"
                           title="Actions"
@@ -444,14 +424,7 @@ const IpdDischargedPatients = () => {
                         </button>
 
                         {activeMenuId === admission._id && (
-                          <div
-                            style={{
-                              top: menuPos.top !== null ? `${menuPos.top}px` : 'auto',
-                              bottom: menuPos.bottom !== null ? `${menuPos.bottom}px` : 'auto',
-                              right: `${menuPos.right}px`
-                            }}
-                            className="fixed z-[9999] w-48 max-h-[80vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left"
-                          >
+                          <div className="absolute right-3 top-10 z-30 w-48 bg-white rounded-2xl shadow-xl border border-orange-100 py-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 text-left">
                             <button
                               type="button"
                               onClick={() => {
@@ -485,6 +458,17 @@ const IpdDischargedPatients = () => {
                               className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
                             >
                               <CheckCircle className="h-3.5 w-3.5 text-green-600" /> Discharge Summary
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                navigate(`/ipd/discharge/${admission._id}?edit=true`);
+                              }}
+                              className="w-full px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-orange-50 hover:text-orange-600 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-orange-600" /> Edit Discharge Summary
                             </button>
                           </div>
                         )}

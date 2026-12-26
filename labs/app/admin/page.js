@@ -8010,8 +8010,36 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
   const handleParameterChange = (index, field, value) => {
     setReportForm(prev => {
       const updated = [...prev.parameters];
-      updated[index][field] = value;
+      updated[index] = { ...updated[index], [field]: value };
       return { ...prev, parameters: updated };
+    });
+  };
+
+  const handleMoveParameter = (index, direction) => {
+    setReportForm(prev => {
+      const targetIdx = index + direction;
+      if (targetIdx < 0 || targetIdx >= prev.parameters.length) return prev;
+      const updated = [...prev.parameters];
+      const [moved] = updated.splice(index, 1);
+      updated.splice(targetIdx, 0, moved);
+      return { ...prev, parameters: updated };
+    });
+  };
+
+  const handleResetManualForm = () => {
+    setEditingTestId(null);
+    setSaveSuccessMsg('');
+    setReportForm({
+      title: '',
+      test: '',
+      category: reportForm.category || 'LAB',
+      basePrice: 0,
+      taxPercentage: 0,
+      sampleType: 'Blood',
+      turnaroundTime: 'Same Day',
+      description: '',
+      interpretation: '',
+      parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] }]
     });
   };
 
@@ -8026,17 +8054,51 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
     setSavingReport(true);
     setSaveSuccessMsg('');
     try {
+      const baseAmt = Number(reportForm.basePrice) || 0;
+      const taxPct = Number(reportForm.taxPercentage) || 0;
+      const totalAmt = Number((baseAmt + (baseAmt * taxPct) / 100).toFixed(2));
+      const cleanParams = reportForm.parameters
+        .filter(p => String(p.name || '').trim() !== '')
+        .map(p => {
+          let opts = Array.isArray(p.valueOptions) ? p.valueOptions : [];
+          if (p.fieldType === 'Select' && typeof p.optionsText === 'string') {
+            opts = p.optionsText
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean)
+              .map(val => {
+                const existing = opts.find(o => (typeof o === 'object' ? o.value : o) === val);
+                return { value: val, isAbnormal: typeof existing === 'object' ? Boolean(existing.isAbnormal) : false };
+              });
+          } else {
+            opts = opts
+              .map(o => (typeof o === 'string' ? { value: o.trim(), isAbnormal: false } : { value: String(o?.value || '').trim(), isAbnormal: Boolean(o?.isAbnormal) }))
+              .filter(o => o.value);
+          }
+          return {
+            name: String(p.name).trim(),
+            displayName: String(p.displayName || p.name).trim(),
+            referenceRange: String(p.referenceRange || '').trim(),
+            unit: String(p.unit || '').trim(),
+            fieldType: p.fieldType || 'Number',
+            gender: p.gender || 'Both',
+            valueOptions: opts
+          };
+        });
+
       const payload = {
         title: reportForm.title.trim(),
         test: reportForm.title.trim(),
         category: reportForm.category,
-        basePrice: Number(reportForm.basePrice) || 0,
-        taxPercentage: Number(reportForm.taxPercentage) || 0,
+        basePrice: baseAmt,
+        taxPercentage: taxPct,
+        totalAmount: totalAmt,
         description: reportForm.description,
         notes: reportForm.interpretation,
         interpretation: reportForm.interpretation,
         sampleType: reportForm.sampleType,
-        parameters: reportForm.parameters.filter(p => p.name.trim() !== '')
+        turnaroundTime: reportForm.turnaroundTime,
+        parameters: cleanParams
       };
 
       if (editingTestId) {
@@ -8051,7 +8113,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
       // Auto reset or switch after brief timeout
       setTimeout(() => {
         setSaveSuccessMsg('');
-        setEditingTestId(null);
+        handleResetManualForm();
         setActiveSection('view-reports');
       }, 1200);
 
@@ -9531,9 +9593,23 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
               
               {/* Card 1: Basic Information */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                  1. Test & Category Specification
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    1. Test & Category Specification
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                      Total Price: ₹{((Number(reportForm.basePrice) || 0) + ((Number(reportForm.basePrice) || 0) * (Number(reportForm.taxPercentage) || 0)) / 100).toFixed(2)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetManualForm}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      + Blank Manual Test
+                    </button>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-semibold text-slate-700">
                   {/* Category Selection */}
@@ -9719,12 +9795,31 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                           >
                             <option value="Number">Number</option>
                             <option value="Text">Text</option>
+                            <option value="Select">Dropdown (Select)</option>
                             <option value="Multiline">Multiline</option>
                           </select>
                         </div>
 
-                        {/* Remove Action */}
-                        <div className="sm:col-span-1 flex justify-center pt-3 sm:pt-0">
+                        {/* Reorder & Remove Actions */}
+                        <div className="sm:col-span-1 flex items-center justify-center gap-0.5 pt-3 sm:pt-0">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveParameter(index, -1)}
+                            disabled={index === 0}
+                            className="px-1.5 py-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 rounded hover:bg-blue-50 text-xs font-bold cursor-pointer"
+                            title="Move up"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveParameter(index, 1)}
+                            disabled={index === reportForm.parameters.length - 1}
+                            className="px-1.5 py-1 text-slate-400 hover:text-blue-600 disabled:opacity-30 rounded hover:bg-blue-50 text-xs font-bold cursor-pointer"
+                            title="Move down"
+                          >
+                            ↓
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleRemoveParameter(index)}
@@ -9734,6 +9829,28 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
+
+                        {/* Dropdown Options Editor when Field Type is Select */}
+                        {param.fieldType === 'Select' && (
+                          <div className="sm:col-span-12 pt-1.5 border-t border-slate-200/70">
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                              Dropdown Choices (comma-separated, e.g. Negative, Positive, Borderline)
+                            </label>
+                            <input
+                              type="text"
+                              value={
+                                param.optionsText !== undefined
+                                  ? param.optionsText
+                                  : (Array.isArray(param.valueOptions)
+                                      ? param.valueOptions.map(o => (typeof o === 'object' ? o.value : o)).filter(Boolean).join(', ')
+                                      : '')
+                              }
+                              onChange={(e) => handleParameterChange(index, 'optionsText', e.target.value)}
+                              placeholder="Negative, Positive, Indeterminate"
+                              className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
