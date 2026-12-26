@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 
 /* ─── Standard Category & Master Lists matching Labs Portal ─── */
-const CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   { id: 'LAB', label: 'LAB', title: 'Lab Investigations', icon: FlaskConical },
   { id: 'USG', label: 'USG', title: 'USG Investigations', icon: Activity },
   { id: 'DIGITAL XRAY', label: 'DIGITAL XRAY', title: 'Digital X-ray Investigations', icon: Scan },
@@ -48,6 +48,14 @@ const CATEGORIES = [
   { id: 'EEG', label: 'EEG', title: 'EEG Investigations', icon: Zap },
   { id: 'MAMMOGRAPHY', label: 'MAMMOGRAPHY', title: 'Mammography Investigations', icon: Scan }
 ];
+
+const normalizeLabCategoryName = (raw) => {
+  let cat = String(raw || 'LAB').trim().toUpperCase();
+  if (cat === 'X-RAY' || cat === 'X RAY') cat = 'XRAY';
+  if (cat === 'DIGITAL X-RAY' || cat === 'DIGITAL X RAY') cat = 'DIGITAL XRAY';
+  if (cat === 'ULTRASOUND' || cat === 'ULTRASONOGRAPHY') cat = 'USG';
+  return cat;
+};
 
 const DEFAULT_CATALOG = {
   'LAB': [
@@ -451,6 +459,10 @@ export default function ReceptionLabBilling() {
   // Service Selector sub-states
   const [openBoxes, setOpenBoxes] = useState(['LAB']);
   const [allTests, setAllTests] = useState([]);
+  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
   const [searchQueries, setSearchQueries] = useState({});
   const [showAddCustomModal, setShowAddCustomModal] = useState(false);
   const [customTestCategory, setCustomTestCategory] = useState('LAB');
@@ -516,19 +528,18 @@ export default function ReceptionLabBilling() {
       })
       .catch(() => {});
 
-    // Fetch dynamic test masters
+    // Fetch dynamic test masters & categories
     Promise.all([
       client.get('/lab/tests').catch(() => ({ data: [] })),
-      client.get('/lab/packages').catch(() => ({ data: [] }))
-    ]).then(([tRes, pRes]) => {
+      client.get('/lab/packages').catch(() => ({ data: [] })),
+      client.get('/lab/test-categories').catch(() => ({ data: [] }))
+    ]).then(([tRes, pRes, cRes]) => {
       const dbTests = Array.isArray(tRes.data) ? tRes.data : (tRes.data?.tests || []);
       const dbPkgs = Array.isArray(pRes.data) ? pRes.data : (pRes.data?.packages || []);
+      const dbCats = Array.isArray(cRes.data) ? cRes.data : (cRes.data?.categories || []);
 
       const formattedTests = dbTests.map(t => {
-        let cat = (t.category || 'LAB').toUpperCase();
-        if (cat === 'X-RAY' || cat === 'X RAY') cat = 'XRAY';
-        if (cat === 'DIGITAL X-RAY' || cat === 'DIGITAL X RAY') cat = 'DIGITAL XRAY';
-        if (cat === 'ULTRASOUND' || cat === 'ULTRASONOGRAPHY') cat = 'USG';
+        const cat = normalizeLabCategoryName(t.category);
         return {
           id: t._id || t.testKey,
           title: t.title || t.test,
@@ -548,6 +559,37 @@ export default function ReceptionLabBilling() {
       }));
 
       setAllTests([...formattedTests, ...formattedPkgs]);
+
+      // Merge default categories with Lab Admin categories & any test categories
+      const catMap = new Map();
+      DEFAULT_CATEGORIES.forEach((c) => catMap.set(c.id, c));
+
+      dbCats.forEach((c) => {
+        const rawName = typeof c === 'string' ? c : (c?.name || c?.categoryName || '');
+        if (!rawName || (c?.status && c.status !== 'Active')) return;
+        const normId = normalizeLabCategoryName(rawName);
+        if (!catMap.has(normId)) {
+          catMap.set(normId, {
+            id: normId,
+            label: normId,
+            title: `${rawName.trim()} Investigations`,
+            icon: FlaskConical
+          });
+        }
+      });
+
+      formattedTests.forEach((t) => {
+        if (t.category && !catMap.has(t.category)) {
+          catMap.set(t.category, {
+            id: t.category,
+            label: t.category,
+            title: `${t.category} Investigations`,
+            icon: FlaskConical
+          });
+        }
+      });
+
+      setCategories(Array.from(catMap.values()));
     });
   }, []);
 
@@ -1744,13 +1786,97 @@ export default function ReceptionLabBilling() {
         </div>
 
         {/* Categories Tabs */}
-        <div className="pt-2 border-t border-slate-100">
-          <div className="flex items-center justify-between mb-2">
+        <div className="pt-2 border-t border-slate-100 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
             <label className="lab-label !mb-0 font-bold text-slate-700">Service Category Tabs</label>
-            <span className="text-[11px] text-slate-400 font-medium">Click a tab to open its investigations (auto-closes previous)</span>
+            <button
+              type="button"
+              onClick={() => setShowAddCategory((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold cursor-pointer transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {showAddCategory ? 'Close' : 'Add Custom Category'}
+            </button>
           </div>
+
+          {showAddCategory && (
+            <div className="flex flex-wrap items-center gap-2 p-2.5 bg-orange-50/60 border border-orange-200 rounded-xl">
+              <input
+                type="text"
+                className="lab-input flex-1 min-w-[200px] text-xs bg-white"
+                placeholder="Enter custom category name (e.g. PATHOLOGY, ENDOSCOPY)..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    document.getElementById('save-custom-lab-category-btn')?.click();
+                  }
+                }}
+              />
+              <button
+                id="save-custom-lab-category-btn"
+                type="button"
+                disabled={savingCategory}
+                onClick={async () => {
+                  const trimmed = newCategoryName.trim();
+                  if (!trimmed) {
+                    toast.error('Please enter a category name');
+                    return;
+                  }
+                  const normId = normalizeLabCategoryName(trimmed);
+                  if (categories.some((c) => c.id === normId)) {
+                    setSelectedCategory(normId);
+                    setOpenBoxes([normId]);
+                    setShowAddCategory(false);
+                    setNewCategoryName('');
+                    toast.success(`Category "${normId}" selected`);
+                    return;
+                  }
+                  setSavingCategory(true);
+                  try {
+                    await client.post('/lab/test-categories', { name: trimmed });
+                    const newCat = {
+                      id: normId,
+                      label: normId,
+                      title: `${trimmed} Investigations`,
+                      icon: FlaskConical
+                    };
+                    setCategories((prev) => [...prev, newCat]);
+                    setSelectedCategory(normId);
+                    setOpenBoxes([normId]);
+                    setNewCategoryName('');
+                    setShowAddCategory(false);
+                    toast.success(`Category "${normId}" added`);
+                  } catch (err) {
+                    if (err.response?.status === 409) {
+                      toast.error('Category already exists');
+                    } else {
+                      toast.error(err.response?.data?.message || 'Failed to add category');
+                    }
+                  } finally {
+                    setSavingCategory(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {savingCategory ? 'Saving...' : 'Save Category'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddCategory(false);
+                  setNewCategoryName('');
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
-            {CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const Icon = cat.icon;
               const isSelected = selectedCategory === cat.id;
               const testCount = getCategoryTests(cat.id).length;
@@ -1789,7 +1915,7 @@ export default function ReceptionLabBilling() {
 
       {/* SECTION 3 — SERVICE SELECTOR (INVESTIGATION ACCORDIONS) */}
       <div className="space-y-4">
-        {CATEGORIES.filter(c => openBoxes.includes(c.id)).map((cat) => {
+        {categories.filter(c => openBoxes.includes(c.id)).map((cat) => {
           const categoryTests = getCategoryTests(cat.id);
           const categoryPackages = getCategoryPackages(cat.id);
 
@@ -2132,7 +2258,7 @@ export default function ReceptionLabBilling() {
                   onChange={(e) => setCustomTestCategory(e.target.value)}
                   className="lab-input"
                 >
-                  {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  {categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
                 </select>
               </div>
 

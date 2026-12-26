@@ -227,6 +227,16 @@ const PatientRegistration = () => {
   const [newDeptName, setNewDeptName] = useState('');
   const [creatingDept, setCreatingDept] = useState(false);
   const [isMlc, setIsMlc] = useState(false);
+  const [rmoDoctorsList, setRmoDoctorsList] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('hms_rmo_doctors') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isAddingRmo, setIsAddingRmo] = useState(false);
+  const [newRmoName, setNewRmoName] = useState('');
 
   // Authoritative slot states
   const [visitingAvailableSlots, setVisitingAvailableSlots] = useState([]);
@@ -653,6 +663,7 @@ const PatientRegistration = () => {
   const [isExistingPatient, setIsExistingPatient] = useState(false);
   const [patientDuesData, setPatientDuesData] = useState(null);
   const [showDuesModal, setShowDuesModal] = useState(false);
+  const lastLookedUpMobileRef = useRef('');
 
   const fetchPatientDues = async (uhid) => {
     try {
@@ -670,6 +681,16 @@ const PatientRegistration = () => {
     try {
       const { data } = await client.get('/patients/lookup', { params });
       if (data.found && data.patient) {
+        const normalizeName = (s) => (s || '').toLowerCase().replace(/^(mr|mrs|ms|dr|master|miss|baby|b\/o|s\/o|d\/o|w\/o)\.?\s+/i, '').replace(/[^a-z0-9]/g, '');
+        const typedName = (watch('patientName') || '').trim();
+        if (params.mobile && !params.search && !params.aadhaar && typedName && normalizeName(typedName) !== normalizeName(data.patient.patientName)) {
+          setExistingPatientData(false);
+          setIsExistingPatient(false);
+          setPatientDuesData(null);
+          setSlipValidityData(null);
+          return;
+        }
+
         setExistingPatientData(data.patient);
         setIsExistingPatient(true);
         setSlipValidityData(data.slipValidity || null);
@@ -715,29 +736,34 @@ const PatientRegistration = () => {
 
   useEffect(() => {
     const cleanMobile = (mobileValue || '').replace(/\D/g, '');
-    if (cleanMobile.length === 10 && !isExistingPatient) {
-      performLookup({ mobile: cleanMobile });
+    if (cleanMobile.length === 10 && cleanMobile !== lastLookedUpMobileRef.current) {
+      lastLookedUpMobileRef.current = cleanMobile;
+      performLookup({ mobile: cleanMobile, patientName: patientNameValue?.trim() || undefined });
+    } else if (cleanMobile.length < 10) {
+      lastLookedUpMobileRef.current = '';
     }
-  }, [mobileValue, isExistingPatient]);
+  }, [mobileValue]);
 
   // If receptionist changes the name to a different patient/family member, reset existing patient link
   useEffect(() => {
     if (isExistingPatient && existingPatientData?.patientName && patientNameValue) {
-      const normalize = (s) => (s || '').toLowerCase().replace(/^(mr|mrs|ms|dr|master|miss)\.?\s+/i, '').replace(/[^a-z0-9]/g, '');
+      const normalize = (s) => (s || '').toLowerCase().replace(/^(mr|mrs|ms|dr|master|miss|baby|b\/o|s\/o|d\/o|w\/o)\.?\s+/i, '').replace(/[^a-z0-9]/g, '');
       const curNorm = normalize(patientNameValue);
       const exNorm = normalize(existingPatientData.patientName);
       if (curNorm && exNorm && curNorm !== exNorm) {
         setIsExistingPatient(false);
-        setExistingPatientData(null);
+        setExistingPatientData(false);
         setPatientDuesData(null);
+        setSlipValidityData(null);
       }
     }
   }, [patientNameValue, isExistingPatient, existingPatientData]);
 
   const handleMobileBlur = (e) => {
-    const mobile = e.target.value?.trim();
-    if (mobile && mobile.length === 10 && !isExistingPatient) {
-      performLookup({ mobile });
+    const mobile = (e.target.value || '').replace(/\D/g, '');
+    if (mobile && mobile.length === 10 && mobile !== lastLookedUpMobileRef.current && !isExistingPatient) {
+      lastLookedUpMobileRef.current = mobile;
+      performLookup({ mobile, patientName: patientNameValue?.trim() || undefined });
     }
   };
 
@@ -935,9 +961,15 @@ const PatientRegistration = () => {
           { method: splitMode1, amount: a1Num },
           { method: splitMode2, amount: a2Num }
         ] : undefined,
-        visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
-          ? 'Same Day Treatment'
-          : 'OPD',
+        department: isEmergencyMode ? (data.department || 'Emergency') : data.department,
+        slot: isEmergencyMode ? (data.slot || 'Emergency') : data.slot,
+        rmoDoctorName: isEmergencyMode ? (data.rmoDoctorName || '').trim() : '',
+        isEmergency: isEmergencyMode,
+        visitType: isEmergencyMode
+          ? 'Emergency'
+          : (data.department && data.department.toLowerCase().trim() === 'same day care')
+            ? 'Same Day Treatment'
+            : 'OPD',
         temperature: !isNaN(tempVal) ? ((tempVal - 32) * 5 / 9).toFixed(1) : undefined,
         isMlc: Boolean(isMlc)
       };
@@ -963,6 +995,7 @@ const PatientRegistration = () => {
       setSlotsLoading(false);
       setExistingPatientData(null);
       setIsExistingPatient(false);
+      lastLookedUpMobileRef.current = '';
     } catch (err) {
       toast.error(err.response?.data?.message || 'Registration failed');
     }
@@ -1242,15 +1275,13 @@ const PatientRegistration = () => {
         )}
 
         {isExistingPatient && slipValidityData?.hasPreviousPaidVisit && slipValidityData?.validityDays > 0 && (
-          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border ${
-            slipValidityData.isFreeRevisit
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-amber-50 border-amber-300 text-amber-900'
-          }`}>
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl border ${slipValidityData.isFreeRevisit
+            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}>
             <div className="flex items-center gap-2.5">
-              <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
-                slipValidityData.isFreeRevisit ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
-              }`}>
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${slipValidityData.isFreeRevisit ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                }`}>
                 {slipValidityData.isFreeRevisit ? 'Free Revisit' : 'Revisit Billed'}
               </span>
               <p className="text-xs font-extrabold">
@@ -1460,8 +1491,8 @@ const PatientRegistration = () => {
                     setBookedSlots([]);
                   }}
                   className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center ${doctorType === 'regular'
-                      ? 'bg-white text-indigo-950 shadow-xs font-bold'
-                      : 'text-gray-600 hover:text-gray-900'
+                    ? 'bg-white text-indigo-950 shadow-xs font-bold'
+                    : 'text-gray-600 hover:text-gray-900'
                     }`}
                 >
                   Standard OPD
@@ -1476,8 +1507,8 @@ const PatientRegistration = () => {
                     setBookedSlots([]);
                   }}
                   className={`flex-1 py-1.5 px-3 rounded-lg transition-all text-center flex items-center justify-center gap-1.5 ${doctorType === 'visiting'
-                      ? 'bg-orange-600 text-white shadow-xs font-bold'
-                      : 'text-gray-600 hover:text-gray-900'
+                    ? 'bg-orange-600 text-white shadow-xs font-bold'
+                    : 'text-gray-600 hover:text-gray-900'
                     }`}
                 >
                   <Stethoscope className="w-3.5 h-3.5" />
@@ -1759,6 +1790,70 @@ const PatientRegistration = () => {
               {(visitingSlotError || doctorAvailabilityStatus) && (
                 <p className="text-xs font-black text-red-600 mt-1">{visitingSlotError || doctorAvailabilityStatus}</p>
               )}
+
+              {/* RMO Doctor Name (Emergency Register) */}
+              {isEmergencyMode && (
+                <div className="pt-2 border-t border-red-200/70 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                      <Stethoscope className="h-3.5 w-3.5 text-red-600" /> RMO Doctor Name
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingRmo((v) => !v)}
+                      className="text-[11px] font-extrabold text-red-600 hover:text-red-700 underline cursor-pointer"
+                    >
+                      {isAddingRmo ? 'Cancel' : '+ Add RMO Doctor'}
+                    </button>
+                  </div>
+
+                  {isAddingRmo ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        className="input h-10 text-xs bg-white flex-1"
+                        placeholder="Enter RMO doctor name..."
+                        value={newRmoName}
+                        onChange={(e) => setNewRmoName(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = newRmoName.trim();
+                          if (!trimmed) {
+                            toast.error('Please enter RMO doctor name');
+                            return;
+                          }
+                          if (!rmoDoctorsList.some((r) => r.toLowerCase() === trimmed.toLowerCase())) {
+                            const updated = [...rmoDoctorsList, trimmed];
+                            setRmoDoctorsList(updated);
+                            try {
+                              localStorage.setItem('hms_rmo_doctors', JSON.stringify(updated));
+                            } catch { /* ignore */ }
+                          }
+                          setValue('rmoDoctorName', trimmed);
+                          setNewRmoName('');
+                          setIsAddingRmo(false);
+                          toast.success(`RMO Doctor "${trimmed}" added`);
+                        }}
+                        className="btn text-xs px-3 h-10 bg-red-600 hover:bg-red-700 text-white"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      className="input h-11 pl-3 pr-2 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 bg-white focus:border-red-500 focus:ring-2 focus:ring-red-500 cursor-pointer shadow-2xs"
+                      {...register('rmoDoctorName')}
+                    >
+                      <option value="">Select RMO Doctor (Optional)</option>
+                      {rmoDoctorsList.map((rmo) => (
+                        <option key={rmo} value={rmo}>{rmo}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1864,8 +1959,8 @@ const PatientRegistration = () => {
                       <IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Split Payment
                     </span>
                     <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-amber-100 text-amber-800 border border-amber-300'
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300'
                       }`}>
                       {Math.abs((parseFloat(splitAmount1) || 0) + (parseFloat(splitAmount2) || 0) - netPayableFee) < 0.01
                         ? '✓ Split Matches Net Fee'

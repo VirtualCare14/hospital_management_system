@@ -45,7 +45,7 @@ const ipdAdmissionSchema = new mongoose.Schema({
   doctorInCharge: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: false
   },
   referredDoctor: {
     type: mongoose.Schema.Types.ObjectId,

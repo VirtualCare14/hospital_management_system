@@ -43,6 +43,11 @@ const visitSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  rmoDoctorName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   isVisitingDoctor: {
     type: Boolean,
     default: false

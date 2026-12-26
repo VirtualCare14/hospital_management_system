@@ -959,6 +959,13 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr}
                         </p>
                       </div>
+                      {patient.rmoDoctorName && (
+                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
+                          </p>
+                        </div>
+                      )}
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
@@ -1463,6 +1470,13 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
                         </p>
                       </div>
+                      {patient.rmoDoctorName && (
+                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
+                          </p>
+                        </div>
+                      )}
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
@@ -1696,6 +1710,13 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
                         </p>
                       </div>
+                      {patient.rmoDoctorName && (
+                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
+                          </p>
+                        </div>
+                      )}
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
