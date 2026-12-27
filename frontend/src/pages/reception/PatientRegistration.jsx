@@ -880,6 +880,9 @@ const PatientRegistration = () => {
 
       const isVisiting = doctorType === 'visiting';
       const visitingSched = isVisiting ? selectedVisitingSchedule : null;
+      const isSplitPayment = (data.paymentStatus || 'Paid') === 'Paid' && data.paymentMode === 'Split';
+      const a1Num = isSplitPayment ? (parseFloat(splitAmount1) || 0) : 0;
+      const a2Num = isSplitPayment ? (parseFloat(splitAmount2) || 0) : 0;
 
       const payload = {
         ...data,
@@ -909,17 +912,13 @@ const PatientRegistration = () => {
           { method: splitMode1, amount: a1Num },
           { method: splitMode2, amount: a2Num }
         ] : undefined,
-        department: isEmergencyMode ? (data.department || 'Emergency') : data.department,
-        slot: isEmergencyMode
-          ? (data.slot || 'Emergency')
-          : (isVisiting ? (data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : data.slot),
-        rmoDoctorName: isEmergencyMode ? (data.rmoDoctorName || '').trim() : '',
-        isEmergency: isEmergencyMode,
-        visitType: isEmergencyMode
-          ? 'Emergency'
-          : (data.department && data.department.toLowerCase().trim() === 'same day care')
-            ? 'Same Day Treatment'
-            : 'OPD',
+        department: data.department,
+        slot: isVisiting
+          ? (data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }))
+          : data.slot,
+        visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
+          ? 'Same Day Treatment'
+          : 'OPD',
         temperature: !isNaN(tempVal) ? ((tempVal - 32) * 5 / 9).toFixed(1) : undefined,
         category: hasInsuranceFilled ? 'Insurance' : (data.category || 'General'),
         isMlc: Boolean(isMlc),
