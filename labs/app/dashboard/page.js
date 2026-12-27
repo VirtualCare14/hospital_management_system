@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import DashboardLayout from '../../components/DashboardLayout';
 import LabBillReceipt from '../../components/LabBillReceipt';
+import OverviewPagination, { getPaginatedSlice } from '../../components/OverviewPagination';
 import { 
   FlaskConical, 
   Search, 
@@ -49,6 +50,8 @@ import {
   Calendar,
   UserPlus,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   HeartPulse,
   History,
   Smartphone,
@@ -150,10 +153,22 @@ function DashboardContent() {
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
   const activeSectionParam = searchParams.get('section');
-  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities', 'add-lab-test', 'doctor-bill'].includes(activeSectionParam)
+  const activeSection = ['lab-request', 'complete-lab-report', 'payments-due', 'recent-transactions', 'recent-activities', 'add-lab-test', 'edit-report-format', 'doctor-bill'].includes(activeSectionParam)
     ? activeSectionParam
     : 'lab-request';
   const isSingleSection = true;
+  const [overviewPages, setOverviewPages] = useState({
+    due: 1,
+    transactions: 1,
+    activities: 1,
+    labRequest: 1,
+    completed: 1
+  });
+  const [overviewPageSize, setOverviewPageSize] = useState(10);
+  const handleOverviewPageSizeChange = (newSize) => {
+    setOverviewPageSize(newSize);
+    setOverviewPages({ due: 1, transactions: 1, activities: 1, labRequest: 1, completed: 1 });
+  };
   const isPatientsView = searchParams.get('view') === 'patients';
   const isReferralDoctorsView = searchParams.get('view') === 'referral-doctors';
   const isCollectionCentresView = searchParams.get('view') === 'collection-centres';
@@ -308,13 +323,17 @@ function DashboardContent() {
   // Signatories State
   const [signatories, setSignatories] = useState([]);
   const [selectedSignatoryId, setSelectedSignatoryId] = useState('');
+  const [selectedTechnicianId, setSelectedTechnicianId] = useState('');
   const [loadingSignatories, setLoadingSignatories] = useState(false);
   const [signatoryForm, setSignatoryForm] = useState({
     name: '',
+    roleType: 'doctor',
     designation: '',
     qualification: '',
     signatureImageUrl: ''
   });
+  const doctorSignatories = signatories.filter(s => (s.roleType || 'doctor') !== 'technician');
+  const technicianSignatories = signatories.filter(s => s.roleType === 'technician');
   const [editingSignatoryId, setEditingSignatoryId] = useState(null);
   const [savingSignatory, setSavingSignatory] = useState(false);
   const [uploadingSign, setUploadingSign] = useState(false);
@@ -774,6 +793,122 @@ function DashboardContent() {
   });
   const [savingManualTest, setSavingManualTest] = useState(false);
 
+  // Edit Report Format (Hospital-Specific) States
+  const [formatSearchQuery, setFormatSearchQuery] = useState('');
+  const [formatCategoryFilter, setFormatCategoryFilter] = useState('ALL');
+  const [selectedFormatTestId, setSelectedFormatTestId] = useState('');
+  const [savingFormat, setSavingFormat] = useState(false);
+  const [formatForm, setFormatForm] = useState({
+    _id: '',
+    category: 'LAB',
+    title: '',
+    department: '',
+    reportTitle: '',
+    basePrice: 0,
+    taxPercentage: 0,
+    totalAmount: 0,
+    forGender: 'Both',
+    interpretation: '',
+    parameters: []
+  });
+
+  const handleSelectTestForFormat = (testObj) => {
+    if (!testObj) return;
+    setSelectedFormatTestId(testObj._id);
+    setFormatForm({
+      _id: testObj._id,
+      category: testObj.category || 'LAB',
+      title: testObj.title || testObj.test || '',
+      department: testObj.department || '',
+      reportTitle: testObj.reportTitle || testObj.title || testObj.test || '',
+      basePrice: testObj.basePrice || 0,
+      taxPercentage: testObj.taxPercentage || 0,
+      totalAmount: testObj.totalAmount || testObj.basePrice || 0,
+      forGender: testObj.forGender || 'Both',
+      interpretation: testObj.interpretation || testObj.notes || '',
+      parameters: Array.isArray(testObj.parameters)
+        ? testObj.parameters.map(p => ({
+            ...p,
+            group: p.group || '',
+            name: p.name || '',
+            unit: p.unit || '',
+            referenceRange: p.referenceRange || p.normalRange || (p.min !== undefined && p.max !== undefined ? `${p.min} - ${p.max}` : ''),
+            gender: p.gender || 'Both',
+            fieldType: p.fieldType || 'Number'
+          }))
+        : []
+    });
+  };
+
+  const handleMoveFormatParam = (index, direction) => {
+    setFormatForm(prev => {
+      const next = [...(prev.parameters || [])];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= next.length) return prev;
+      const temp = next[index];
+      next[index] = next[targetIndex];
+      next[targetIndex] = temp;
+      return { ...prev, parameters: next };
+    });
+  };
+
+  const handleSaveReportFormat = async (e) => {
+    e.preventDefault();
+    if (!formatForm._id) {
+      showToast('Please select a lab test first.', 'error');
+      return;
+    }
+    setSavingFormat(true);
+    try {
+      const cleanParams = (formatForm.parameters || [])
+        .filter(p => String(p.name || '').trim() !== '')
+        .map(p => ({
+          ...p,
+          group: String(p.group || '').trim(),
+          name: String(p.name || '').trim(),
+          displayName: String(p.name || '').trim(),
+          unit: String(p.unit || '').trim(),
+          referenceRange: String(p.referenceRange || '').trim(),
+          gender: p.gender || 'Both',
+          fieldType: p.fieldType || 'Number'
+        }));
+
+      const payload = {
+        category: formatForm.category,
+        title: formatForm.title,
+        test: formatForm.title,
+        department: String(formatForm.department || '').trim(),
+        reportTitle: String(formatForm.reportTitle || '').trim(),
+        basePrice: Number(formatForm.basePrice) || 0,
+        taxPercentage: Number(formatForm.taxPercentage) || 0,
+        totalAmount: Number(formatForm.totalAmount) || 0,
+        forGender: formatForm.forGender || 'Both',
+        interpretation: formatForm.interpretation || '',
+        notes: formatForm.interpretation || '',
+        parameters: cleanParams
+      };
+
+      const res = await api.put(`/lab/tests/${formatForm._id}`, payload);
+      const savedTest = res?.data || res;
+      if (savedTest && savedTest._id) {
+        setAvailableLabTests(prev => {
+          const existsById = prev.some(t => t._id === savedTest._id || t._id === formatForm._id);
+          if (existsById) {
+            return prev.map(t => (t._id === formatForm._id || t._id === savedTest._id ? savedTest : t));
+          }
+          return [...prev, savedTest];
+        });
+        handleSelectTestForFormat(savedTest);
+      }
+      showToast('Lab report format saved for your hospital!', 'success');
+    } catch (err) {
+      console.error('Save report format error:', err);
+      showToast(err?.data?.message || err?.message || 'Failed to save report format.', 'error');
+    } finally {
+      setSavingFormat(false);
+    }
+  };
+
   const handleSaveManualLabTest = async (e) => {
     e.preventDefault();
     if (!manualTestForm.title.trim()) {
@@ -889,7 +1024,7 @@ function DashboardContent() {
       } else {
         await api.post('/lab/signatories', signatoryForm);
       }
-      setSignatoryForm({ name: '', designation: '', qualification: '', signatureImageUrl: '' });
+      setSignatoryForm({ name: '', roleType: 'doctor', designation: '', qualification: '', signatureImageUrl: '' });
       setEditingSignatoryId(null);
       loadSignatories();
     } catch (err) {
@@ -903,6 +1038,7 @@ function DashboardContent() {
     setEditingSignatoryId(sig._id);
     setSignatoryForm({
       name: sig.name || '',
+      roleType: sig.roleType || 'doctor',
       designation: sig.designation || '',
       qualification: sig.qualification || '',
       signatureImageUrl: sig.signatureImageUrl || ''
@@ -1853,15 +1989,29 @@ Clinical Interpretation:
 
     const reportSignatory = (reportData.report?.signatoryId && typeof reportData.report.signatoryId === 'object' && reportData.report.signatoryId.name)
       ? reportData.report.signatoryId
-      : (signatories.find(s => s._id === (reportData.report?.signatoryId || reportData.signatoryId || selectedSignatoryId)) || (signatories.length > 0 ? signatories[0] : null));
+      : (doctorSignatories.find(s => s._id === (reportData.report?.signatoryId || reportData.signatoryId || selectedSignatoryId)) || (doctorSignatories.length > 0 ? doctorSignatories[0] : (signatories.length > 0 ? signatories[0] : null)));
 
-    const signatoryHtml = reportSignatory ? `
-      <div class="signatory-box" style="display: flex; justify-content: flex-end; margin-top: 36px; padding-top: 16px; text-align: right; font-size: 11px; page-break-inside: avoid; break-inside: avoid; clear: both;">
-        <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
-          ${reportSignatory.signatureImageUrl ? `<img class="signature-img" src="${reportSignatory.signatureImageUrl}" style="max-height: 48px; max-width: 150px; object-fit: contain; margin-bottom: 6px; display: block; margin-left: auto; margin-right: auto;" />` : ''}
-          <b style="font-size: 11px; color: #0f172a; display: block;">${reportSignatory.name}</b>
-          <span style="font-size: 10px; color: #475569; display: block; margin-top: 2px;">${reportSignatory.designation}</span>
-        </div>
+    const activeTechId = selectedTechnicianId || reportData.report?.technicianId?._id || reportData.report?.technicianId || '';
+    const reportTechnician = activeTechId
+      ? (signatories.find(s => s._id === activeTechId) || (reportData.report?.technicianId && typeof reportData.report.technicianId === 'object' && reportData.report.technicianId.name ? reportData.report.technicianId : null))
+      : null;
+
+    const signatoryHtml = (reportSignatory || reportTechnician) ? `
+      <div class="signatory-box" style="display: flex; justify-content: ${reportTechnician ? 'space-between' : 'flex-end'}; align-items: flex-end; margin-top: 36px; padding-top: 16px; font-size: 11px; page-break-inside: avoid; break-inside: avoid; clear: both;">
+        ${reportTechnician ? `
+          <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
+            ${reportTechnician.signatureImageUrl ? `<img class="signature-img" src="${reportTechnician.signatureImageUrl}" style="max-height: 48px; max-width: 150px; object-fit: contain; margin-bottom: 6px; display: block; margin-left: auto; margin-right: auto;" />` : ''}
+            <b style="font-size: 11px; color: #0f172a; display: block;">${reportTechnician.name}</b>
+            <span style="font-size: 10px; color: #475569; display: block; margin-top: 2px;">${reportTechnician.designation}</span>
+          </div>
+        ` : ''}
+        ${reportSignatory ? `
+          <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
+            ${reportSignatory.signatureImageUrl ? `<img class="signature-img" src="${reportSignatory.signatureImageUrl}" style="max-height: 48px; max-width: 150px; object-fit: contain; margin-bottom: 6px; display: block; margin-left: auto; margin-right: auto;" />` : ''}
+            <b style="font-size: 11px; color: #0f172a; display: block;">${reportSignatory.name}</b>
+            <span style="font-size: 10px; color: #475569; display: block; margin-top: 2px;">${reportSignatory.designation}</span>
+          </div>
+        ` : ''}
       </div>
     ` : '';
 
@@ -2001,7 +2151,7 @@ Clinical Interpretation:
                         ${matchedTest?.department || reportData.category || 'DEPARTMENT OF PATHOLOGY'}
                       </h3>
                       <div style="font-size: 11px; font-weight: 800; color: #ea580c; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.5px;">
-                        ${tName}
+                        ${matchedTest?.reportTitle || tName}
                       </div>
                     </div>
                   </th>
@@ -3139,8 +3289,10 @@ Clinical Interpretation:
 
   const handleOpenProcessRequest = (reqItem) => {
     setSelectedRequest(reqItem);
-    const currentSigId = reqItem.report?.signatoryId?._id || reqItem.report?.signatoryId || (signatories.length > 0 ? signatories[0]._id : '');
+    const currentSigId = reqItem.report?.signatoryId?._id || reqItem.report?.signatoryId || (doctorSignatories.length > 0 ? doctorSignatories[0]._id : (signatories.length > 0 ? signatories[0]._id : ''));
     setSelectedSignatoryId(currentSigId);
+    const currentTechId = reqItem.report?.technicianId?._id || reqItem.report?.technicianId || '';
+    setSelectedTechnicianId(currentTechId);
     setReportRemarks(reqItem.report?.remarks || '');
     setReportNotes(reqItem.report?.notes || '');
     setReportAdvice(reqItem.report?.advice || '');
@@ -3846,7 +3998,8 @@ Clinical Interpretation:
         advice: reportAdvice,
         interpretation: reportInterpretation,
         printInterpretation: printInterpretation,
-        signatoryId: selectedSignatoryId || (signatories.length > 0 ? signatories[0]._id : undefined),
+        signatoryId: selectedSignatoryId || (doctorSignatories.length > 0 ? doctorSignatories[0]._id : (signatories.length > 0 ? signatories[0]._id : undefined)),
+        technicianId: selectedTechnicianId || null,
         collectedDate: datesInfo.collectedDate,
         collectedTime: datesInfo.collectedTime,
         receivedDate: datesInfo.receivedDate,
@@ -4393,6 +4546,21 @@ Clinical Interpretation:
                       </button>
                     ))}
                   </div>
+                  {technicianSignatories.length > 0 && (
+                    <select
+                      value={selectedTechnicianId}
+                      onChange={(e) => setSelectedTechnicianId(e.target.value)}
+                      className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
+                      title="Select Lab Technician (Left Side)"
+                    >
+                      <option value="">No Technician (Left)</option>
+                      {technicianSignatories.map((tech) => (
+                        <option key={tech._id} value={tech._id}>
+                          Tech: {tech.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 select-none bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-300 transition-colors whitespace-nowrap">
                     <input type="checkbox" checked={printInterpretation} onChange={(e) => setPrintInterpretation(e.target.checked)} className="rounded text-blue-600 cursor-pointer w-3.5 h-3.5" />
                     <span>Print Interpretation</span>
@@ -4461,7 +4629,12 @@ Clinical Interpretation:
 
                 const sig = (selectedReportForPrint.report?.signatoryId && typeof selectedReportForPrint.report.signatoryId === 'object' && selectedReportForPrint.report.signatoryId.name)
                   ? selectedReportForPrint.report.signatoryId
-                  : (signatories.find(s => s._id === (selectedReportForPrint.report?.signatoryId || selectedReportForPrint.signatoryId || selectedSignatoryId)) || (signatories.length > 0 ? signatories[0] : null));
+                  : (doctorSignatories.find(s => s._id === (selectedReportForPrint.report?.signatoryId || selectedReportForPrint.signatoryId || selectedSignatoryId)) || (doctorSignatories.length > 0 ? doctorSignatories[0] : (signatories.length > 0 ? signatories[0] : null)));
+
+                const activeModalTechId = selectedTechnicianId || selectedReportForPrint.report?.technicianId?._id || selectedReportForPrint.report?.technicianId || '';
+                const techSig = activeModalTechId
+                  ? (signatories.find(s => s._id === activeModalTechId) || (selectedReportForPrint.report?.technicianId && typeof selectedReportForPrint.report.technicianId === 'object' && selectedReportForPrint.report.technicianId.name ? selectedReportForPrint.report.technicianId : null))
+                  : null;
 
                 return (
                   <div className="space-y-8 w-full max-w-4xl">
@@ -4702,13 +4875,22 @@ Clinical Interpretation:
                             </div>
                           )}
 
-                          {sig && (
-                            <div className="mt-8 pt-4 flex justify-end">
-                              <div className="text-center min-w-[160px] space-y-1">
-                                {sig.signatureImageUrl && <img src={sig.signatureImageUrl} alt="Doctor Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
-                                <div className="font-extrabold text-slate-900 text-xs">{sig.name}</div>
-                                <div className="text-[10px] text-slate-500 font-semibold">{sig.designation}</div>
-                              </div>
+                          {(sig || techSig) && (
+                            <div className={`mt-8 pt-4 flex items-end ${techSig ? 'justify-between' : 'justify-end'}`}>
+                              {techSig && (
+                                <div className="text-center min-w-[160px] space-y-1">
+                                  {techSig.signatureImageUrl && <img src={techSig.signatureImageUrl} alt="Technician Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
+                                  <div className="font-extrabold text-slate-900 text-xs">{techSig.name}</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold">{techSig.designation}</div>
+                                </div>
+                              )}
+                              {sig && (
+                                <div className="text-center min-w-[160px] space-y-1">
+                                  {sig.signatureImageUrl && <img src={sig.signatureImageUrl} alt="Doctor Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
+                                  <div className="font-extrabold text-slate-900 text-xs">{sig.name}</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold">{sig.designation}</div>
+                                </div>
+                              )}
                             </div>
                           )}
 
@@ -5282,7 +5464,12 @@ Clinical Interpretation:
 
   const handleOpenReportPrint = (reqItem, liveData = null) => {
     setPrintLetterheadMode('system');
-    setSelectedReportForPrint(liveData || reqItem);
+    const target = liveData || reqItem;
+    const initTechId = target?.report?.technicianId?._id || target?.report?.technicianId || '';
+    if (!liveData) {
+      setSelectedTechnicianId(initTechId);
+    }
+    setSelectedReportForPrint(target);
     setShowReportPrintModal(true);
   };
 
@@ -5336,7 +5523,8 @@ Clinical Interpretation:
         remarks: reportRemarks,
         notes: reportNotes,
         advice: reportAdvice,
-        signatoryId: signatories.find(s => s._id === selectedSignatoryId) || selectedRequest.report?.signatoryId || (signatories.length > 0 ? signatories[0] : null),
+        signatoryId: doctorSignatories.find(s => s._id === selectedSignatoryId) || selectedRequest.report?.signatoryId || (doctorSignatories.length > 0 ? doctorSignatories[0] : (signatories.length > 0 ? signatories[0] : null)),
+        technicianId: technicianSignatories.find(s => s._id === selectedTechnicianId) || selectedTechnicianId || null,
         collectedDate: datesInfo.collectedDate,
         collectedTime: datesInfo.collectedTime,
         receivedDate: datesInfo.receivedDate,
@@ -6836,33 +7024,78 @@ Clinical Interpretation:
               />
             </div>
 
-            {/* Authorized Signatory Configuration on Report */}
+            {/* Authorized Signatory & Lab Technician Configuration on Report */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <UserCheck className="w-4 h-4 text-blue-600" /> Authorized Signatory
-                  </h4>
-                  <p className="text-[11px] text-slate-500 font-medium">Select the doctor / pathologist whose signature stamp, name, and designation will show at the bottom right of the report.</p>
-                </div>
-                {signatories.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Left Side: Lab Technician */}
+                <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <UserCheck className="w-4 h-4 text-emerald-600" /> Lab Technician (Left Side)
+                      </h4>
+                      <p className="text-[11px] text-slate-500 font-medium">Printed on bottom-left of the lab report.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboard?view=signatories')}
+                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      + Add Technician
+                    </button>
+                  </div>
                   <select
-                    value={selectedSignatoryId}
-                    onChange={(e) => setSelectedSignatoryId(e.target.value)}
-                    className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
+                    value={selectedTechnicianId}
+                    onChange={(e) => setSelectedTechnicianId(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 cursor-pointer shadow-2xs"
                   >
-                    {signatories.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.name} — {s.designation}
+                    <option value="">-- No Technician Selected --</option>
+                    {technicianSignatories.map((t) => (
+                      <option key={t._id} value={t._id}>
+                        {t.name} — {t.designation}
                       </option>
                     ))}
                   </select>
-                )}
+                </div>
+
+                {/* Right Side: Doctor / Pathologist */}
+                <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <UserCheck className="w-4 h-4 text-blue-600" /> Doctor / Pathologist (Right Side)
+                      </h4>
+                      <p className="text-[11px] text-slate-500 font-medium">Printed on bottom-right of the lab report.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboard?view=signatories')}
+                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      + Add Doctor
+                    </button>
+                  </div>
+                  {doctorSignatories.length > 0 ? (
+                    <select
+                      value={selectedSignatoryId}
+                      onChange={(e) => setSelectedSignatoryId(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
+                    >
+                      {doctorSignatories.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name} — {s.designation}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="text-[11px] text-amber-700 font-semibold">No Doctor signatory added yet.</div>
+                  )}
+                </div>
               </div>
 
               {/* Selected Signatory Info Box */}
               {(() => {
-                const activeSig = signatories.find(s => s._id === selectedSignatoryId) || (signatories.length > 0 ? signatories[0] : null);
+                const activeSig = doctorSignatories.find(s => s._id === selectedSignatoryId) || (doctorSignatories.length > 0 ? doctorSignatories[0] : (signatories.length > 0 ? signatories[0] : null));
                 if (!activeSig) {
                   return (
                     <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-center justify-between">
@@ -7115,6 +7348,21 @@ Clinical Interpretation:
                       </div>
                     ))}
                   </div>
+                  {technicianSignatories.length > 0 && (
+                    <select
+                      value={selectedTechnicianId}
+                      onChange={(e) => setSelectedTechnicianId(e.target.value)}
+                      className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
+                      title="Select Lab Technician (Left Side)"
+                    >
+                      <option value="">No Technician (Left)</option>
+                      {technicianSignatories.map((tech) => (
+                        <option key={tech._id} value={tech._id}>
+                          Tech: {tech.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   {/* Add more button */}
                   <button
@@ -7532,7 +7780,7 @@ Clinical Interpretation:
               type="button"
               onClick={() => {
                 setEditingSignatoryId(null);
-                setSignatoryForm({ name: '', designation: '', qualification: '', signatureImageUrl: '' });
+                setSignatoryForm({ name: '', roleType: 'doctor', designation: '', qualification: '', signatureImageUrl: '' });
               }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all shrink-0"
             >
@@ -7552,14 +7800,44 @@ Clinical Interpretation:
               </div>
 
               <form onSubmit={handleSaveSignatory} className="space-y-4 text-xs font-semibold text-slate-700">
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700">Role Type <span className="text-red-500">*</span></label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSignatoryForm({ ...signatoryForm, roleType: 'doctor' })}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        (signatoryForm.roleType || 'doctor') === 'doctor'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Doctor (Right Side)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSignatoryForm({ ...signatoryForm, roleType: 'technician' })}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        signatoryForm.roleType === 'technician'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Technician (Left Side)
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-bold text-slate-700">Doctor / Pathologist Name <span className="text-red-500">*</span></label>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    {signatoryForm.roleType === 'technician' ? 'Technician Name' : 'Doctor / Pathologist Name'} <span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="text"
                     required
                     value={signatoryForm.name}
                     onChange={(e) => setSignatoryForm({ ...signatoryForm, name: e.target.value })}
-                    placeholder="e.g. Dr. Satish Kumar"
+                    placeholder={signatoryForm.roleType === 'technician' ? 'e.g. Rahul Sharma (DMLT)' : 'e.g. Dr. Satish Kumar'}
                     className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
@@ -7571,7 +7849,7 @@ Clinical Interpretation:
                     required
                     value={signatoryForm.designation}
                     onChange={(e) => setSignatoryForm({ ...signatoryForm, designation: e.target.value })}
-                    placeholder="e.g. Consultant Pathologist"
+                    placeholder={signatoryForm.roleType === 'technician' ? 'e.g. Lab Technician (DMLT)' : 'e.g. Consultant Pathologist'}
                     className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 outline-none focus:border-blue-500"
                   />
                 </div>
@@ -7632,7 +7910,7 @@ Clinical Interpretation:
                       type="button"
                       onClick={() => {
                         setEditingSignatoryId(null);
-                        setSignatoryForm({ name: '', designation: '', qualification: '', signatureImageUrl: '' });
+                        setSignatoryForm({ name: '', roleType: 'doctor', designation: '', qualification: '', signatureImageUrl: '' });
                       }}
                       className="flex-1 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
                     >
@@ -7680,7 +7958,16 @@ Clinical Interpretation:
                           {sig.name?.[0] || 'D'}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h4 className="font-bold text-slate-900 text-sm truncate leading-tight">{sig.name}</h4>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-slate-900 text-sm truncate leading-tight">{sig.name}</h4>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                              sig.roleType === 'technician'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-blue-50 text-blue-700 border border-blue-200'
+                            }`}>
+                              {sig.roleType === 'technician' ? 'Technician' : 'Doctor'}
+                            </span>
+                          </div>
                           <p className="text-xs text-slate-500 font-semibold mt-0.5 truncate">{sig.designation}</p>
                           <p className="text-[11px] text-slate-400 font-medium truncate">{sig.qualification}</p>
                         </div>
@@ -11026,7 +11313,11 @@ Clinical Interpretation:
           
           {/* CARD 1: Payments due */}
           {(!isSingleSection || activeSection === 'payments-due') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+            {(() => {
+              const duePage = getPaginatedSlice(filteredDueBills, overviewPages.due, overviewPageSize);
+              return (
+                <>
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -11058,12 +11349,12 @@ Clinical Interpretation:
                   <p className="text-xs text-slate-400 font-medium mt-0.5">There are no outstanding lab dues.</p>
                 </div>
               ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-xs text-slate-500 font-semibold pb-1">
                     <span>Pending: <strong className="text-slate-800">{filteredDueBills.length}</strong> Patient(s)</span>
                     <span className="font-extrabold text-red-600">Total ₹{totalDueAmount.toLocaleString('en-IN')}</span>
                   </div>
-                  {filteredDueBills.slice(0, 8).map((bill) => (
+                  {duePage.items.map((bill) => (
                     <div
                       key={bill._id}
                       onClick={() => router.push('/dashboard?view=due-reports')}
@@ -11090,23 +11381,29 @@ Clinical Interpretation:
             </div>
 
             {/* Footer */}
-            <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>{filteredDueBills.length} unpaid bill(s)</span>
-              <button
-                type="button"
-                onClick={() => router.push('/dashboard?view=due-reports')}
-                className="font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <span>Go to Due Reports</span>
-                <span>→</span>
-              </button>
-            </div>
+            <OverviewPagination
+              totalItems={filteredDueBills.length}
+              currentPage={duePage.currentPage}
+              totalPages={duePage.totalPages}
+              startNum={duePage.startNum}
+              endNum={duePage.endNum}
+              pageSize={overviewPageSize}
+              onPageChange={(page) => setOverviewPages((p) => ({ ...p, due: page }))}
+              onPageSizeChange={handleOverviewPageSizeChange}
+            />
+                </>
+              );
+            })()}
           </div>
           )}
 
           {/* CARD 2: Recent transactions */}
           {(!isSingleSection || activeSection === 'recent-transactions') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+            {(() => {
+              const txPage = getPaginatedSlice(labBills, overviewPages.transactions, overviewPageSize);
+              return (
+                <>
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -11146,8 +11443,8 @@ Clinical Interpretation:
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                  {labBills.slice(0, 8).map((bill) => (
+                <div className="space-y-2.5">
+                  {txPage.items.map((bill) => (
                     <div
                       key={bill._id}
                       onClick={() => router.push('/dashboard?view=transactions')}
@@ -11174,23 +11471,29 @@ Clinical Interpretation:
             </div>
 
             {/* Footer */}
-            <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>{labBills.length} recorded bill(s)</span>
-              <button
-                type="button"
-                onClick={() => router.push('/dashboard?view=todays-reports')}
-                className="font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <span>Go to Today's Reports</span>
-                <span>→</span>
-              </button>
-            </div>
+            <OverviewPagination
+              totalItems={labBills.length}
+              currentPage={txPage.currentPage}
+              totalPages={txPage.totalPages}
+              startNum={txPage.startNum}
+              endNum={txPage.endNum}
+              pageSize={overviewPageSize}
+              onPageChange={(page) => setOverviewPages((p) => ({ ...p, transactions: page }))}
+              onPageSizeChange={handleOverviewPageSizeChange}
+            />
+                </>
+              );
+            })()}
           </div>
           )}
 
           {/* CARD 3: Recent activities (Tracking of lab module) */}
           {(!isSingleSection || activeSection === 'recent-activities') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+            {(() => {
+              const actPage = getPaginatedSlice(allLabActivities, overviewPages.activities, overviewPageSize);
+              return (
+                <>
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -11223,8 +11526,8 @@ Clinical Interpretation:
                   <p className="text-xs text-slate-400 font-medium mt-0.5">Test orders and updates will appear here.</p>
                 </div>
               ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                  {allLabActivities.slice(0, 8).map((item) => (
+                <div className="space-y-2.5">
+                  {actPage.items.map((item) => (
                     <div 
                       key={item.id} 
                       onClick={() => router.push('/dashboard?view=activities')}
@@ -11247,26 +11550,29 @@ Clinical Interpretation:
             </div>
 
             {/* Footer */}
-            <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>{allLabActivities.length} total event(s)</span>
-              <button
-                type="button"
-                onClick={() => router.push('/dashboard?view=activities')}
-                className="font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <span>View Audit Trail</span>
-                <span>→</span>
-              </button>
-            </div>
+            <OverviewPagination
+              totalItems={allLabActivities.length}
+              currentPage={actPage.currentPage}
+              totalPages={actPage.totalPages}
+              startNum={actPage.startNum}
+              endNum={actPage.endNum}
+              pageSize={overviewPageSize}
+              onPageChange={(page) => setOverviewPages((p) => ({ ...p, activities: page }))}
+              onPageSizeChange={handleOverviewPageSizeChange}
+            />
+                </>
+              );
+            })()}
           </div>
           )}
 
           {/* CARD 4: Lab request (Orders from OPD & IPD modules) - EXPANDED HEIGHT & FULL LIST */}
           {(!isSingleSection || activeSection === 'lab-request') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
             {/* Header */}
             {(() => {
               const opdIpdList = rawReportsList.filter(item => item.isOpdOrIpd);
+              const reqPage = getPaginatedSlice(opdIpdList, overviewPages.labRequest, overviewPageSize);
               return (
                 <>
                   <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -11326,10 +11632,8 @@ Clinical Interpretation:
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                        {opdIpdList
-                          .slice(0, 6)
-                          .map((item) => (
+                      <div className="space-y-2.5">
+                        {reqPage.items.map((item) => (
                             <div 
                               key={item.id} 
                               onClick={() => (item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? handleOpenReportPrint(item.rawRequest) : handleOpenProcessRequest(item.rawRequest)}
@@ -11409,36 +11713,21 @@ Clinical Interpretation:
                               </div>
                             </div>
                           ))}
-
-                        {/* PROMINENT BUTTON: View all requests from OPD and IPD */}
-                        {opdIpdList.length > 2 && (
-                          <div className="pt-1">
-                            <button
-                              type="button"
-                              onClick={() => router.push('/dashboard?view=todays-reports')}
-                              className="w-full py-2.5 px-4 bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 text-blue-700 hover:text-blue-900 border border-blue-200/80 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-2xs group"
-                            >
-                              <span>View all {opdIpdList.length} request(s) from IPD & OPD</span>
-                              <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform text-blue-600" />
-                            </button>
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
 
                   {/* Footer */}
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>Showing {Math.min(6, opdIpdList.length)} of {opdIpdList.length} order(s)</span>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=todays-reports')}
-                      className="font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1"
-                    >
-                      <span>View all in Today's Reports</span>
-                      <span>→</span>
-                    </button>
-                  </div>
+                  <OverviewPagination
+                    totalItems={opdIpdList.length}
+                    currentPage={reqPage.currentPage}
+                    totalPages={reqPage.totalPages}
+                    startNum={reqPage.startNum}
+                    endNum={reqPage.endNum}
+                    pageSize={overviewPageSize}
+                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, labRequest: page }))}
+                    onPageSizeChange={handleOverviewPageSizeChange}
+                  />
                 </>
               );
             })()}
@@ -11447,11 +11736,12 @@ Clinical Interpretation:
 
           {/* CARD 5: Complete lab report (Completed / Signed off reports) */}
           {(!isSingleSection || activeSection === 'complete-lab-report') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between min-h-[520px]">
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
             {(() => {
               const completedList = rawReportsList.filter(
                 item => item.statusCategory === 'final' || item.statusCategory === 'signed_off' || item.reportStatus === 'Completed' || item.reportStatus === 'Signed off'
               );
+              const compPage = getPaginatedSlice(completedList, overviewPages.completed, overviewPageSize);
               return (
                 <>
                   <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -11483,8 +11773,8 @@ Clinical Interpretation:
                         <p className="text-xs text-slate-400 font-medium mt-0.5">Reports marked Completed or Signed off will appear here.</p>
                       </div>
                     ) : (
-                      <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-                        {completedList.slice(0, 12).map((item) => (
+                      <div className="space-y-3">
+                        {compPage.items.map((item) => (
                           <div
                             key={item.id || item.labId}
                             onClick={() => handleOpenReportPrint(item.rawRequest)}
@@ -11559,17 +11849,16 @@ Clinical Interpretation:
                     )}
                   </div>
 
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span>Showing {Math.min(12, completedList.length)} of {completedList.length} completed report(s)</span>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=todays-reports')}
-                      className="font-bold text-emerald-600 hover:underline cursor-pointer flex items-center gap-1"
-                    >
-                      <span>View all in Today&apos;s Reports</span>
-                      <span>→</span>
-                    </button>
-                  </div>
+                  <OverviewPagination
+                    totalItems={completedList.length}
+                    currentPage={compPage.currentPage}
+                    totalPages={compPage.totalPages}
+                    startNum={compPage.startNum}
+                    endNum={compPage.endNum}
+                    pageSize={overviewPageSize}
+                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, completed: page }))}
+                    onPageSizeChange={handleOverviewPageSizeChange}
+                  />
                 </>
               );
             })()}
@@ -11874,6 +12163,327 @@ Clinical Interpretation:
           </div>
           )}
 
+          {/* CARD 6B: Edit Report Format (Hospital-Specific) */}
+          {(!isSingleSection || activeSection === 'edit-report-format') && (() => {
+            const formatCategories = ['ALL', ...Array.from(new Set(availableLabTests.map(t => String(t.category || 'LAB').toUpperCase())))];
+            const filteredFormatTests = availableLabTests.filter(t => {
+              const catMatch = formatCategoryFilter === 'ALL' || String(t.category || '').toUpperCase() === formatCategoryFilter;
+              const q = formatSearchQuery.trim().toLowerCase();
+              const qMatch = !q || String(t.title || t.test || '').toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
+              return catMatch && qMatch;
+            });
+
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                      <Edit3 className="w-5 h-5 text-orange-500" />
+                      <span>Edit Lab Report Format</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Customize top heading, in-between section headings, parameters, units, reference ranges, and interpretation for your hospital only.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold">
+                    Hospital: {hospitalSettings?.hospitalName || 'Current Hospital'}
+                  </span>
+                </div>
+
+                {/* Test Selector */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
+                  <div className="md:col-span-3">
+                    <label className="lab-label">Category</label>
+                    <select
+                      value={formatCategoryFilter}
+                      onChange={(e) => setFormatCategoryFilter(e.target.value)}
+                      className="lab-input cursor-pointer"
+                    >
+                      {formatCategories.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-4">
+                    <label className="lab-label">Search Test</label>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={formatSearchQuery}
+                        onChange={(e) => setFormatSearchQuery(e.target.value)}
+                        placeholder="Search CBC, LFT, KFT..."
+                        className="lab-input pl-9"
+                      />
+                    </div>
+                  </div>
+                  <div className="md:col-span-5">
+                    <label className="lab-label lab-label-required">Select Lab Test to Edit Format</label>
+                    <select
+                      value={selectedFormatTestId}
+                      onChange={(e) => {
+                        const found = availableLabTests.find(t => t._id === e.target.value);
+                        if (found) handleSelectTestForFormat(found);
+                      }}
+                      className="lab-input cursor-pointer"
+                    >
+                      <option value="">-- Choose a test ({filteredFormatTests.length} available) --</option>
+                      {filteredFormatTests.map(t => (
+                        <option key={t._id} value={t._id}>
+                          {t.title || t.test} ({t.category}) {t.hospitalId ? '★ Custom' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {!formatForm._id ? (
+                  <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+                    <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-bold text-slate-600">Select a lab test above to customize its print format</p>
+                    <p className="text-xs text-slate-400 mt-1">Changes saved here apply only to your hospital and will not affect other hospitals.</p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveReportFormat} className="space-y-5">
+                    {/* Top Headings */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 bg-white">
+                      <div>
+                        <label className="lab-label">Top Heading (Department)</label>
+                        <input
+                          type="text"
+                          value={formatForm.department}
+                          onChange={(e) => setFormatForm(prev => ({ ...prev, department: e.target.value }))}
+                          placeholder={`e.g. DEPARTMENT OF PATHOLOGY (default: ${formatForm.category})`}
+                          className="lab-input"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1">Printed as the main bold heading at the top of the report.</p>
+                      </div>
+                      <div>
+                        <label className="lab-label">Report Test Heading</label>
+                        <input
+                          type="text"
+                          value={formatForm.reportTitle}
+                          onChange={(e) => setFormatForm(prev => ({ ...prev, reportTitle: e.target.value }))}
+                          placeholder={formatForm.title}
+                          className="lab-input"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1">Printed right below the top heading (defaults to {formatForm.title}).</p>
+                      </div>
+                    </div>
+
+                    {/* Parameters & In-Between Headings */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-800">Parameters &amp; In-Between Headings</h3>
+                          <p className="text-[11px] text-slate-500">
+                            Enter an <b>In-Between Heading</b> (e.g. RED CELL INDICES) on a parameter to print a section heading above it. Consecutive rows with the same heading are grouped together.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFormatForm(prev => ({
+                              ...prev,
+                              parameters: [
+                                ...(prev.parameters || []),
+                                { group: 'NEW SECTION HEADING', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
+                              ]
+                            }))}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            <span>+ Add Heading + Parameter</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormatForm(prev => ({
+                              ...prev,
+                              parameters: [
+                                ...(prev.parameters || []),
+                                { group: '', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
+                              ]
+                            }))}
+                            className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 text-xs font-bold cursor-pointer flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>+ Add Parameter</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
+                              <th className="py-2.5 px-3 w-14">Order</th>
+                              <th className="py-2.5 px-3 min-w-[160px]">In-Between Heading</th>
+                              <th className="py-2.5 px-3 min-w-[180px]">Parameter Name *</th>
+                              <th className="py-2.5 px-3 min-w-[100px]">Unit</th>
+                              <th className="py-2.5 px-3 min-w-[160px]">Reference Range</th>
+                              <th className="py-2.5 px-3 w-28">Gender</th>
+                              <th className="py-2.5 px-3 w-14 text-center">Del</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(formatForm.parameters || []).length === 0 ? (
+                              <tr>
+                                <td colSpan="7" className="py-6 text-center text-slate-400">
+                                  No parameters yet. Click &ldquo;+ Add Parameter&rdquo; above to add one.
+                                </td>
+                              </tr>
+                            ) : (
+                              (formatForm.parameters || []).map((param, idx) => (
+                                <tr key={idx} className="hover:bg-orange-50/30">
+                                  <td className="py-2 px-2">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={idx === 0}
+                                        onClick={() => handleMoveFormatParam(idx, -1)}
+                                        className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                        title="Move Up"
+                                      >
+                                        <ArrowUp className="w-3.5 h-3.5 text-slate-600" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={idx === formatForm.parameters.length - 1}
+                                        onClick={() => handleMoveFormatParam(idx, 1)}
+                                        className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                        title="Move Down"
+                                      >
+                                        <ArrowDown className="w-3.5 h-3.5 text-slate-600" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.group || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, group: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="Optional heading..."
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      required
+                                      value={param.name || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, name: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="Parameter name"
+                                      className="lab-input h-8 text-xs font-semibold"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.unit || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, unit: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="e.g. g/dL"
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.referenceRange || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, referenceRange: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="e.g. 13.0 - 17.0"
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <select
+                                      value={param.gender || 'Both'}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, gender: val } : item)
+                                        }));
+                                      }}
+                                      className="lab-input h-8 text-xs cursor-pointer"
+                                    >
+                                      <option value="Both">Both</option>
+                                      <option value="Male">Male</option>
+                                      <option value="Female">Female</option>
+                                    </select>
+                                  </td>
+                                  <td className="py-2 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => setFormatForm(prev => ({
+                                        ...prev,
+                                        parameters: prev.parameters.filter((_, i) => i !== idx)
+                                      }))}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                      title="Remove parameter"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Interpretation */}
+                    <div>
+                      <label className="lab-label">Interpretation / Clinical Notes</label>
+                      <textarea
+                        rows={4}
+                        value={formatForm.interpretation}
+                        onChange={(e) => setFormatForm(prev => ({ ...prev, interpretation: e.target.value }))}
+                        placeholder="Enter test interpretation or clinical notes to print at the bottom of the report..."
+                        className="lab-input py-2"
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="submit"
+                        disabled={savingFormat}
+                        className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        {savingFormat ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                        <span>Save Format (This Hospital)</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
+
           {/* CARD 7: Doctor Bill (Doctor-wise Lab Test Billing) */}
           {(!isSingleSection || activeSection === 'doctor-bill') && (() => {
             const dbData = getDoctorBillData();
@@ -11936,6 +12546,21 @@ Clinical Interpretation:
                       </button>
                     ))}
                   </div>
+                  {technicianSignatories.length > 0 && (
+                    <select
+                      value={selectedTechnicianId}
+                      onChange={(e) => setSelectedTechnicianId(e.target.value)}
+                      className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
+                      title="Select Lab Technician (Left Side)"
+                    >
+                      <option value="">No Technician (Left)</option>
+                      {technicianSignatories.map((tech) => (
+                        <option key={tech._id} value={tech._id}>
+                          Tech: {tech.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>

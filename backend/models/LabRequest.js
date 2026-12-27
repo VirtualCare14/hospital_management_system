@@ -165,6 +165,7 @@ const labRequestSchema = new mongoose.Schema({
     dynamicFields: mongoose.Schema.Types.Mixed,
     dynamicTemplateId: { type: mongoose.Schema.Types.ObjectId, ref: 'DiagnosisTemplate' },
     signatoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'LabSignatory' },
+    technicianId: { type: mongoose.Schema.Types.ObjectId, ref: 'LabSignatory' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedAt: Date,

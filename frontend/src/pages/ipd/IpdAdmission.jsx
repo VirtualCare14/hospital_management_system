@@ -75,6 +75,9 @@ const IpdAdmission = () => {
   const [newPatientAge, setNewPatientAge] = useState('');
   const [newPatientGender, setNewPatientGender] = useState('');
   const [newPatientAddress, setNewPatientAddress] = useState('');
+  const [guardianName, setGuardianName] = useState('');
+  const [guardianRelation, setGuardianRelation] = useState('');
+  const [guardianMobile, setGuardianMobile] = useState('');
   const [newRmoDoctorName, setNewRmoDoctorName] = useState('');
   const [rmoDoctorsList, setRmoDoctorsList] = useState(() => {
     try {
@@ -805,6 +808,9 @@ const IpdAdmission = () => {
         status: selectedStatus,
         admissionDate: finalAdmissionIsoDate,
         provisionalDiagnosis: provisionalDiagnosis,
+        guardianName: guardianName ? guardianName.trim() : '',
+        guardianRelation: guardianRelation ? guardianRelation.trim() : '',
+        guardianMobile: guardianMobile ? guardianMobile.trim() : '',
         isMlc: Boolean(isMlcCase)
       };
 
@@ -828,8 +834,11 @@ const IpdAdmission = () => {
         toast.success(data.message || 'Patient admitted successfully!');
       }
 
-      // Reset MLC flag checkbox
+      // Reset MLC flag checkbox & guardian fields
       setIsMlcCase(false);
+      setGuardianName('');
+      setGuardianRelation('');
+      setGuardianMobile('');
 
       // Update referral status if this was from a referral
       if (selectedReferral) {
@@ -1745,6 +1754,62 @@ const IpdAdmission = () => {
                     })()}
                   </div>
                 )}
+              </div>
+
+              {/* CARD 1B: Patient Guardian / Attendant Details */}
+              <div className="card p-5 bg-white rounded-xl shadow-sm space-y-4 border border-gray-150">
+                <div className="flex items-center gap-3 border-b border-orange-50 pb-3">
+                  <span className="bg-blue-50 text-blue-600 p-2 rounded-lg">
+                    <User className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-[16px] font-bold text-gray-900 leading-none">Patient Guardian Details</h2>
+                    <p className="text-[11px] text-gray-400 mt-1">Relative / attendant / guardian contact information</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-[12px] font-bold uppercase text-gray-500">Guardian Name</span>
+                    <input
+                      type="text"
+                      placeholder="e.g. Rajesh Kumar"
+                      className="input h-11 text-sm rounded-lg border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+                      value={guardianName}
+                      onChange={(e) => setGuardianName(e.target.value)}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[12px] font-bold uppercase text-gray-500">Relation</span>
+                    <select
+                      className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-700"
+                      value={guardianRelation}
+                      onChange={(e) => setGuardianRelation(e.target.value)}
+                    >
+                      <option value="">Select Relation</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Spouse">Spouse</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Guardian">Guardian</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[12px] font-bold uppercase text-gray-500">Guardian Mobile</span>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      placeholder="10-digit mobile number"
+                      className="input h-11 text-sm rounded-lg border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+                      value={guardianMobile}
+                      onChange={(e) => setGuardianMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    />
+                  </label>
+                </div>
               </div>
 
               {/* CARD 2: Bed Allocation */}

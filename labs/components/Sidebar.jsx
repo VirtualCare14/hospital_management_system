@@ -34,10 +34,11 @@ import {
   BarChart3,
   PenTool,
   CalendarPlus,
-  FileCheck2
+  FileCheck2,
+  Settings
 } from 'lucide-react';
 
-export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
+export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = true }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -45,6 +46,7 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
   const isAdminUser = user?.role === 'admin' || user?.role === 'lab_admin' || user?.role === 'labadmin' || user?.role === 'superadmin';
 
   const currentView = searchParams.get('view');
+  const currentSection = searchParams.get('section');
 
   // Currently hovered menu id
   const [hoveredMenu, setHoveredMenu] = useState(null);
@@ -77,13 +79,6 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
       label: 'Dashboard',
       icon: LayoutDashboard,
       href: '/dashboard',
-      isExpandable: false
-    },
-    {
-      id: 'create-bill',
-      label: 'Create Report',
-      icon: Plus,
-      href: '/new-bill',
       isExpandable: false
     },
     {
@@ -151,6 +146,39 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
         { label: 'X-ray Orders', icon: CalendarPlus, href: '/new-bill?service=X-RAY' },
         { label: 'Completed Scans', icon: FileCheck2, href: '/dashboard?view=xray-scans' }
       ]
+    },
+    {
+      id: 'create-bill',
+      label: 'Create Report',
+      icon: Plus,
+      href: '/new-bill',
+      isExpandable: false
+    },
+    {
+      id: 'payments-due',
+      label: 'Payments due',
+      icon: Receipt,
+      href: '/dashboard?section=payments-due',
+      isExpandable: false
+    },
+    {
+      id: 'recent-transactions',
+      label: 'Recent transactions',
+      icon: ArrowLeftRight,
+      href: '/dashboard?section=recent-transactions',
+      isExpandable: false
+    },
+    {
+      id: 'setup',
+      label: 'Setup',
+      icon: Settings,
+      isExpandable: true,
+      subItems: [
+        { label: 'Ratelist & Tests', icon: Sliders, href: '/setup/ratelist' },
+        { label: 'Health Packages', icon: Layers, href: '/setup/ratelist?tab=packages' },
+        { label: 'Case reg. no.', icon: FileText, href: '/admin?tab=casereg' },
+        { label: 'Panels & Categories', icon: FlaskConical, href: '/admin?tab=panels' }
+      ]
     }
   ];
 
@@ -203,8 +231,9 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
       <aside
         className={`
           fixed md:sticky top-16 left-0 z-40 h-[calc(100vh-4rem)] w-[235px] bg-white border-r border-slate-200 
-          flex flex-col shrink-0 transition-all duration-200 ease-in-out overflow-y-auto shadow-xs
-          ${mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+          flex-col shrink-0 transition-all duration-200 ease-in-out overflow-y-auto shadow-xs
+          ${mobileOpen ? 'flex translate-x-0' : 'hidden -translate-x-full'}
+          ${desktopOpen ? 'md:flex md:translate-x-0' : 'md:hidden'}
         `}
       >
         {/* Sidebar Nav Items */}
@@ -219,7 +248,15 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar }) {
             const isHovered = hoveredMenu === item.id;
             const isDefaultOpen = containsActive;
             const isExpanded = isHovered || (expandedMenus[item.id] !== undefined ? expandedMenus[item.id] : isDefaultOpen);
-            const isActiveDirect = item.href && pathname === item.href && !currentView && !item.isExpandable;
+            let isActiveDirect = false;
+            if (!item.isExpandable && item.href) {
+              if (item.href.includes('?section=')) {
+                const targetSection = new URLSearchParams(item.href.split('?')[1]).get('section');
+                isActiveDirect = pathname === '/dashboard' && currentSection === targetSection;
+              } else {
+                isActiveDirect = pathname === item.href && !currentView && !currentSection;
+              }
+            }
 
             if (!item.isExpandable) {
               return (

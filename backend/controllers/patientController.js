@@ -7,6 +7,7 @@ const Hospital = require('../models/Hospital');
 const HospitalSettings = require('../models/HospitalSettings');
 const SameDayTreatment = require('../models/SameDayTreatment');
 const IpdAdminSettings = require('../models/IpdAdminSettings');
+const IpdAdmission = require('../models/IpdAdmission');
 const VisitingDoctorSchedule = require('../models/VisitingDoctorSchedule');
 const generateUhid = require('../utils/generateUhid');
 const { isSamePatientName, normalizePatientName } = require('../utils/patientUtils');
@@ -1801,10 +1802,20 @@ const lookupPatient = async (req, res) => {
     if (mobile && mobile.trim().length >= 4) {
       conditions.push({ mobile: mobile.trim() });
     }
+    let matchedAdmission = null;
     if (term && term.length >= 3) {
       conditions.push({ uhid: { $regex: term, $options: 'i' } });
       conditions.push({ patientName: { $regex: term, $options: 'i' } });
       conditions.push({ mobile: { $regex: term, $options: 'i' } });
+      matchedAdmission = await IpdAdmission.findOne(tenantQuery(req, {
+        $or: [
+          { ipdNumber: { $regex: term, $options: 'i' } },
+          { pidNumber: { $regex: term, $options: 'i' } }
+        ]
+      })).sort({ createdAt: -1 });
+      if (matchedAdmission?.patientId) {
+        conditions.push({ _id: matchedAdmission.patientId });
+      }
     }
 
     let query = tenantQuery(req, { $or: conditions });
@@ -1841,7 +1852,18 @@ const lookupPatient = async (req, res) => {
 
     const slipValidity = await computeSlipValidityStatus(req.user?.hospitalId || patient.hospitalId, patient._id, patient.uhid);
 
-    res.status(200).json({ found: true, patient, patients, latestVisit, slipValidity });
+    const activeAdmission = matchedAdmission || await IpdAdmission.findOne(tenantQuery(req, {
+      patientId: patient._id
+    })).sort({ createdAt: -1 });
+    const patientObj = patient.toObject ? patient.toObject() : { ...patient };
+    if (activeAdmission) {
+      patientObj.ipdNumber = activeAdmission.ipdNumber || '';
+      patientObj.pidNumber = activeAdmission.pidNumber || '';
+      patientObj.admissionStatus = activeAdmission.status || '';
+      patientObj.isAdmitted = activeAdmission.status !== 'Discharged';
+    }
+
+    res.status(200).json({ found: true, patient: patientObj, patients, latestVisit, slipValidity });
   } catch (error) {
     console.error('Lookup Patient Error:', error);
     res.status(500).json({ message: 'Server error' });

@@ -55,7 +55,7 @@ const getDoctorAdmissionFilter = async (hospitalId, targetDoctorId) => {
 // @access  Private
 const admitPatient = async (req, res) => {
   try {
-    const { patientId, roomId, bedId, doctorInCharge, referredDoctor, admissionDate, status, isSameDayCare, provisionalDiagnosis, isMlc } = req.body;
+    const { patientId, roomId, bedId, doctorInCharge, referredDoctor, admissionDate, status, isSameDayCare, provisionalDiagnosis, isMlc, guardianName, guardianRelation, guardianMobile } = req.body;
 
     if (!patientId) {
       return res.status(400).json({ message: 'Patient is required' });
@@ -155,6 +155,9 @@ const admitPatient = async (req, res) => {
       status: status || (bedId ? 'Admitted' : 'Pending Allocation'),
       isSameDayCare: !!isSameDayCare,
       provisionalDiagnosis: provisionalDiagnosis || '',
+      guardianName: guardianName ? String(guardianName).trim() : '',
+      guardianRelation: guardianRelation ? String(guardianRelation).trim() : '',
+      guardianMobile: guardianMobile ? String(guardianMobile).trim() : '',
       isMlc: mlcFlag,
       mlcMarkedBy: mlcFlag ? req.user._id : null,
       mlcMarkedByName: mlcFlag ? mlcMarkerName : '',
