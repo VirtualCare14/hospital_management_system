@@ -234,7 +234,8 @@ export default function DueAmountRecoveryView() {
                 >
                   <option value="Cash">Cash</option>
                   <option value="UPI">UPI / QR</option>
-                  <option value="Card">Card</option>
+                  <option value="Credit Card">Credit Card</option>
+                  <option value="Debit Card">Debit Card</option>
                   <option value="NetBanking">Net Banking</option>
                 </select>
               </div>

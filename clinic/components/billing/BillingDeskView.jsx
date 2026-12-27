@@ -787,7 +787,8 @@ export default function BillingDeskView({ onNavigate }) {
                     >
                       <option value="Cash">Cash</option>
                       <option value="UPI">UPI / QR Code</option>
-                      <option value="Card">Debit / Credit Card</option>
+                      <option value="Credit Card">Credit Card</option>
+                      <option value="Debit Card">Debit Card</option>
                       <option value="Net Banking">Net Banking</option>
                       <option value="Cheque">Cheque</option>
                     </select>
