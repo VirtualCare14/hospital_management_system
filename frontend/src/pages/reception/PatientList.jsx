@@ -476,7 +476,7 @@ const PatientList = () => {
       setEditModal(null);
 
       if (andPrint) {
-        printPatientReceipt(updatedReg);
+        openPrintModal(updatedReg);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update patient details');

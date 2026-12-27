@@ -238,6 +238,10 @@ const PatientRegistration = () => {
 
   const [bookedSlots, setBookedSlots] = useState([]);
   const [slipValidityData, setSlipValidityData] = useState(null);
+  const [splitMode1, setSplitMode1] = useState('Cash');
+  const [splitMode2, setSplitMode2] = useState('UPI');
+  const [splitAmount1, setSplitAmount1] = useState('');
+  const [splitAmount2, setSplitAmount2] = useState('');
   const [registeredPatient, setRegisteredPatient] = useState(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [showVitals, setShowVitals] = useState(false);
@@ -800,6 +804,24 @@ const PatientRegistration = () => {
     calculatedDiscountAmt = Math.min(opdFeeVal, discountValueVal);
   }
   const netPayableFee = Math.max(0, opdFeeVal - calculatedDiscountAmt);
+
+  const handleSplitAmount1Change = (e) => {
+    const val = e.target.value;
+    setSplitAmount1(val);
+    const num1 = parseFloat(val);
+    if (!isNaN(num1) && num1 >= 0 && num1 <= netPayableFee) {
+      setSplitAmount2(String(Number((netPayableFee - num1).toFixed(2))));
+    }
+  };
+
+  const handleSplitAmount2Change = (e) => {
+    const val = e.target.value;
+    setSplitAmount2(val);
+    const num2 = parseFloat(val);
+    if (!isNaN(num2) && num2 >= 0 && num2 <= netPayableFee) {
+      setSplitAmount1(String(Number((netPayableFee - num2).toFixed(2))));
+    }
+  };
 
   const onSubmit = async (data) => {
     try {
