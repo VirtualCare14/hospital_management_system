@@ -1382,7 +1382,8 @@ const getLabRequests = async (req, res) => {
     .populate('assignedAssistantId', 'username doctorName mobile')
     .populate('collectedBy', 'username doctorName mobile')
     .populate('cancelledBy', 'username doctorName mobile')
-    .populate('report.signatoryId', 'name designation qualification signatureImageUrl')
+    .populate('report.signatoryId', 'name designation qualification signatureImageUrl roleType')
+    .populate('report.technicianId', 'name designation qualification signatureImageUrl roleType')
     .sort({ createdAt: -1 });
 
   const missingLabIds = requests.filter((request) => !request.labId);
@@ -1502,7 +1503,8 @@ const updateLabRequest = async (req, res) => {
     { path: 'assignedAssistantId', select: 'username doctorName mobile' },
     { path: 'collectedBy', select: 'username doctorName mobile' },
     { path: 'cancelledBy', select: 'username doctorName mobile' },
-    { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+    { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
   ]);
   res.json(populated);
 };
@@ -1638,7 +1640,18 @@ const saveTest = async (req, res) => {
   const category = String(body.category).trim();
   const testName = String(body.test || body.title).trim();
   const title = String(body.title || testName).trim();
-  const duplicate = await LabTest.findOne(testMasterReadQuery(req, {
+
+  let existing = null;
+  if (req.params.id) {
+    existing = await LabTest.findOne(testMasterReadQuery(req, { _id: req.params.id }));
+    if (!existing) {
+      return res.status(404).json({ message: 'Lab test not found' });
+    }
+  }
+
+  const targetHospitalId = req.user?.hospitalId || null;
+  const dupFilter = {
+    hospitalId: targetHospitalId,
     $and: [
       {
         $or: [
@@ -1655,8 +1668,20 @@ const saveTest = async (req, res) => {
       }
     ],
     ...(req.params.id ? { _id: { $ne: req.params.id } } : {})
-  }));
-  if (duplicate) return res.status(409).json({ message: 'Test already exists in this category' });
+  };
+
+  const duplicate = await LabTest.findOne(dupFilter);
+  const isSameAsGlobalBeingCopied = Boolean(
+    existing &&
+    targetHospitalId &&
+    (!existing.hospitalId || String(existing.hospitalId) !== String(targetHospitalId)) &&
+    duplicate &&
+    duplicate.categoryKey === existing.categoryKey &&
+    duplicate.testKey === existing.testKey
+  );
+  if (duplicate && !isSameAsGlobalBeingCopied) {
+    return res.status(409).json({ message: 'Test already exists in this category' });
+  }
 
   await ensureCategory(req, category);
   const billing = calculateBilling({ basePrice: body.basePrice, taxPercentage: body.taxPercentage });
@@ -1667,6 +1692,8 @@ const saveTest = async (req, res) => {
     test: testName,
     testKey: normalizeKey(testName),
     title,
+    department: body.department !== undefined ? String(body.department).trim() : '',
+    reportTitle: body.reportTitle !== undefined ? String(body.reportTitle).trim() : '',
     description: body.description || '',
     notes: body.notes || body.interpretation || '',
     interpretation: body.interpretation !== undefined ? body.interpretation : (body.notes || ''),
@@ -1682,12 +1709,7 @@ const saveTest = async (req, res) => {
   };
 
   let test;
-  if (req.params.id) {
-    const existing = await LabTest.findOne(testMasterReadQuery(req, { _id: req.params.id }));
-    if (!existing) {
-      return res.status(404).json({ message: 'Lab test not found' });
-    }
-
+  if (req.params.id && existing) {
     if (req.user.hospitalId) {
       // If the template belongs to system (null) or a different hospital, perform tenant copy-on-write
       if (!existing.hospitalId || String(existing.hospitalId) !== String(req.user.hospitalId)) {
@@ -1706,6 +1728,12 @@ const saveTest = async (req, res) => {
           }
           if (body.interpretation === undefined && existing.interpretation) {
             payload.interpretation = existing.interpretation;
+          }
+          if (body.department === undefined && existing.department) {
+            payload.department = existing.department;
+          }
+          if (body.reportTitle === undefined && existing.reportTitle) {
+            payload.reportTitle = existing.reportTitle;
           }
           test = await LabTest.create(payload);
         }
@@ -1960,16 +1988,18 @@ const saveReportDraft = async (req, res) => {
       return res.status(400).json({ message: 'Report is generated and locked. Ask an admin to unlock it.' });
     }
 
-    const { notes, remarks, interpretation, parameters, signatoryId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, interpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
 
     let resolvedSigId = signatoryId !== undefined ? signatoryId : request.report?.signatoryId;
     if (!resolvedSigId) {
-      const defaultSig = await LabSignatory.findOne(tenantQuery(req, {})).sort({ createdAt: 1 });
+      const defaultSig = await LabSignatory.findOne(tenantQuery(req, { roleType: { $ne: 'technician' } })).sort({ createdAt: 1 })
+        || await LabSignatory.findOne(tenantQuery(req, {})).sort({ createdAt: 1 });
       if (defaultSig) resolvedSigId = defaultSig._id;
     }
+    const resolvedTechId = technicianId !== undefined ? (technicianId || null) : request.report?.technicianId;
 
     request.report = {
       ...request.report,
@@ -1984,6 +2014,7 @@ const saveReportDraft = async (req, res) => {
         ? (dynamicTemplateId !== undefined ? dynamicTemplateId : request.report?.dynamicTemplateId)
         : request.report?.dynamicTemplateId,
       signatoryId: resolvedSigId,
+      technicianId: resolvedTechId,
       updatedBy: req.user._id,
       updatedAt: new Date(),
       createdBy: request.report?.createdBy || req.user._id
@@ -2000,7 +2031,8 @@ const saveReportDraft = async (req, res) => {
       { path: 'assignedAssistantId', select: 'username doctorName mobile' },
       { path: 'collectedBy', select: 'username doctorName mobile' },
       { path: 'cancelledBy', select: 'username doctorName mobile' },
-      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
     ]);
     res.json(populated);
   } catch (error) {
@@ -2016,7 +2048,8 @@ const generateReport = async (req, res) => {
     }
     const request = await LabRequest.findOne(tenantQuery(req, { _id: req.params.id }))
       .populate('patientId')
-      .populate('report.signatoryId');
+      .populate('report.signatoryId')
+      .populate('report.technicianId');
     if (!request) return res.status(404).json({ message: 'Lab request not found' });
 
     if (request.sampleStatus !== 'Sample Collected' && request.sampleStatus !== 'Sample Submitted') {
@@ -2026,7 +2059,7 @@ const generateReport = async (req, res) => {
       }
     }
 
-    const { notes, remarks, interpretation, parameters, signatoryId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, interpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
@@ -2066,7 +2099,8 @@ const generateReport = async (req, res) => {
     let signatoryObj = null;
     let sigId = signatoryId || request.report?.signatoryId;
     if (!sigId) {
-      const defaultSig = await LabSignatory.findOne(tenantQuery(req, {})).sort({ createdAt: 1 });
+      const defaultSig = await LabSignatory.findOne(tenantQuery(req, { roleType: { $ne: 'technician' } })).sort({ createdAt: 1 })
+        || await LabSignatory.findOne(tenantQuery(req, {})).sort({ createdAt: 1 });
       if (defaultSig) {
         sigId = defaultSig._id;
       }
@@ -2074,6 +2108,7 @@ const generateReport = async (req, res) => {
     if (sigId) {
       signatoryObj = await LabSignatory.findById(sigId);
     }
+    const techId = technicianId !== undefined ? (technicianId || null) : request.report?.technicianId;
 
     const now = new Date();
     const completionDate = now;
@@ -2088,6 +2123,7 @@ const generateReport = async (req, res) => {
       dynamicFields: isDiagnosis ? resolvedDynamicFields : request.report?.dynamicFields,
       dynamicTemplateId: isDiagnosis ? resolvedTemplate?._id : request.report?.dynamicTemplateId,
       signatoryId: sigId,
+      technicianId: techId,
       generatedBy: req.user._id,
       generatedAt: now,
       isLocked: true,
@@ -2172,7 +2208,8 @@ const generateReport = async (req, res) => {
       { path: 'assignedAssistantId', select: 'username doctorName mobile' },
       { path: 'collectedBy', select: 'username doctorName mobile' },
       { path: 'cancelledBy', select: 'username doctorName mobile' },
-      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
     ]);
     res.json(populated);
   } catch (error) {
@@ -2225,7 +2262,8 @@ const deliverReport = async (req, res) => {
       { path: 'assignedAssistantId', select: 'username doctorName mobile' },
       { path: 'collectedBy', select: 'username doctorName mobile' },
       { path: 'cancelledBy', select: 'username doctorName mobile' },
-      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
     ]);
     res.json(populated);
   } catch (error) {
@@ -2263,7 +2301,8 @@ const unlockReport = async (req, res) => {
       { path: 'assignedAssistantId', select: 'username doctorName mobile' },
       { path: 'collectedBy', select: 'username doctorName mobile' },
       { path: 'cancelledBy', select: 'username doctorName mobile' },
-      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
     ]);
     res.json(populated);
   } catch (error) {
@@ -2352,7 +2391,8 @@ const collectReport = async (req, res) => {
       { path: 'assignedAssistantId', select: 'username doctorName mobile' },
       { path: 'collectedBy', select: 'username doctorName mobile' },
       { path: 'cancelledBy', select: 'username doctorName mobile' },
-      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl' }
+      { path: 'report.signatoryId', select: 'name designation qualification signatureImageUrl roleType' },
+    { path: 'report.technicianId', select: 'name designation qualification signatureImageUrl roleType' }
     ]);
     res.json(populated);
   } catch (error) {

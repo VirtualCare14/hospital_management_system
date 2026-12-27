@@ -36,6 +36,8 @@ const labTestSchema = new mongoose.Schema({
   test: { type: String, required: true, trim: true },
   testKey: { type: String, trim: true },
   title: { type: String, required: true, trim: true },
+  department: { type: String, default: '', trim: true },
+  reportTitle: { type: String, default: '', trim: true },
   description: { type: String, default: '' },
   notes: { type: String, default: '' },
   interpretation: { type: String, default: '' },

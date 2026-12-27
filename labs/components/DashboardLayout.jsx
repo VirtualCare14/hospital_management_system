@@ -13,7 +13,9 @@ export default function DashboardLayout({ children }) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       {/* Top Fixed Header */}
-      <Header toggleMobileSidebar={() => setMobileOpen(!mobileOpen)} />
+      <Header
+        toggleMobileSidebar={() => setMobileOpen(!mobileOpen)}
+      />
 
       {/* Main Body with Sidebar */}
       <div className="flex-1 flex w-full">

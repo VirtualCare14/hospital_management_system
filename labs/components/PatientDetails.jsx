@@ -32,6 +32,7 @@ const parsePatientIntoForm = (p, prev) => {
     ...prev,
     patientId: p._id || p.patientId || null,
     uhid: p.uhid || prev.uhid || '',
+    ipdNumber: p.ipdNumber || prev.ipdNumber || '',
     mobileNumber: (p.mobile || p.mobileNumber || prev.mobileNumber || '').replace(/^\+91/, ''),
     title,
     firstName,
@@ -84,7 +85,7 @@ export default function PatientDetails({ patientData, setPatientData }) {
     if (p.history) setShowFields(prev => ({ ...prev, history: true }));
     setLookupStatus({
       type: 'found',
-      text: `Auto-filled: ${p.patientName || p.firstName || 'Patient'} (${p.uhid || p.mobile || 'Linked'})`
+      text: `Auto-filled: ${p.patientName || p.firstName || 'Patient'} (${p.ipdNumber ? `${p.ipdNumber}${p.isAdmitted ? ' • Admitted' : ''} • ` : ''}${p.uhid || p.mobile || 'Linked'})`
     });
     setShowSuggestions(false);
     setNameSuggestions([]);
@@ -162,8 +163,8 @@ export default function PatientDetails({ patientData, setPatientData }) {
         ...prev,
         [name]: nextVal
       };
-      // If user edits UHID manually after linking, unlink old patientId
-      if (name === 'uhid' && prev.patientId && value.trim() !== (prev.uhid || '').trim()) {
+      // If user edits IPD Number / UHID manually after linking, unlink old patientId
+      if ((name === 'ipdNumber' || name === 'uhid') && prev.patientId && value.trim() !== (prev[name] || '').trim()) {
         updated.patientId = null;
       }
       return updated;
@@ -174,7 +175,7 @@ export default function PatientDetails({ patientData, setPatientData }) {
       if (digits.length === 10) {
         lookupByTerm({ mobile: digits });
       }
-    } else if (name === 'uhid') {
+    } else if (name === 'ipdNumber' || name === 'uhid') {
       if (uhidTimerRef.current) clearTimeout(uhidTimerRef.current);
       if (value.trim().length >= 4) {
         uhidTimerRef.current = setTimeout(() => {
@@ -195,13 +196,14 @@ export default function PatientDetails({ patientData, setPatientData }) {
   };
 
   const handlePhoneSearch = () => lookupByTerm({ mobile: patientData.mobileNumber });
-  const handleUhidSearch = () => lookupByTerm({ search: patientData.uhid });
+  const handleUhidSearch = () => lookupByTerm({ search: patientData.ipdNumber || patientData.uhid });
 
   const handleClearLinkedPatient = () => {
     setPatientData(prev => ({
       ...prev,
       patientId: null,
-      uhid: ''
+      uhid: '',
+      ipdNumber: ''
     }));
     setLookupStatus(null);
   };
@@ -283,24 +285,24 @@ export default function PatientDetails({ patientData, setPatientData }) {
           </div>
         </div>
 
-        {/* UHID */}
+        {/* IPD Number */}
         <div className="md:col-span-2">
-          <label className="lab-label">UHID</label>
+          <label className="lab-label">IPD Number</label>
           <div className="relative">
             <input
               type="text"
-              name="uhid"
-              value={patientData.uhid || ''}
+              name="ipdNumber"
+              value={patientData.ipdNumber || ''}
               onChange={handleChange}
               onBlur={handleUhidSearch}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleUhidSearch(); } }}
-              placeholder="Enter UHID"
+              placeholder="Enter IPD Number"
               className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
             />
             <button
               type="button"
               onClick={handleUhidSearch}
-              title="Search by UHID"
+              title="Search by IPD Number"
               className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5" />
