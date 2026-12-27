@@ -29,7 +29,8 @@ import {
   ChevronDown,
   Loader2,
   Pencil,
-  Save
+  Save,
+  Truck
 } from 'lucide-react';
 
 /* ─── Standard Category & Master Lists matching Labs Portal ─── */
@@ -412,6 +413,123 @@ export default function ReceptionLabBilling() {
   const [selectedServices, setSelectedServices] = useState([]);
   const autoDoctorLabLoadedRef = useRef('');
 
+  // Ambulance Charges (Services) state
+  const [ambulanceDestination, setAmbulanceDestination] = useState('');
+  const [ambulanceKm, setAmbulanceKm] = useState('');
+  const [ambulanceRatePerKm, setAmbulanceRatePerKm] = useState('20');
+  const [ambulanceTotalPrice, setAmbulanceTotalPrice] = useState('');
+  const [ipdSearchNo, setIpdSearchNo] = useState('');
+  const [searchingIpd, setSearchingIpd] = useState(false);
+  const [matchedIpdNumber, setMatchedIpdNumber] = useState('');
+
+  useEffect(() => {
+    client.get('/ipd/settings').then(({ data }) => {
+      const list = Array.isArray(data?.consumableServices) ? data.consumableServices : [];
+      const match = list.find((c) => c?.isActive !== false && /ambulance/i.test(c?.name || ''));
+      if (match && Number(match.price) > 0) {
+        setAmbulanceRatePerKm(String(match.price));
+      }
+    }).catch(() => {});
+  }, []);
+
+  const handleIpdLookup = async (overrideIpd) => {
+    const query = (typeof overrideIpd === 'string' ? overrideIpd : ipdSearchNo).trim().toLowerCase();
+    if (!query) return;
+    setSearchingIpd(true);
+    try {
+      const { data } = await client.get('/ipd/patients');
+      const admissions = Array.isArray(data) ? data : [];
+      const foundAdm =
+        admissions.find((a) => String(a.ipdNumber || '').trim().toLowerCase() === query) ||
+        admissions.find((a) => String(a.ipdNumber || '').trim().toLowerCase().includes(query)) ||
+        admissions.find((a) => String(a.pidNumber || '').trim().toLowerCase() === query);
+
+      if (!foundAdm || !foundAdm.patientId) {
+        toast.error('No IPD patient found with this IPD No');
+        return;
+      }
+
+      const pat = foundAdm.patientId;
+      const rawName = (pat.patientName || '').trim();
+      let title = 'Mr.';
+      let cleanName = rawName;
+      const titleMatch = rawName.match(/^(Mr\.|Mrs\.|Ms\.|Dr\.|Master)\s+/i);
+      if (titleMatch) {
+        title = titleMatch[1];
+        cleanName = rawName.slice(titleMatch[0].length).trim();
+      } else if (pat.gender === 'Female') {
+        title = 'Mrs.';
+      }
+      const parts = cleanName.split(' ').filter(Boolean);
+
+      let ageStr = '';
+      if (pat.dob) {
+        const bYear = new Date(pat.dob).getFullYear();
+        const cAge = new Date().getFullYear() - bYear;
+        if (cAge >= 0 && cAge <= 150) ageStr = String(cAge);
+      }
+
+      setPatientData((prev) => ({
+        ...prev,
+        patientId: pat._id,
+        uhid: pat.uhid || '',
+        mobileNumber: pat.mobile || prev.mobileNumber || '',
+        lookedUpPatientName: rawName,
+        title,
+        firstName: parts[0] || '',
+        lastName: parts.slice(1).join(' ') || '',
+        gender: pat.gender || prev.gender || 'Male',
+        ageYears: ageStr || prev.ageYears || ''
+      }));
+
+      setMatchedIpdNumber(foundAdm.ipdNumber || '');
+      const docName = foundAdm.doctorInCharge?.doctorName || foundAdm.doctorInCharge?.username;
+      if (docName) {
+        setCaseData((prev) => ({
+          ...prev,
+          referredBy: docName.toLowerCase().startsWith('dr') ? docName : `Dr. ${docName}`
+        }));
+      }
+
+      toast.success(`Fetched IPD patient: ${rawName} (${foundAdm.ipdNumber})`);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to fetch IPD patient');
+    } finally {
+      setSearchingIpd(false);
+    }
+  };
+
+  const handleAddAmbulanceService = () => {
+    const totalAmt = parseFloat(ambulanceTotalPrice);
+    if (isNaN(totalAmt) || totalAmt <= 0) {
+      toast.error('Please enter valid total price for Ambulance Charges');
+      return;
+    }
+    const kmVal = parseFloat(ambulanceKm);
+    const dest = ambulanceDestination.trim();
+    const parts = [];
+    if (dest) parts.push(dest);
+    const meta = [];
+    if (!isNaN(kmVal) && kmVal > 0) meta.push(`${kmVal} KM`);
+    meta.push('Standard');
+    const title = `Ambulance Charges${parts.length ? ` - ${parts.join(', ')}` : ''} (${meta.join(', ')})`;
+
+    setSelectedServices((prev) => [
+      ...prev,
+      {
+        id: `custom_ambulance_${Date.now()}`,
+        title,
+        category: 'SERVICES',
+        price: Number(totalAmt.toFixed(2)),
+        isCustom: true
+      }
+    ]);
+    toast.success(`Added "${title}" (₹${totalAmt.toFixed(2)})`);
+    setAmbulanceDestination('');
+    setAmbulanceKm('');
+    setAmbulanceTotalPrice('');
+  };
+
   // Payment State
   const [paymentData, setPaymentData] = useState({
     discountType: 'percent', // 'percent' | 'amount'
@@ -509,24 +627,26 @@ export default function ReceptionLabBilling() {
         console.error('Failed to load hospital doctors:', err);
       });
 
-    // Optionally fetch staff for collection agents if accessible
-    client.get('/admin/users')
-      .then(res => {
-        const users = res.data?.users || (Array.isArray(res.data) ? res.data : []);
-        const staff = users.filter(u => u.role === 'lab' || u.role === 'lab_technician' || u.role === 'staff' || u.role === 'phlebotomist');
-        
-        const agentList = ['Self (Patient Walk-in)'];
-        staff.forEach(s => {
-          const sName = s.name || s.doctorName || s.username;
-          if (sName && !agentList.includes(sName)) {
-            agentList.push(sName);
+    // Optionally fetch staff for collection agents if user is admin
+    if (user?.role?.toLowerCase?.() === 'admin') {
+      client.get('/admin/users')
+        .then(res => {
+          const users = res.data?.users || (Array.isArray(res.data) ? res.data : []);
+          const staff = users.filter(u => u.role === 'lab' || u.role === 'lab_technician' || u.role === 'staff' || u.role === 'phlebotomist');
+
+          const agentList = ['Self (Patient Walk-in)'];
+          staff.forEach(s => {
+            const sName = s.name || s.doctorName || s.username;
+            if (sName && !agentList.includes(sName)) {
+              agentList.push(sName);
+            }
+          });
+          if (agentList.length > 1) {
+            setCollectionAgents(agentList);
           }
-        });
-        if (agentList.length > 1) {
-          setCollectionAgents(agentList);
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    }
 
     // Fetch dynamic test masters & categories
     Promise.all([
@@ -1328,16 +1448,54 @@ export default function ReceptionLabBilling() {
               </p>
             </div>
           </div>
-          {patientData.uhid ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-200 self-start sm:self-auto">
-              <CheckCircle className="w-3.5 h-3.5" />
-              Existing Patient • UHID: {patientData.uhid}
-            </span>
-          ) : (
-            <span className="inline-flex items-center px-3 py-1 bg-orange-50 text-orange-700 rounded-full text-[11px] font-bold border border-orange-200/80 self-start sm:self-auto">
-              New Lab Registration
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {matchedIpdNumber && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-bold border border-indigo-200">
+                IPD: {matchedIpdNumber}
+              </span>
+            )}
+            {patientData.uhid ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-200">
+                <CheckCircle className="w-3.5 h-3.5" />
+                Existing Patient • UHID: {patientData.uhid}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-3 py-1 bg-orange-50 text-orange-700 rounded-full text-[11px] font-bold border border-orange-200/80">
+                New Lab Registration
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* IPD No Quick Fetch */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 rounded-xl bg-indigo-50/50 border border-indigo-100">
+          <label className="text-xs font-bold text-indigo-950 whitespace-nowrap">
+            IPD Patient? Enter IPD No:
+          </label>
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <input
+              type="text"
+              value={ipdSearchNo}
+              onChange={(e) => setIpdSearchNo(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleIpdLookup();
+                }
+              }}
+              placeholder="e.g. IPD2026000002"
+              className="flex-1 h-9 px-3 bg-white border border-indigo-200 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-indigo-500"
+            />
+            <button
+              type="button"
+              disabled={searchingIpd}
+              onClick={() => handleIpdLookup()}
+              className="h-9 px-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {searchingIpd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              <span>Fetch IPD Patient</span>
+            </button>
+          </div>
         </div>
 
         {/* Row 1: Mobile Lookup + Name */}
@@ -1909,9 +2067,125 @@ export default function ReceptionLabBilling() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('SERVICES');
+                setOpenBoxes([]);
+              }}
+              className={`
+                flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer select-none
+                ${selectedCategory === 'SERVICES'
+                  ? 'border-red-600 bg-red-600 text-white shadow-xs font-bold'
+                  : 'border-red-200 bg-red-50/50 text-red-700 hover:bg-red-100/70'
+                }
+              `}
+            >
+              <Truck className={`w-3.5 h-3.5 ${selectedCategory === 'SERVICES' ? 'text-white' : 'text-red-600'}`} />
+              <span className="text-[11px] uppercase tracking-wider whitespace-nowrap">
+                SERVICES (AMBULANCE)
+              </span>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* AMBULANCE CHARGES (SERVICES) PANEL */}
+      {selectedCategory === 'SERVICES' && (
+        <div className="bg-white border border-red-200 rounded-xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between p-4 bg-red-50/60 border-b border-red-100">
+            <div className="flex items-center gap-2">
+              <Truck className="w-5 h-5 text-red-600" />
+              <h3 className="font-bold text-slate-800 text-sm">Services — Ambulance Charges</h3>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-white border border-red-200 text-red-700 text-[11px] font-bold">
+              Charge Type: Standard
+            </span>
+          </div>
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end text-xs">
+            <div>
+              <label className="block font-bold text-slate-600 mb-1">Service Name</label>
+              <input
+                type="text"
+                readOnly
+                value="Ambulance Charges"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Destination</label>
+              <input
+                type="text"
+                placeholder="e.g. City Hospital, Home"
+                value={ambulanceDestination}
+                onChange={(e) => setAmbulanceDestination(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-orange-500"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Distance (KM) <span className="text-[10px] font-normal text-slate-400">(Optional)</span></label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="Optional"
+                value={ambulanceKm}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAmbulanceKm(val);
+                  const km = parseFloat(val);
+                  const rate = parseFloat(ambulanceRatePerKm);
+                  if (!isNaN(km) && km > 0 && !isNaN(rate) && rate >= 0) {
+                    setAmbulanceTotalPrice(String(Number((km * rate).toFixed(2))));
+                  }
+                }}
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 outline-none focus:border-orange-500"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Rate / KM (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={ambulanceRatePerKm}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAmbulanceRatePerKm(val);
+                  const km = parseFloat(ambulanceKm);
+                  const rate = parseFloat(val);
+                  if (!isNaN(km) && km > 0 && !isNaN(rate) && rate >= 0) {
+                    setAmbulanceTotalPrice(String(Number((km * rate).toFixed(2))));
+                  }
+                }}
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 outline-none focus:border-orange-500"
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <label className="block font-bold text-emerald-800 mb-1">Total Price (₹) *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Enter total ₹"
+                  value={ambulanceTotalPrice}
+                  onChange={(e) => setAmbulanceTotalPrice(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-emerald-400 bg-emerald-50/40 font-extrabold text-emerald-900 outline-none focus:border-emerald-600"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleAddAmbulanceService}
+                className="h-9 px-3.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SECTION 3 — SERVICE SELECTOR (INVESTIGATION ACCORDIONS) */}
       <div className="space-y-4">

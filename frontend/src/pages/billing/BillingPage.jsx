@@ -6,7 +6,7 @@ import {
   Building2, CreditCard, Percent, DollarSign, Receipt, FileDown,
   ArrowLeft, Stethoscope, Pill, TestTube, BedDouble, Package, Plus, Trash, EyeOff, LayoutDashboard, History, Coins, Ban,
   MoreVertical, Pencil, Users, CheckCircle2, Clock, AlertTriangle, TrendingUp, TrendingDown, FileCheck, BadgeIndianRupee, Calendar, Filter, MapPin, UserCheck,
-  Shield, ShieldCheck, ShieldAlert, Info
+  Shield, ShieldCheck, ShieldAlert, Info, Truck
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import SkeletonTable from '../../components/Skeleton/SkeletonTable';
@@ -439,6 +439,65 @@ const BillingPage = () => {
   const [consumableDate, setConsumableDate] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const [consumableTime, setConsumableTime] = useState(() => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
   const [consumableIsNonPayable, setConsumableIsNonPayable] = useState(true);
+
+  // Ambulance Charges State & Modal
+  const [showAmbulanceModal, setShowAmbulanceModal] = useState(false);
+  const [ambulanceDestination, setAmbulanceDestination] = useState('');
+  const [ambulanceKm, setAmbulanceKm] = useState('');
+  const [ambulanceChargeType] = useState('Standard');
+  const [ambulanceRatePerKm, setAmbulanceRatePerKm] = useState('20');
+  const [ambulanceTotalPrice, setAmbulanceTotalPrice] = useState('');
+
+  const getConfiguredAmbulanceRate = () => {
+    const match = (consumableCatalog || []).find((c) => /ambulance/i.test(c?.name || ''));
+    return match && Number(match.price) > 0 ? String(match.price) : '20';
+  };
+
+  const handleOpenAmbulanceModal = () => {
+    setAmbulanceDestination('');
+    setAmbulanceKm('');
+    setAmbulanceRatePerKm(getConfiguredAmbulanceRate());
+    setAmbulanceTotalPrice('');
+    setShowAmbulanceModal(true);
+  };
+
+  const handleAddAmbulanceCharge = (e) => {
+    if (e) e.preventDefault();
+    const totalAmt = parseFloat(ambulanceTotalPrice);
+    if (isNaN(totalAmt) || totalAmt <= 0) {
+      toast.error('Please enter valid total price for Ambulance Charges');
+      return;
+    }
+    const kmVal = parseFloat(ambulanceKm);
+    const destText = ambulanceDestination.trim();
+    const meta = [];
+    if (!isNaN(kmVal) && kmVal > 0) meta.push(`${kmVal} KM`);
+    meta.push(ambulanceChargeType);
+    const serviceTitle = destText
+      ? `Ambulance Charges - ${destText} (${meta.join(', ')})`
+      : `Ambulance Charges (${meta.join(', ')})`;
+
+    const newItemObj = {
+      category: 'Service',
+      name: serviceTitle,
+      description: serviceTitle,
+      price: Number(totalAmt.toFixed(2)),
+      discountAmount: 0,
+      gstPercentage: 0,
+      gstAmount: 0,
+      quantity: 1,
+      total: Number(totalAmt.toFixed(2)),
+      isCustom: true,
+      date: getLocalDateStr(),
+      time: getLocalTimeStr()
+    };
+
+    const nextIdx = items.length;
+    setItems((prev) => [...prev, newItemObj]);
+    setSelectedItemIndexes((prev) => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]));
+    toast.success(`"${serviceTitle}" (₹${totalAmt.toFixed(2)}) added to bill!`);
+    setShowAmbulanceModal(false);
+  };
 
   // Dashboard Stats
   const [stats, setStats] = useState({
@@ -2416,6 +2475,14 @@ const BillingPage = () => {
                             title="Add consumable services (syringes, gloves, kits, post-TPA non-payables)"
                           >
                             <Package className="h-3.5 w-3.5 text-amber-600 hover:text-white transition-colors" /> + Add Consumable Services
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleOpenAmbulanceModal}
+                            className="bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 hover:border-red-600 font-extrabold text-xs py-1.5 px-3 rounded-lg shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                            title="Add Ambulance Charges by Destination and KM"
+                          >
+                            <Truck className="h-3.5 w-3.5" /> + Ambulance Charges
                           </button>
                         </div>
                       </div>
@@ -4559,6 +4626,131 @@ const BillingPage = () => {
                   className="btn py-2 px-5 text-xs font-extrabold flex items-center gap-1.5 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" /> Add Item to Invoice
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========== MODAL 4C: ADD AMBULANCE CHARGES ========= */}
+      {showAmbulanceModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-red-200">
+            <div className="flex items-center justify-between border-b border-red-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-red-100 text-red-700 rounded-xl">
+                  <Truck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-gray-900">Ambulance Charges</h3>
+                  <p className="text-[11px] text-gray-500 font-medium">Calculate by Destination, KM &amp; Configured Rate</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAmbulanceModal(false)}
+                className="p-1 hover:bg-red-50 text-gray-400 hover:text-gray-600 rounded-lg cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddAmbulanceCharge} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-gray-600 mb-1">Service Name</label>
+                  <input type="text" readOnly value="Ambulance Charges" className="input py-2 text-xs font-bold bg-gray-50 text-gray-800" />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-gray-600 mb-1">Charge Type</label>
+                  <input type="text" readOnly value={ambulanceChargeType} className="input py-2 text-xs font-bold bg-gray-50 text-gray-800" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase tracking-wider text-gray-700 mb-1">Destination</label>
+                <input
+                  type="text"
+                  placeholder="Enter destination (e.g. City Hospital, Home)"
+                  value={ambulanceDestination}
+                  onChange={(e) => setAmbulanceDestination(e.target.value)}
+                  className="input py-2 text-xs font-semibold border-gray-300"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-gray-700 mb-1">
+                    Distance (KM) <span className="text-[10px] font-normal text-gray-400">(Optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Optional"
+                    value={ambulanceKm}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAmbulanceKm(val);
+                      const km = parseFloat(val);
+                      const rate = parseFloat(ambulanceRatePerKm);
+                      if (!isNaN(km) && km > 0 && !isNaN(rate) && rate >= 0) {
+                        setAmbulanceTotalPrice(String(Number((km * rate).toFixed(2))));
+                      }
+                    }}
+                    className="input py-2 text-xs font-bold border-gray-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-gray-700 mb-1">Rate / KM (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={ambulanceRatePerKm}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAmbulanceRatePerKm(val);
+                      const km = parseFloat(ambulanceKm);
+                      const rate = parseFloat(val);
+                      if (!isNaN(km) && km > 0 && !isNaN(rate) && rate >= 0) {
+                        setAmbulanceTotalPrice(String(Number((km * rate).toFixed(2))));
+                      }
+                    }}
+                    className="input py-2 text-xs font-bold border-gray-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase tracking-wider text-emerald-800 mb-1">Total Price (₹) *</label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                  placeholder="Enter total ambulance price (e.g. 500)"
+                  value={ambulanceTotalPrice}
+                  onChange={(e) => setAmbulanceTotalPrice(e.target.value)}
+                  className="input py-2.5 text-sm font-black border-emerald-400 bg-emerald-50/40 text-emerald-900"
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAmbulanceModal(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 font-bold hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" /> Add Ambulance Charges
                 </button>
               </div>
             </form>
