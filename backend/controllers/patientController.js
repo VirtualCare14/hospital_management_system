@@ -547,12 +547,12 @@ const createPatient = async (req, res) => {
 
     // Process OPD Billing fields (allow custom OPD fee for both regular and visiting specialists)
     const defaultDoctorFee = isVisiting ? (visitingSchedule.consultationFee !== undefined && Number(visitingSchedule.consultationFee) >= 0 ? Number(visitingSchedule.consultationFee) : 0) : (doctor?.opdFees || 0);
-    const parsedGrossFee = (reqOpdFee !== undefined && reqOpdFee !== null && reqOpdFee !== '')
+    let parsedGrossFee = (reqOpdFee !== undefined && reqOpdFee !== null && reqOpdFee !== '')
       ? Math.max(0, Number(reqOpdFee) || 0)
       : defaultDoctorFee;
 
-    const discountType = ['amount', 'percent'].includes(reqDiscountType) ? reqDiscountType : 'none';
-    const discountValue = Math.max(0, Number(reqDiscountValue) || 0);
+    let discountType = ['amount', 'percent'].includes(reqDiscountType) ? reqDiscountType : 'none';
+    let discountValue = Math.max(0, Number(reqDiscountValue) || 0);
 
     let calculatedDiscountAmount = 0;
     if (discountType === 'percent') {
@@ -561,8 +561,8 @@ const createPatient = async (req, res) => {
       calculatedDiscountAmount = Math.min(parsedGrossFee, discountValue);
     }
 
-    const netOpdFee = Math.max(0, Number((parsedGrossFee - calculatedDiscountAmount).toFixed(2)));
-    const paymentStatus = reqPaymentStatus === 'Not Paid' ? 'Not Paid' : 'Paid';
+    let netOpdFee = Math.max(0, Number((parsedGrossFee - calculatedDiscountAmount).toFixed(2)));
+    let paymentStatus = reqPaymentStatus === 'Not Paid' ? 'Not Paid' : 'Paid';
     const paymentMode = paymentStatus === 'Not Paid' ? 'Pending' : (reqPaymentMode || 'Cash');
     const billNumber = `OPD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
