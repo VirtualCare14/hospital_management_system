@@ -599,10 +599,6 @@ const PatientRegistration = () => {
       setVisitingSlotMessage('');
       setVisitingSlotError('');
       setSlotsLoading(false);
-      if (!watch('slot')) {
-        const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-        setValue('slot', currentHHmm, { shouldValidate: true });
-      }
     } else {
       if (doctorId && appointmentDate) {
         setSlotsLoading(true);
@@ -637,17 +633,9 @@ const PatientRegistration = () => {
     if (isPastDateSelected) {
       doctorAvailabilityStatus = 'Cannot book appointments for past dates.';
       freeSlots = [];
-    } else if (selectedVisitingSchedule && appointmentDate) {
-      const dates = selectedVisitingSchedule.visitDates || [];
-      if (dates.length > 0 && !dates.includes(appointmentDate)) {
-        doctorAvailabilityStatus = `Dr. ${selectedVisitingSchedule.doctorName} is only scheduled on: ${dates.map(formatDateDDMMYYYY).join(', ')}`;
-        freeSlots = [];
-      } else {
-        freeSlots = visitingAvailableSlots;
-        if (visitingSlotMessage && freeSlots.length === 0) {
-          doctorAvailabilityStatus = visitingSlotMessage;
-        }
-      }
+    } else {
+      const all24hSlots = generateTimeSlots('00:00', '23:59', 10);
+      freeSlots = filterSlotsForDate(all24hSlots, appointmentDate);
     }
   } else if (selectedDoctorObj && appointmentDate) {
     const [year, month, day] = appointmentDate.split('-').map(Number);
@@ -677,7 +665,7 @@ const PatientRegistration = () => {
 
   const freeSlotsKey = freeSlots.join('|');
   useEffect(() => {
-    if (doctorType === 'regular' && !slotsLoading && doctorId && appointmentDate) {
+    if (!slotsLoading && appointmentDate && (doctorType === 'visiting' || (doctorType === 'regular' && doctorId))) {
       if (freeSlots.length > 0) {
         const currentSlot = watch('slot');
         if (!currentSlot || !freeSlots.includes(currentSlot)) {
@@ -860,10 +848,6 @@ const PatientRegistration = () => {
           toast.error(`Doctor is only scheduled on: ${selectedVisitingSchedule.visitDates.map(formatDateDDMMYYYY).join(', ')}`);
           return;
         }
-        if (!data.slot) {
-          toast.error('Please select an available slot');
-          return;
-        }
       }
 
       // Validate optional insurance details only when filled
@@ -913,9 +897,29 @@ const PatientRegistration = () => {
         discountValue: discVal,
         paymentStatus: data.paymentStatus || 'Paid',
         paymentMode: data.paymentStatus === 'Not Paid' ? 'Pending' : (data.paymentMode || 'Cash'),
-        visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
-          ? 'Same Day Treatment'
-          : 'OPD',
+        splitPayments: isSplitPayment ? {
+          mode1: splitMode1,
+          amount1: a1Num,
+          mode2: splitMode2,
+          amount2: a2Num,
+          cash: splitMode1 === 'Cash' ? a1Num : (splitMode2 === 'Cash' ? a2Num : 0),
+          upi: splitMode1 === 'UPI' ? a1Num : (splitMode2 === 'UPI' ? a2Num : 0)
+        } : undefined,
+        mixedPayments: isSplitPayment ? [
+          { method: splitMode1, amount: a1Num },
+          { method: splitMode2, amount: a2Num }
+        ] : undefined,
+        department: isEmergencyMode ? (data.department || 'Emergency') : data.department,
+        slot: isEmergencyMode
+          ? (data.slot || 'Emergency')
+          : (isVisiting ? (data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : data.slot),
+        rmoDoctorName: isEmergencyMode ? (data.rmoDoctorName || '').trim() : '',
+        isEmergency: isEmergencyMode,
+        visitType: isEmergencyMode
+          ? 'Emergency'
+          : (data.department && data.department.toLowerCase().trim() === 'same day care')
+            ? 'Same Day Treatment'
+            : 'OPD',
         temperature: !isNaN(tempVal) ? ((tempVal - 32) * 5 / 9).toFixed(1) : undefined,
         category: hasInsuranceFilled ? 'Insurance' : (data.category || 'General'),
         isMlc: Boolean(isMlc),
@@ -1729,7 +1733,7 @@ const PatientRegistration = () => {
               {/* Slot / Appointment Timing Selector */}
               <Field
                 label={doctorType === 'visiting' ? 'Booking Time Slot' : 'Free Available Slots'}
-                required={doctorType === 'visiting'}
+                required={false}
                 icon={Clock}
                 error={errors.slot?.message || visitingSlotError}
                 hint={
@@ -1760,15 +1764,13 @@ const PatientRegistration = () => {
                         : visitingSlotError
                           ? visitingSlotError
                           : doctorType === 'visiting'
-                            ? !selectedVisitingId || !appointmentDate
-                              ? (!department ? 'Select department, specialist & date first' : 'Select specialist & date first')
+                            ? !appointmentDate
+                              ? 'Select appointment date first'
                               : isPastDateSelected
                                 ? 'Cannot book appointments for past dates'
-                                : doctorAvailabilityStatus
-                                  ? doctorAvailabilityStatus
-                                  : freeSlots.length === 0
-                                    ? 'No available time slots for this date.'
-                                    : `-- Select appointment time (${freeSlots.length} available) --`
+                                : freeSlots.length === 0
+                                  ? 'No available time slots for this date.'
+                                  : `Select 24h slot (${freeSlots.length} available)`
                             : !doctorId || !appointmentDate
                               ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
                               : isPastDateSelected
