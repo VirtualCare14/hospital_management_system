@@ -370,3 +370,211 @@ export const generateAllDoctorsReportPdf = ({
     : new Date().toISOString().slice(0, 10);
   doc.save(`All_Doctors_Report_${slugPeriod}_${slugDates}.pdf`);
 };
+
+/**
+ * Generate and download a PDF report of a particular doctor's lab tests & prices.
+ */
+export const generateSingleDoctorLabReportPdf = ({
+  doctor = {},
+  periodLabel = 'Selected Period',
+  topTests = [],
+  labTestDetails = [],
+  totalLabAmount = 0,
+  totalTestsPrescribed = 0,
+  hospitalName = 'Hospital'
+}) => {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297
+  const margin = 12;
+  const contentWidth = pageWidth - margin * 2;
+  const docTitle = `${doctor.role === 'nursing' ? '' : 'Dr. '}${doctor.doctorName || doctor.username || 'Doctor'}`;
+  let y = 14;
+
+  const drawHeader = (isFirstPage) => {
+    y = 14;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(234, 88, 12);
+    doc.text(String(hospitalName || 'Hospital').toUpperCase(), margin, y);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated: ${new Date().toLocaleString('en-IN')}`, pageWidth - margin, y, { align: 'right' });
+
+    y += 6;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text('DOCTOR LAB TEST & PRICE REPORT', margin, y);
+
+    y += 4;
+    doc.setDrawColor(234, 88, 12);
+    doc.setLineWidth(0.5);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 6;
+
+    if (isFirstPage) {
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(margin, y, contentWidth, 18, 2, 2, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Doctor: ${docTitle}${doctor.department ? ` (${doctor.department})` : ''}`, margin + 4, y + 6.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Period: ${periodLabel}`, margin + 4, y + 13);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(21, 128, 61);
+      doc.text(`Tests: ${totalTestsPrescribed}   |   Total Price: Rs. ${Number(totalLabAmount || 0).toFixed(2)}`, pageWidth - margin - 4, y + 13, { align: 'right' });
+      y += 24;
+    }
+  };
+
+  drawHeader(true);
+
+  // Section 1: Test-wise Summary with Prices
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('LAB TEST SUMMARY (COUNT & PRICE)', margin, y);
+  y += 4;
+
+  const drawSummaryHeader = () => {
+    doc.setFillColor(241, 245, 249);
+    doc.rect(margin, y, contentWidth, 7, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    doc.text('#', margin + 2, y + 4.8);
+    doc.text('LAB TEST NAME', margin + 12, y + 4.8);
+    doc.text('COUNT', margin + 118, y + 4.8, { align: 'right' });
+    doc.text('UNIT PRICE (Rs.)', margin + 150, y + 4.8, { align: 'right' });
+    doc.text('TOTAL PRICE (Rs.)', pageWidth - margin - 2, y + 4.8, { align: 'right' });
+    y += 8.5;
+  };
+
+  drawSummaryHeader();
+
+  if (topTests.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No lab tests prescribed in the selected period.', margin + 2, y + 3);
+    y += 10;
+  } else {
+    topTests.forEach((t, idx) => {
+      if (y > pageHeight - 22) {
+        doc.addPage();
+        drawHeader(false);
+        drawSummaryHeader();
+      }
+      if (idx % 2 === 1) {
+        doc.setFillColor(250, 250, 252);
+        doc.rect(margin, y - 3.5, contentWidth, 6, 'F');
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(idx + 1), margin + 2, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(String(t.testName || '-').slice(0, 52), margin + 12, y);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(t.count || 0), margin + 118, y, { align: 'right' });
+      doc.text(Number(t.unitPrice || 0).toFixed(2), margin + 150, y, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.text(Number(t.totalPrice || 0).toFixed(2), pageWidth - margin - 2, y, { align: 'right' });
+      y += 6;
+    });
+
+    y += 1;
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(167, 243, 208);
+    doc.rect(margin, y, contentWidth, 7.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(6, 95, 70);
+    doc.text('GRAND TOTAL', margin + 12, y + 5.2);
+    doc.text(String(totalTestsPrescribed || 0), margin + 118, y + 5.2, { align: 'right' });
+    doc.text(`Rs. ${Number(totalLabAmount || 0).toFixed(2)}`, pageWidth - margin - 2, y + 5.2, { align: 'right' });
+    y += 13;
+  }
+
+  // Section 2: Patient-wise Lab Orders
+  if (labTestDetails.length > 0) {
+    if (y > pageHeight - 30) {
+      doc.addPage();
+      drawHeader(false);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('PATIENT-WISE LAB TEST DETAILS', margin, y);
+    y += 4;
+
+    const drawDetailHeader = () => {
+      doc.setFillColor(241, 245, 249);
+      doc.rect(margin, y, contentWidth, 7, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(51, 65, 85);
+      doc.text('DATE', margin + 2, y + 4.8);
+      doc.text('PATIENT & UHID', margin + 26, y + 4.8);
+      doc.text('LAB TEST', margin + 88, y + 4.8);
+      doc.text('PRICE (Rs.)', margin + 158, y + 4.8, { align: 'right' });
+      doc.text('STATUS', pageWidth - margin - 2, y + 4.8, { align: 'right' });
+      y += 8.5;
+    };
+
+    drawDetailHeader();
+
+    labTestDetails.forEach((item, idx) => {
+      if (y > pageHeight - 16) {
+        doc.addPage();
+        drawHeader(false);
+        drawDetailHeader();
+      }
+      if (idx % 2 === 1) {
+        doc.setFillColor(250, 250, 252);
+        doc.rect(margin, y - 3.5, contentWidth, 6, 'F');
+      }
+      const dStr = item.date ? new Date(item.date).toLocaleDateString('en-IN') : '-';
+      const patStr = `${String(item.patientName || 'Patient').slice(0, 18)}${item.uhid ? ` (${item.uhid})` : ''}`;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(15, 23, 42);
+      doc.text(dStr, margin + 2, y);
+      doc.text(patStr.slice(0, 28), margin + 26, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(String(item.testName || '-').slice(0, 34), margin + 88, y);
+      doc.text(Number(item.price || 0).toFixed(2), margin + 158, y, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(item.paymentStatus || 'Unpaid'), pageWidth - margin - 2, y, { align: 'right' });
+      y += 6;
+    });
+  }
+
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(107, 114, 128);
+    doc.text('Medora360 Enterprise Hospital Management System', margin, pageHeight - 6);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 6, { align: 'right' });
+  }
+
+  const cleanDoc = String(doctor.doctorName || doctor.username || 'Doctor').replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Doctor_Lab_Tests_${cleanDoc}.pdf`);
+};
