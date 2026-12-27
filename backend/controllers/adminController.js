@@ -11,6 +11,7 @@ const SameDayTreatment = require('../models/SameDayTreatment');
 const Consultation = require('../models/Consultation');
 const Prescription = require('../models/Prescription');
 const LabRequest = require('../models/LabRequest');
+const LabTest = require('../models/LabTest');
 const PatientHistory = require('../models/PatientHistory');
 const PharmacyBill = require('../models/PharmacyBill');
 const IpdMedicine = require('../models/IpdMedicine');
@@ -2072,6 +2073,32 @@ const getDoctorDetailedTracking = async (req, res) => {
       Visit.find(visitQuery).select('consultationStatus registrationDate patientId')
     ]);
 
+    // Fetch LabBills for these lab requests and LabTest catalog prices as fallback
+    const labRequestIds = labRequests.map((r) => r._id);
+    const [labBillsForReqs, catalogTests] = await Promise.all([
+      labRequestIds.length > 0
+        ? LabBill.find({ labRequestId: { $in: labRequestIds } }).lean()
+        : Promise.resolve([]),
+      LabTest.find({
+        $or: [
+          ...(req.user?.hospitalId ? [{ hospitalId: req.user.hospitalId }] : []),
+          { hospitalId: null }
+        ]
+      }).select('title test totalAmount basePrice').lean()
+    ]);
+
+    const billByReqId = new Map();
+    labBillsForReqs.forEach((b) => {
+      if (b.labRequestId) billByReqId.set(String(b.labRequestId), b);
+    });
+
+    const catalogPriceMap = new Map();
+    catalogTests.forEach((ct) => {
+      const price = Number(ct.totalAmount ?? ct.basePrice ?? 0);
+      if (ct.title) catalogPriceMap.set(ct.title.trim().toLowerCase(), price);
+      if (ct.test) catalogPriceMap.set(ct.test.trim().toLowerCase(), price);
+    });
+
     // 1. Medicines aggregation: { name, dosageForm, strength, totalQty, prescriptionCount, dosageSummary }
     const medicineMap = new Map();
     let totalMedicinesGiven = 0;
@@ -2134,18 +2161,55 @@ const getDoctorDetailedTracking = async (req, res) => {
 
     const dailyLabList = Array.from(dailyLabMap.values()).sort((a, b) => b.date.localeCompare(a.date));
 
-    // Summary of top tests
+    // Summary of top tests with prices
     const testFrequencyMap = new Map();
+    const labTestDetails = [];
+    let totalLabAmount = 0;
+
     labRequests.forEach((reqItem) => {
-      (reqItem.tests || []).forEach(t => {
+      const reqBill = billByReqId.get(String(reqItem._id));
+      const billDetails = Array.isArray(reqBill?.testDetails) ? reqBill.testDetails : [];
+      const bDate = reqItem.bookingDate || reqItem.createdAt;
+      const patName = reqItem.patientId?.patientName || 'Patient';
+      const patUhid = reqItem.patientId?.uhid || '';
+
+      (reqItem.tests || []).forEach((t) => {
         const testName = (t || '').trim();
         if (!testName) return;
-        testFrequencyMap.set(testName, (testFrequencyMap.get(testName) || 0) + 1);
+
+        const lower = testName.toLowerCase();
+        const matchedDetail = billDetails.find((bd) => (bd.name || '').trim().toLowerCase() === lower);
+        const unitPrice = matchedDetail
+          ? Number(matchedDetail.totalAmount ?? matchedDetail.basePrice ?? 0)
+          : (catalogPriceMap.get(lower) || 0);
+
+        totalLabAmount += unitPrice;
+
+        const existing = testFrequencyMap.get(testName) || { testName, count: 0, totalPrice: 0 };
+        existing.count += 1;
+        existing.totalPrice = Number((existing.totalPrice + unitPrice).toFixed(2));
+        testFrequencyMap.set(testName, existing);
+
+        labTestDetails.push({
+          date: bDate,
+          labId: reqItem.labId || '',
+          patientName: patName,
+          uhid: patUhid,
+          testName,
+          price: Number(unitPrice.toFixed(2)),
+          paymentStatus: reqBill?.paymentStatus || 'Unpaid'
+        });
       });
     });
-    const topTests = Array.from(testFrequencyMap.entries())
-      .map(([testName, count]) => ({ testName, count }))
-      .sort((a, b) => b.count - a.count);
+
+    const topTests = Array.from(testFrequencyMap.values())
+      .map((item) => ({
+        testName: item.testName,
+        count: item.count,
+        unitPrice: item.count > 0 ? Number((item.totalPrice / item.count).toFixed(2)) : 0,
+        totalPrice: item.totalPrice
+      }))
+      .sort((a, b) => b.totalPrice - a.totalPrice || b.count - a.count);
 
     res.status(200).json({
       doctor,
@@ -2155,6 +2219,7 @@ const getDoctorDetailedTracking = async (req, res) => {
         totalMedicinesQuantity: totalMedicinesGiven,
         totalLabRequests: labRequests.length,
         totalTestsPrescribed: totalTestsGiven,
+        totalLabAmount: Number(totalLabAmount.toFixed(2)),
         totalVisits: visits.length,
         completedVisits: visits.filter(v => v.consultationStatus === 'completed').length,
         pendingVisits: visits.filter(v => v.consultationStatus !== 'completed').length
@@ -2162,12 +2227,450 @@ const getDoctorDetailedTracking = async (req, res) => {
       medicines: medicineList,
       dailyLabRequests: dailyLabList,
       topTests,
+      labTestDetails,
       recentPrescriptions: prescriptions.slice(0, 15),
       recentLabRequests: labRequests.slice(0, 20)
     });
   } catch (error) {
     console.error('Get Doctor Detailed Tracking Error:', error);
     res.status(500).json({ message: 'Server error loading doctor tracking details' });
+  }
+};
+
+const getPaymentDetails = async (req, res) => {
+  try {
+    const filter = hospitalFilter(req);
+    const { period = 'today', date, startDate, endDate, source = 'all' } = req.query;
+
+    const now = new Date();
+    let startBoundary = null;
+    let endBoundary = null;
+
+    if (period === 'today') {
+      startBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    } else if (period === 'yesterday') {
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      startBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 999);
+    } else if (period === 'single' && date) {
+      const [yy, mm, dd] = String(date).split('-').map(Number);
+      if (yy && mm && dd) {
+        startBoundary = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
+        endBoundary = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+      }
+    } else if (period === 'weekly') {
+      const w = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      startBoundary = new Date(w.getFullYear(), w.getMonth(), w.getDate(), 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    } else if (period === 'monthly') {
+      startBoundary = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    } else if (period === 'custom') {
+      if (startDate) {
+        const [yy, mm, dd] = String(startDate).split('-').map(Number);
+        if (yy && mm && dd) startBoundary = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
+      }
+      if (endDate) {
+        const [yy, mm, dd] = String(endDate).split('-').map(Number);
+        if (yy && mm && dd) endBoundary = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+      }
+    }
+
+    const inDateRange = (dVal) => {
+      if (!startBoundary && !endBoundary) return true;
+      const d = new Date(dVal || Date.now());
+      if (isNaN(d.getTime())) return false;
+      if (startBoundary && d < startBoundary) return false;
+      if (endBoundary && d > endBoundary) return false;
+      return true;
+    };
+
+    const classifyMode = (modeStr) => {
+      const m = String(modeStr || '').toLowerCase();
+      if (m.includes('upi')) return 'upi';
+      if (m.includes('cash')) return 'cash';
+      return 'other';
+    };
+
+    const [bills, allVisits, labBills, pharmacyBills] = await Promise.all([
+      Billing.find({ ...filter, status: { $ne: 'Cancelled' } })
+        .populate('patientId', 'patientName uhid mobile')
+        .lean(),
+      Visit.find(filter)
+        .populate('patientId', 'patientName uhid mobile')
+        .populate('doctorId', 'doctorName username')
+        .lean(),
+      LabBill.find(filter)
+        .populate('patientId', 'patientName uhid mobile')
+        .populate('doctorId', 'doctorName username')
+        .lean(),
+      PharmacyBill.find({ ...filter, status: { $ne: 'Cancelled' } })
+        .populate('patientId', 'patientName uhid mobile')
+        .lean()
+    ]);
+
+    const billedSourceIds = new Set();
+    const billedLabNos = new Set();
+    bills.forEach((b) => {
+      (b.items || []).forEach((it) => {
+        if (it.sourceId) billedSourceIds.add(String(it.sourceId));
+      });
+      if (b.billNo) billedSourceIds.add(String(b.billNo));
+      if (b.invoiceNo) billedSourceIds.add(String(b.invoiceNo));
+    });
+
+    const transactions = [];
+
+    // 1. LabBill payments (received money)
+    labBills.forEach((lb) => {
+      if (lb.billNo) billedLabNos.add(String(lb.billNo));
+      if (lb.labId) billedLabNos.add(String(lb.labId));
+
+      const patName = lb.patientId?.patientName || 'Patient';
+      const uhid = lb.patientId?.uhid || '';
+      const docName = lb.doctorId?.doctorName || lb.doctorId?.username || '';
+      const refNo = lb.billNo || (lb.labId ? `LAB${lb.labId}` : String(lb._id).slice(-6));
+
+      if (Array.isArray(lb.payments) && lb.payments.length > 0) {
+        lb.payments.forEach((p, idx) => {
+          const amt = Number(p.amount || 0);
+          if (amt <= 0) return;
+          const dt = p.date || lb.createdAt;
+          if (!inDateRange(dt)) return;
+          const bucket = classifyMode(p.paymentMethod);
+          transactions.push({
+            id: `lab_${lb._id}_${idx}`,
+            date: dt,
+            source: 'Lab',
+            referenceNo: refNo,
+            patientName: patName,
+            uhid,
+            doctorName: docName ? `Dr. ${docName}` : '-',
+            paymentMode: p.paymentMethod || 'Cash',
+            cashAmount: bucket === 'cash' ? amt : 0,
+            upiAmount: bucket === 'upi' ? amt : 0,
+            otherAmount: bucket === 'other' ? amt : 0,
+            totalAmount: amt
+          });
+        });
+      } else if (Number(lb.paidAmount || 0) > 0 && inDateRange(lb.createdAt)) {
+        const amt = Number(lb.paidAmount || 0);
+        transactions.push({
+          id: `lab_${lb._id}`,
+          date: lb.createdAt,
+          source: 'Lab',
+          referenceNo: refNo,
+          patientName: patName,
+          uhid,
+          doctorName: docName ? `Dr. ${docName}` : '-',
+          paymentMode: 'Cash',
+          cashAmount: amt,
+          upiAmount: 0,
+          otherAmount: 0,
+          totalAmount: amt
+        });
+      }
+    });
+
+    // 2. Reception OPD Visit payments (not already counted inside Billing)
+    allVisits.forEach((v) => {
+      const isAlreadyInBill = billedSourceIds.has(String(v._id)) || (v.billNumber && billedSourceIds.has(String(v.billNumber)));
+      if (isAlreadyInBill) return;
+
+      let netPaid = 0;
+      if (v.paymentStatus === 'Paid') {
+        netPaid = Number(v.netOpdFee || 0);
+      } else if (v.paymentStatus === 'Refunded' || v.isRefunded) {
+        const paidFee = Number(v.netOpdFee || 0);
+        const refAmt = v.refundAmount !== undefined && v.refundAmount !== null ? Number(v.refundAmount) : paidFee;
+        netPaid = Math.max(0, paidFee - refAmt);
+      }
+      if (netPaid <= 0) return;
+
+      const dt = v.registrationDate || v.createdAt;
+      if (!inDateRange(dt)) return;
+
+      let cashAmt = 0;
+      let upiAmt = 0;
+      let otherAmt = 0;
+
+      if (Array.isArray(v.mixedPayments) && v.mixedPayments.length > 0) {
+        v.mixedPayments.forEach((mp) => {
+          const a = Number(mp.amount || 0);
+          if (a <= 0) return;
+          const b = classifyMode(mp.mode);
+          if (b === 'cash') cashAmt += a;
+          else if (b === 'upi') upiAmt += a;
+          else otherAmt += a;
+        });
+      } else if (v.splitPayments && (Number(v.splitPayments.cash || 0) > 0 || Number(v.splitPayments.upi || 0) > 0)) {
+        cashAmt = Number(v.splitPayments.cash || 0);
+        upiAmt = Number(v.splitPayments.upi || 0);
+      } else {
+        const b = classifyMode(v.paymentMode || 'Cash');
+        if (b === 'cash') cashAmt = netPaid;
+        else if (b === 'upi') upiAmt = netPaid;
+        else otherAmt = netPaid;
+      }
+
+      const rawSum = cashAmt + upiAmt + otherAmt;
+      if (rawSum <= 0) {
+        cashAmt = netPaid;
+      } else if (Math.abs(rawSum - netPaid) > 0.01 && rawSum > 0) {
+        const ratio = netPaid / rawSum;
+        cashAmt = Number((cashAmt * ratio).toFixed(2));
+        upiAmt = Number((upiAmt * ratio).toFixed(2));
+        otherAmt = Number((otherAmt * ratio).toFixed(2));
+      }
+
+      const docName = v.doctorId?.doctorName || v.doctorId?.username || '';
+      transactions.push({
+        id: `opd_${v._id}`,
+        date: dt,
+        source: 'OPD',
+        referenceNo: v.billNumber || v.registrationNumber || '-',
+        patientName: v.patientId?.patientName || 'Patient',
+        uhid: v.patientId?.uhid || v.uhid || '',
+        doctorName: docName ? `Dr. ${docName}` : '-',
+        paymentMode: v.paymentMode || 'Cash',
+        cashAmount: Number(cashAmt.toFixed(2)),
+        upiAmount: Number(upiAmt.toFixed(2)),
+        otherAmount: Number(otherAmt.toFixed(2)),
+        totalAmount: Number(netPaid.toFixed(2))
+      });
+    });
+
+    // 3. General Billing payments (OPD / Lab / IPD / General)
+    bills.forEach((b) => {
+      // Avoid double counting LabBills already processed above
+      if (b.billType === 'Lab' && ((b.billNo && billedLabNos.has(String(b.billNo))) || (b.invoiceNo && billedLabNos.has(String(b.invoiceNo))))) {
+        return;
+      }
+      if (Number(b.amountPaid || 0) <= 0 && (!Array.isArray(b.payments) || b.payments.length === 0)) return;
+
+      const mappedSource = b.billType === 'Lab' ? 'Lab' : (b.billType === 'OPD' ? 'OPD' : 'IPD / Billing');
+      const patName = b.patientId?.patientName || b.patientDetails?.patientName || 'Patient';
+      const uhid = b.patientId?.uhid || b.patientDetails?.uhid || '';
+      const refNo = b.invoiceNo || b.billNo || String(b._id).slice(-6);
+
+      if (Array.isArray(b.payments) && b.payments.length > 0) {
+        b.payments.forEach((p, idx) => {
+          const amt = Number(p.amount || 0);
+          if (amt <= 0) return;
+          const dt = p.date || b.billDate || b.createdAt;
+          if (!inDateRange(dt)) return;
+          const bucket = classifyMode(p.paymentMode);
+          transactions.push({
+            id: `bill_${b._id}_${idx}`,
+            date: dt,
+            source: mappedSource,
+            referenceNo: refNo,
+            patientName: patName,
+            uhid,
+            doctorName: b.doctorName || '-',
+            paymentMode: p.paymentMode || 'Cash',
+            cashAmount: bucket === 'cash' ? amt : 0,
+            upiAmount: bucket === 'upi' ? amt : 0,
+            otherAmount: bucket === 'other' ? amt : 0,
+            totalAmount: amt
+          });
+        });
+      } else {
+        const dt = b.billDate || b.createdAt;
+        if (!inDateRange(dt)) return;
+        const paid = Number(b.amountPaid || 0);
+        if (paid <= 0) return;
+        let cashAmt = 0;
+        let upiAmt = 0;
+        let otherAmt = 0;
+        if (Array.isArray(b.mixedPayments) && b.mixedPayments.length > 0) {
+          b.mixedPayments.forEach((mp) => {
+            const a = Number(mp.amount || 0);
+            const bucket = classifyMode(mp.mode);
+            if (bucket === 'cash') cashAmt += a;
+            else if (bucket === 'upi') upiAmt += a;
+            else otherAmt += a;
+          });
+        } else {
+          const bucket = classifyMode(b.paymentMode || 'Cash');
+          if (bucket === 'cash') cashAmt = paid;
+          else if (bucket === 'upi') upiAmt = paid;
+          else otherAmt = paid;
+        }
+        transactions.push({
+          id: `bill_${b._id}`,
+          date: dt,
+          source: mappedSource,
+          referenceNo: refNo,
+          patientName: patName,
+          uhid,
+          doctorName: b.doctorName || '-',
+          paymentMode: b.paymentMode || 'Cash',
+          cashAmount: Number(cashAmt.toFixed(2)),
+          upiAmount: Number(upiAmt.toFixed(2)),
+          otherAmount: Number(otherAmt.toFixed(2)),
+          totalAmount: Number(paid.toFixed(2))
+        });
+      }
+    });
+
+    // 4. Pharmacy Billing payments & medicine breakdown
+    const pharmacyMedicineMap = new Map();
+    let totalPharmacyMedicinesQty = 0;
+
+    pharmacyBills.forEach((pb) => {
+      const paid = Number(pb.paidAmount || 0);
+      if (paid <= 0) return;
+      const dt = pb.billDate || pb.createdAt;
+      if (!inDateRange(dt)) return;
+
+      let cashAmt = 0;
+      let upiAmt = 0;
+      let otherAmt = 0;
+
+      if (Array.isArray(pb.mixedPayments) && pb.mixedPayments.length > 0) {
+        pb.mixedPayments.forEach((mp) => {
+          const a = Number(mp.amount || 0);
+          if (a <= 0) return;
+          const b = classifyMode(mp.method);
+          if (b === 'cash') cashAmt += a;
+          else if (b === 'upi') upiAmt += a;
+          else otherAmt += a;
+        });
+      } else {
+        const b = classifyMode(pb.paymentMethod || 'Cash');
+        if (b === 'cash') cashAmt = paid;
+        else if (b === 'upi') upiAmt = paid;
+        else otherAmt = paid;
+      }
+
+      const rawSum = cashAmt + upiAmt + otherAmt;
+      if (rawSum <= 0) {
+        cashAmt = paid;
+      } else if (Math.abs(rawSum - paid) > 0.01 && rawSum > 0) {
+        const ratio = paid / rawSum;
+        cashAmt = Number((cashAmt * ratio).toFixed(2));
+        upiAmt = Number((upiAmt * ratio).toFixed(2));
+        otherAmt = Number((otherAmt * ratio).toFixed(2));
+      }
+
+      const itemsList = (pb.items || []).map((it) => {
+        const netQty = Math.max(0, Number(it.quantity || 0) - Number(it.returnedQty || 0));
+        const amt = Number(it.amount || 0);
+        const name = (it.itemName || '').trim() || 'Medicine';
+        if (netQty > 0) {
+          totalPharmacyMedicinesQty += netQty;
+          const key = name.toLowerCase();
+          const prev = pharmacyMedicineMap.get(key) || {
+            medicineName: name,
+            totalQty: 0,
+            billsCount: 0,
+            totalAmount: 0
+          };
+          prev.totalQty += netQty;
+          prev.billsCount += 1;
+          prev.totalAmount = Number((prev.totalAmount + amt).toFixed(2));
+          pharmacyMedicineMap.set(key, prev);
+        }
+        return {
+          medicineName: name,
+          quantity: netQty,
+          unitPrice: Number(it.unitPrice || 0),
+          amount: amt
+        };
+      });
+
+      transactions.push({
+        id: `pharm_${pb._id}`,
+        date: dt,
+        source: 'Pharmacy',
+        referenceNo: pb.billNumber || String(pb._id).slice(-6),
+        patientName: pb.patientId?.patientName || pb.customerDetails?.name || 'Walk-in Customer',
+        uhid: pb.patientId?.uhid || '',
+        doctorName: pb.doctorName ? (pb.doctorName.startsWith('Dr.') ? pb.doctorName : `Dr. ${pb.doctorName}`) : '-',
+        paymentMode: pb.paymentMethod || 'Cash',
+        cashAmount: Number(cashAmt.toFixed(2)),
+        upiAmount: Number(upiAmt.toFixed(2)),
+        otherAmount: Number(otherAmt.toFixed(2)),
+        totalAmount: Number(paid.toFixed(2)),
+        items: itemsList
+      });
+    });
+
+    const pharmacyMedicinesSummary = Array.from(pharmacyMedicineMap.values())
+      .sort((a, b) => b.totalAmount - a.totalAmount || b.totalQty - a.totalQty);
+
+    const filteredTransactions = transactions
+      .filter((tx) => {
+        if (source === 'lab') return tx.source === 'Lab';
+        if (source === 'opd') return tx.source === 'OPD';
+        if (source === 'pharmacy') return tx.source === 'Pharmacy';
+        if (source === 'billing') return tx.source === 'IPD / Billing';
+        return true;
+      })
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
+    const makeBucket = () => ({ count: 0, cash: 0, upi: 0, cashPlusUpi: 0, other: 0, total: 0 });
+    const summary = {
+      cashTotal: 0,
+      upiTotal: 0,
+      cashPlusUpiTotal: 0,
+      otherTotal: 0,
+      grandTotal: 0,
+      totalCount: filteredTransactions.length,
+      opd: makeBucket(),
+      lab: makeBucket(),
+      pharmacy: { ...makeBucket(), totalMedicinesQty: totalPharmacyMedicinesQty },
+      otherBilling: makeBucket()
+    };
+
+    filteredTransactions.forEach((tx) => {
+      summary.cashTotal += tx.cashAmount;
+      summary.upiTotal += tx.upiAmount;
+      summary.otherTotal += tx.otherAmount;
+      summary.grandTotal += tx.totalAmount;
+
+      const target = tx.source === 'Lab'
+        ? summary.lab
+        : tx.source === 'OPD'
+        ? summary.opd
+        : tx.source === 'Pharmacy'
+        ? summary.pharmacy
+        : summary.otherBilling;
+      target.count += 1;
+      target.cash += tx.cashAmount;
+      target.upi += tx.upiAmount;
+      target.other += tx.otherAmount;
+      target.total += tx.totalAmount;
+    });
+
+    const roundBucket = (b) => {
+      b.cash = Number(b.cash.toFixed(2));
+      b.upi = Number(b.upi.toFixed(2));
+      b.cashPlusUpi = Number((b.cash + b.upi).toFixed(2));
+      b.other = Number(b.other.toFixed(2));
+      b.total = Number(b.total.toFixed(2));
+    };
+    roundBucket(summary.opd);
+    roundBucket(summary.lab);
+    roundBucket(summary.pharmacy);
+    roundBucket(summary.otherBilling);
+
+    summary.cashTotal = Number(summary.cashTotal.toFixed(2));
+    summary.upiTotal = Number(summary.upiTotal.toFixed(2));
+    summary.cashPlusUpiTotal = Number((summary.cashTotal + summary.upiTotal).toFixed(2));
+    summary.otherTotal = Number(summary.otherTotal.toFixed(2));
+    summary.grandTotal = Number(summary.grandTotal.toFixed(2));
+
+    res.json({
+      summary,
+      transactions: filteredTransactions,
+      pharmacyMedicinesSummary
+    });
+  } catch (error) {
+    console.error('Get Payment Details Error:', error);
+    res.status(500).json({ message: 'Server error loading payment details' });
   }
 };
 
@@ -2188,6 +2691,7 @@ module.exports = {
   updateDoctorAvailability,
   getDoctorAvailability,
   getHospitalTracking,
+  getPaymentDetails,
   getDoctorTracking,
   getDoctorDetailedTracking,
   getDeleteDataPermission,

@@ -32,7 +32,8 @@ import { useHeader } from '../../context/HeaderContext';
 import SkeletonCard from '../../components/Skeleton/SkeletonCard';
 import StatCard from '../../components/StatCard.jsx';
 import PaginationFooter from '../../components/PaginationFooter';
-import { generateAllDoctorsReportPdf } from '../../utils/doctorTrackingPdf';
+import { generateAllDoctorsReportPdf, generateSingleDoctorLabReportPdf } from '../../utils/doctorTrackingPdf';
+import { generatePaymentDetailsPdf } from '../../utils/paymentDetailsPdf';
 import toast from 'react-hot-toast';
 
 const ageFromDob = (dob) => {
@@ -292,7 +293,7 @@ const AdminInvoiceEditor = () => {
 };
 
 const AdminDashboard = () => {
-  const [activeTab, setActiveTab] = useState('staff'); // 'staff', 'doctorTracking', 'tracking', 'summary', 'invoices'
+  const [activeTab, setActiveTab] = useState('accounts'); // 'accounts', 'doctorTracking', 'tracking', 'staff', 'summary', 'invoices'
   const [users, setUsers] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -348,6 +349,7 @@ const AdminDashboard = () => {
   const [doctorDetailLoading, setDoctorDetailLoading] = useState(false);
   const [medicineFilterQuery, setMedicineFilterQuery] = useState('');
   const [doctorModalTab, setDoctorModalTab] = useState('medicines'); // 'medicines' | 'labs' | 'schedule'
+  const [doctorLabFilterQuery, setDoctorLabFilterQuery] = useState('');
 
   const fetchDoctorDetails = useCallback((docId, preset, fromDate, toDate) => {
     if (!docId) return;
@@ -399,6 +401,93 @@ const AdminDashboard = () => {
   // Pagination for Patient Summary Tab
   const [summaryPage, setSummaryPage] = useState(1);
   const [summaryPageSize, setSummaryPageSize] = useState(20);
+
+  // Hospital Tracking -> Payment Details State
+  const [hospitalTrackingView, setHospitalTrackingView] = useState('overview'); // 'overview' | 'payments'
+  const [paymentPeriod, setPaymentPeriod] = useState('today'); // 'today' | 'yesterday' | 'single' | 'weekly' | 'monthly' | 'custom' | 'all'
+  const [paymentSingleDate, setPaymentSingleDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [paymentFromDate, setPaymentFromDate] = useState('');
+  const [paymentToDate, setPaymentToDate] = useState('');
+  const [paymentSource, setPaymentSource] = useState('all'); // 'all' | 'lab' | 'opd' | 'billing'
+  const [paymentDetailsData, setPaymentDetailsData] = useState(null);
+  const [paymentDetailsLoading, setPaymentDetailsLoading] = useState(false);
+
+  const fetchPaymentDetails = async (
+    periodVal = paymentPeriod,
+    singleVal = paymentSingleDate,
+    fromVal = paymentFromDate,
+    toVal = paymentToDate,
+    sourceVal = paymentSource
+  ) => {
+    setPaymentDetailsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('period', periodVal);
+      if (periodVal === 'single' && singleVal) params.set('date', singleVal);
+      if (periodVal === 'custom') {
+        if (fromVal) params.set('startDate', fromVal);
+        if (toVal) params.set('endDate', toVal);
+      }
+      if (sourceVal) params.set('source', sourceVal);
+      const { data } = await client.get(`/admin/payment-details?${params.toString()}`);
+      setPaymentDetailsData(data);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to load payment details');
+    } finally {
+      setPaymentDetailsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'accounts') {
+      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource);
+    }
+  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource]);
+
+  const getPaymentPeriodLabel = () => {
+    if (paymentPeriod === 'today') return `Today (${new Date().toLocaleDateString('en-IN')})`;
+    if (paymentPeriod === 'yesterday') {
+      const y = new Date();
+      y.setDate(y.getDate() - 1);
+      return `Yesterday (${y.toLocaleDateString('en-IN')})`;
+    }
+    if (paymentPeriod === 'single') return `Date (${paymentSingleDate || '-'})`;
+    if (paymentPeriod === 'weekly') return 'Weekly (Last 7 Days)';
+    if (paymentPeriod === 'monthly') return 'Monthly (Current Month)';
+    if (paymentPeriod === 'custom') return `Custom (${paymentFromDate || 'Start'} to ${paymentToDate || 'Today'})`;
+    return 'All Time';
+  };
+
+  const handleDownloadPaymentDetailsPdf = () => {
+    if (!paymentDetailsData) {
+      toast.error('Payment details not loaded yet');
+      return;
+    }
+    try {
+      const sourceNames = {
+        all: 'All Sources (Lab, OPD, Pharmacy & Billing)',
+        lab: 'Lab Collection Only',
+        opd: 'OPD Collection Only',
+        pharmacy: 'Pharmacy Billing Only',
+        billing: 'IPD / General Billing Only'
+      };
+      const userObj = (() => {
+        try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
+      })();
+      generatePaymentDetailsPdf({
+        summary: paymentDetailsData.summary || {},
+        transactions: paymentDetailsData.transactions || [],
+        pharmacyMedicinesSummary: paymentDetailsData.pharmacyMedicinesSummary || [],
+        periodLabel: getPaymentPeriodLabel(),
+        sourceLabel: sourceNames[paymentSource] || 'All Sources',
+        hospitalName: trackingData?.hospitalName || doctorTrackingData?.hospital?.name || userObj?.hospitalName || 'Hospital'
+      });
+      toast.success('Payment Details PDF downloaded');
+    } catch (err) {
+      console.error('Payment PDF export error:', err);
+      toast.error('Failed to generate Payment Details PDF');
+    }
+  };
 
   // Fetch doctor tracking data when tab is opened
   useEffect(() => {
@@ -542,17 +631,12 @@ const AdminDashboard = () => {
       })
       .finally(() => setLoading(false));
 
+    if (activeTab === 'accounts') {
+      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource);
+    }
+
     if (activeTab === 'doctorTracking') {
-      setDoctorTrackingLoading(true);
-      client.get('/admin/doctor-tracking')
-        .then((res) => {
-          setDoctorTrackingData(res.data);
-        })
-        .catch((err) => {
-          console.error(err);
-          toast.error('Failed to load doctor tracking data');
-        })
-        .finally(() => setDoctorTrackingLoading(false));
+      fetchDoctorTracking(doctorReportPeriod, doctorReportFrom, doctorReportTo);
     }
 
     if (activeTab === 'tracking') {
@@ -567,7 +651,21 @@ const AdminDashboard = () => {
         })
         .finally(() => setTrackingLoading(false));
     }
-  }, [activeTab]);
+
+    if (activeTab === 'summary') {
+      setPatientsLoading(true);
+      client.get('/patients')
+        .then((res) => {
+          const data = Array.isArray(res.data) ? res.data : (res.data?.patients || []);
+          setPatients(data);
+        })
+        .catch((err) => {
+          console.error(err);
+          toast.error('Failed to load patient list');
+        })
+        .finally(() => setPatientsLoading(false));
+    }
+  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, doctorReportPeriod, doctorReportFrom, doctorReportTo]);
 
   useEffect(() => {
     loadDashboardData();
@@ -653,10 +751,10 @@ const AdminDashboard = () => {
       <div className="flex justify-end border-b border-orange-100 pb-4">
         <div className="flex bg-orange-50 p-1.5 rounded-xl border border-orange-100 flex-wrap gap-1">
           <button
-            onClick={() => setActiveTab('staff')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition duration-200 ${activeTab === 'staff' ? 'bg-orange-500 text-white shadow-sm' : 'text-orange-950 hover:bg-orange-100/50'}`}
+            onClick={() => setActiveTab('accounts')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition duration-200 cursor-pointer ${activeTab === 'accounts' ? 'bg-orange-500 text-white shadow-sm' : 'text-orange-950 hover:bg-orange-100/50'}`}
           >
-            Staff & Departments
+            Accounts
           </button>
           <button
             onClick={() => setActiveTab('doctorTracking')}
@@ -669,6 +767,12 @@ const AdminDashboard = () => {
             className={`px-4 py-2 text-xs font-bold rounded-lg transition duration-200 ${activeTab === 'tracking' ? 'bg-orange-500 text-white shadow-sm' : 'text-orange-950 hover:bg-orange-100/50'}`}
           >
             Hospital Tracking
+          </button>
+          <button
+            onClick={() => setActiveTab('staff')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition duration-200 ${activeTab === 'staff' ? 'bg-orange-500 text-white shadow-sm' : 'text-orange-950 hover:bg-orange-100/50'}`}
+          >
+            Staff & Departments
           </button>
           <button
             onClick={() => setActiveTab('summary')}
@@ -1324,7 +1428,7 @@ const AdminDashboard = () => {
                       {doctorModalTab === 'labs' && (
                         <div className="space-y-4">
                           {/* Summary metrics for lab requests */}
-                          <div className="grid grid-cols-3 gap-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <div className="bg-purple-50/60 border border-purple-100 p-3 rounded-2xl text-center">
                               <p className="text-[10px] font-bold uppercase text-gray-500">Total Lab Requests</p>
                               <p className="text-2xl font-black text-purple-700 mt-0.5">
@@ -1339,6 +1443,13 @@ const AdminDashboard = () => {
                               </p>
                               <p className="text-[10px] text-amber-600 font-semibold mt-0.5">Individual lab tests</p>
                             </div>
+                            <div className="bg-emerald-50/70 border border-emerald-200 p-3 rounded-2xl text-center">
+                              <p className="text-[10px] font-bold uppercase text-emerald-700">Total Lab Price</p>
+                              <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                                ₹{Number(doctorDetailedData?.metrics?.totalLabAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </p>
+                              <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">Calculated test value</p>
+                            </div>
                             <div className="bg-teal-50/60 border border-teal-100 p-3 rounded-2xl text-center">
                               <p className="text-[10px] font-bold uppercase text-gray-500">Days With Lab Orders</p>
                               <p className="text-2xl font-black text-teal-700 mt-0.5">
@@ -1348,19 +1459,113 @@ const AdminDashboard = () => {
                             </div>
                           </div>
 
-                          {/* Top Prescribed Tests */}
-                          {doctorDetailedData?.topTests && doctorDetailedData.topTests.length > 0 && (
-                            <div className="p-3 bg-gray-50/80 rounded-2xl border border-gray-100">
-                              <p className="text-[10px] font-bold uppercase text-gray-500 mb-2">Most Requested Tests</p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {doctorDetailedData.topTests.slice(0, 8).map((t, idx) => (
-                                  <span key={idx} className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-bold text-gray-800 shadow-2xs">
-                                    {t.testName} <span className="text-orange-600 font-black">({t.count})</span>
-                                  </span>
-                                ))}
-                              </div>
+                          {/* Search & Download PDF Bar */}
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="relative flex-1 min-w-[200px] max-w-sm">
+                              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />
+                              <input
+                                type="text"
+                                placeholder="Find particular lab test..."
+                                value={doctorLabFilterQuery}
+                                onChange={(e) => setDoctorLabFilterQuery(e.target.value)}
+                                className="input py-1.5 pl-8 text-xs w-full bg-gray-50/50"
+                              />
                             </div>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const q = doctorLabFilterQuery.trim().toLowerCase();
+                                const filteredTop = (doctorDetailedData?.topTests || []).filter(
+                                  (t) => !q || t.testName?.toLowerCase().includes(q)
+                                );
+                                const filteredDetails = (doctorDetailedData?.labTestDetails || []).filter(
+                                  (d) => !q || d.testName?.toLowerCase().includes(q)
+                                );
+                                const filteredTotalAmt = filteredTop.reduce((s, t) => s + Number(t.totalPrice || 0), 0);
+                                const filteredTotalCnt = filteredTop.reduce((s, t) => s + Number(t.count || 0), 0);
+                                const periodTxt = doctorDetailPreset === 'today'
+                                  ? 'Today'
+                                  : doctorDetailPreset === '7days'
+                                  ? 'Last 7 Days'
+                                  : doctorDetailPreset === '1month'
+                                  ? 'Last 1 Month'
+                                  : `${doctorDetailFromDate || 'Start'} to ${doctorDetailToDate || 'Today'}`;
+                                const userObj = (() => {
+                                  try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
+                                })();
+                                generateSingleDoctorLabReportPdf({
+                                  doctor: selectedDoctorModal,
+                                  periodLabel: periodTxt,
+                                  topTests: filteredTop,
+                                  labTestDetails: filteredDetails,
+                                  totalLabAmount: filteredTotalAmt,
+                                  totalTestsPrescribed: filteredTotalCnt,
+                                  hospitalName: trackingData?.hospitalName || doctorTrackingData?.hospital?.name || userObj?.hospitalName || 'Hospital'
+                                });
+                                toast.success('Doctor Lab Tests PDF downloaded');
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>Download Doctor Lab PDF</span>
+                            </button>
+                          </div>
+
+                          {/* Lab Tests & Prices Table */}
+                          {(() => {
+                            const q = doctorLabFilterQuery.trim().toLowerCase();
+                            const filteredTop = (doctorDetailedData?.topTests || []).filter(
+                              (t) => !q || t.testName?.toLowerCase().includes(q)
+                            );
+                            const sumCount = filteredTop.reduce((s, t) => s + Number(t.count || 0), 0);
+                            const sumPrice = filteredTop.reduce((s, t) => s + Number(t.totalPrice || 0), 0);
+                            return (
+                              <div className="border border-orange-100 rounded-2xl overflow-hidden bg-white shadow-2xs">
+                                <div className="px-4 py-2.5 bg-orange-50/60 border-b border-orange-100 flex items-center justify-between">
+                                  <span className="text-xs font-extrabold text-orange-950 uppercase">Lab Tests &amp; Price Summary ({filteredTop.length})</span>
+                                  <span className="text-xs font-extrabold text-emerald-700">Total: ₹{sumPrice.toFixed(2)}</span>
+                                </div>
+                                {filteredTop.length === 0 ? (
+                                  <div className="p-6 text-center text-gray-400 text-xs italic">
+                                    No matching lab tests found for this doctor in the selected period.
+                                  </div>
+                                ) : (
+                                  <div className="overflow-x-auto max-h-[260px]">
+                                    <table className="w-full text-left text-xs">
+                                      <thead className="bg-orange-100/50 uppercase text-orange-950 font-bold sticky top-0 z-10">
+                                        <tr>
+                                          <th className="p-3">#</th>
+                                          <th className="p-3">Lab Test Name</th>
+                                          <th className="p-3 text-center">Count</th>
+                                          <th className="p-3 text-right">Unit Price (₹)</th>
+                                          <th className="p-3 text-right">Total Price (₹)</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-orange-50">
+                                        {filteredTop.map((t, idx) => (
+                                          <tr key={idx} className="hover:bg-orange-50/20">
+                                            <td className="p-3 text-gray-400 font-mono">{idx + 1}</td>
+                                            <td className="p-3 font-bold text-gray-900">{t.testName}</td>
+                                            <td className="p-3 text-center font-extrabold text-orange-700">{t.count}</td>
+                                            <td className="p-3 text-right font-semibold text-gray-700">₹{Number(t.unitPrice || 0).toFixed(2)}</td>
+                                            <td className="p-3 text-right font-extrabold text-emerald-800">₹{Number(t.totalPrice || 0).toFixed(2)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                      <tfoot className="bg-emerald-50/80 border-t-2 border-emerald-200">
+                                        <tr>
+                                          <td colSpan={2} className="p-3 font-extrabold text-gray-900 uppercase">Grand Total</td>
+                                          <td className="p-3 text-center font-extrabold text-orange-800">{sumCount}</td>
+                                          <td className="p-3"></td>
+                                          <td className="p-3 text-right font-extrabold text-emerald-800 text-sm">₹{sumPrice.toFixed(2)}</td>
+                                        </tr>
+                                      </tfoot>
+                                    </table>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {/* Daily Lab Requests Breakdown Table */}
                           <div>
@@ -1496,6 +1701,395 @@ const AdminDashboard = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: ACCOUNTS (Cash, UPI, Lab & OPD Collection) */}
+      {activeTab === 'accounts' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-orange-100 shadow-xs">
+            <div>
+              <h2 className="text-base font-black text-gray-900 flex items-center gap-2">
+                <BadgeIndianRupee className="h-5 w-5 text-orange-500" />
+                <span>Accounts — Payment Collection (Lab, OPD, Cash &amp; UPI)</span>
+              </h2>
+              <p className="text-xs text-gray-500 font-medium mt-0.5">
+                Track money collected from Lab &amp; OPD split by Cash and UPI for any date, yesterday, today, weekly, monthly, or custom range.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPaymentDetailsPdf}
+              disabled={paymentDetailsLoading || !paymentDetailsData}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-2 shadow-xs cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Download Payment PDF</span>
+            </button>
+          </div>
+              {/* Filter Bar */}
+              <div className="bg-white rounded-2xl border border-orange-100 p-4 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 mr-1">Date Filter:</span>
+                  {[
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: 'single', label: 'Any Day' },
+                    { id: 'weekly', label: 'Weekly (7 Days)' },
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'custom', label: 'Custom Range' },
+                    { id: 'all', label: 'All Time' }
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPaymentPeriod(p.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        paymentPeriod === p.id
+                          ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:border-orange-300 hover:text-orange-600'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 mb-1">Payment Source</label>
+                    <select
+                      value={paymentSource}
+                      onChange={(e) => setPaymentSource(e.target.value)}
+                      className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 cursor-pointer"
+                    >
+                      <option value="all">All Sources (Lab, OPD, Pharmacy &amp; Billing)</option>
+                      <option value="lab">Lab Collection Only</option>
+                      <option value="opd">OPD Collection Only</option>
+                      <option value="pharmacy">Pharmacy Billing Only</option>
+                      <option value="billing">IPD / General Billing Only</option>
+                    </select>
+                  </div>
+
+                  {paymentPeriod === 'single' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-600 mb-1">Select Any Date</label>
+                      <input
+                        type="date"
+                        value={paymentSingleDate}
+                        onChange={(e) => setPaymentSingleDate(e.target.value)}
+                        className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                    </div>
+                  )}
+
+                  {paymentPeriod === 'custom' && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-600 mb-1">From Date</label>
+                        <input
+                          type="date"
+                          value={paymentFromDate}
+                          onChange={(e) => setPaymentFromDate(e.target.value)}
+                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-600 mb-1">To Date</label>
+                        <input
+                          type="date"
+                          value={paymentToDate}
+                          onChange={(e) => setPaymentToDate(e.target.value)}
+                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {paymentDetailsLoading ? (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <SkeletonCard className="w-full h-32" headerHeight="1.5rem" bodyLines={2} />
+                  <SkeletonCard className="w-full h-32" headerHeight="1.5rem" bodyLines={2} />
+                  <SkeletonCard className="w-full h-32" headerHeight="1.5rem" bodyLines={2} />
+                  <SkeletonCard className="w-full h-32" headerHeight="1.5rem" bodyLines={2} />
+                </div>
+              ) : (() => {
+                const s = paymentDetailsData?.summary || {};
+                const txs = paymentDetailsData?.transactions || [];
+                const pharmacyMeds = paymentDetailsData?.pharmacyMedicinesSummary || [];
+                const opd = s.opd || {};
+                const lab = s.lab || {};
+                const pharm = s.pharmacy || {};
+                return (
+                  <>
+                    {/* Cash, UPI & Cash + UPI KPIs */}
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="p-5 bg-gradient-to-br from-emerald-500 to-green-600 text-white rounded-2xl shadow-md">
+                        <p className="text-xs uppercase font-extrabold tracking-wider text-emerald-100">Total Cash</p>
+                        <p className="text-3xl font-black mt-2">₹{Number(s.cashTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        <p className="text-xs text-emerald-100 mt-2 font-bold">Cash payments received</p>
+                      </div>
+
+                      <div className="p-5 bg-gradient-to-br from-indigo-500 to-blue-600 text-white rounded-2xl shadow-md">
+                        <p className="text-xs uppercase font-extrabold tracking-wider text-indigo-100">Total UPI</p>
+                        <p className="text-3xl font-black mt-2">₹{Number(s.upiTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        <p className="text-xs text-indigo-100 mt-2 font-bold">UPI payments received</p>
+                      </div>
+
+                      <div className="p-5 bg-gradient-to-br from-orange-500 to-amber-600 text-white rounded-2xl shadow-md">
+                        <p className="text-xs uppercase font-extrabold tracking-wider text-orange-100">Cash + UPI Total</p>
+                        <p className="text-3xl font-black mt-2">₹{Number(s.cashPlusUpiTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        <p className="text-xs text-orange-100 mt-2 font-bold">Addition of Cash &amp; UPI</p>
+                      </div>
+
+                      <div className="p-5 bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-2xl shadow-md">
+                        <p className="text-xs uppercase font-extrabold tracking-wider text-slate-300">Grand Total Collection</p>
+                        <p className="text-3xl font-black mt-2">₹{Number(s.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        <p className="text-xs text-slate-300 mt-2 font-bold">{s.totalCount || 0} Payment(s) • {getPaymentPeriodLabel()}</p>
+                      </div>
+                    </div>
+
+                    {/* Lab, OPD & Pharmacy Source Breakdown */}
+                    <div className="grid gap-4 md:grid-cols-3">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentSource(paymentSource === 'lab' ? 'all' : 'lab')}
+                        className={`text-left bg-white rounded-2xl border p-5 shadow-xs space-y-3 transition-all cursor-pointer ${
+                          paymentSource === 'lab' ? 'border-orange-500 ring-2 ring-orange-500/20' : 'border-orange-100 hover:border-orange-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between border-b border-orange-50 pb-2.5">
+                          <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                            <FlaskConical className="h-4 w-4 text-orange-600" />
+                            <span>Lab Collection</span>
+                          </h3>
+                          <span className="px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 text-xs font-extrabold">{lab.count || 0} Bills</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                            <p className="text-[10px] font-bold uppercase text-emerald-700">Cash</p>
+                            <p className="text-xs font-black text-emerald-900 mt-0.5">₹{Number(lab.cash || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                            <p className="text-[10px] font-bold uppercase text-blue-700">UPI</p>
+                            <p className="text-xs font-black text-blue-900 mt-0.5">₹{Number(lab.upi || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200">
+                            <p className="text-[10px] font-bold uppercase text-orange-800">Total</p>
+                            <p className="text-xs font-black text-orange-900 mt-0.5">₹{Number(lab.total || 0).toFixed(2)}</p>
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentSource(paymentSource === 'opd' ? 'all' : 'opd')}
+                        className={`text-left bg-white rounded-2xl border p-5 shadow-xs space-y-3 transition-all cursor-pointer ${
+                          paymentSource === 'opd' ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-indigo-100 hover:border-indigo-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between border-b border-indigo-50 pb-2.5">
+                          <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                            <Stethoscope className="h-4 w-4 text-indigo-600" />
+                            <span>OPD Collection</span>
+                          </h3>
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-extrabold">{opd.count || 0} Visits</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                            <p className="text-[10px] font-bold uppercase text-emerald-700">Cash</p>
+                            <p className="text-xs font-black text-emerald-900 mt-0.5">₹{Number(opd.cash || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                            <p className="text-[10px] font-bold uppercase text-blue-700">UPI</p>
+                            <p className="text-xs font-black text-blue-900 mt-0.5">₹{Number(opd.upi || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
+                            <p className="text-[10px] font-bold uppercase text-indigo-800">Total</p>
+                            <p className="text-xs font-black text-indigo-900 mt-0.5">₹{Number(opd.total || 0).toFixed(2)}</p>
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentSource(paymentSource === 'pharmacy' ? 'all' : 'pharmacy')}
+                        className={`text-left bg-white rounded-2xl border p-5 shadow-xs space-y-3 transition-all cursor-pointer ${
+                          paymentSource === 'pharmacy' ? 'border-purple-500 ring-2 ring-purple-500/20' : 'border-purple-100 hover:border-purple-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between border-b border-purple-50 pb-2.5">
+                          <h3 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                            <Pill className="h-4 w-4 text-purple-600" />
+                            <span>Pharmacy Billing</span>
+                          </h3>
+                          <span className="px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 text-xs font-extrabold">
+                            {pharm.count || 0} Bills • {pharm.totalMedicinesQty || 0} Qty
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                            <p className="text-[10px] font-bold uppercase text-emerald-700">Cash</p>
+                            <p className="text-xs font-black text-emerald-900 mt-0.5">₹{Number(pharm.cash || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                            <p className="text-[10px] font-bold uppercase text-blue-700">UPI</p>
+                            <p className="text-xs font-black text-blue-900 mt-0.5">₹{Number(pharm.upi || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200">
+                            <p className="text-[10px] font-bold uppercase text-purple-800">Total</p>
+                            <p className="text-xs font-black text-purple-900 mt-0.5">₹{Number(pharm.total || 0).toFixed(2)}</p>
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Pharmacy Medicine-wise Details (shown when Pharmacy is selected or has medicines) */}
+                    {(paymentSource === 'pharmacy' || pharmacyMeds.length > 0) && (paymentSource === 'all' || paymentSource === 'pharmacy') && (
+                      <div className="bg-white rounded-2xl border border-purple-200 shadow-xs overflow-hidden">
+                        <div className="px-5 py-3 bg-purple-50/70 border-b border-purple-100 flex items-center justify-between">
+                          <h3 className="text-xs font-black uppercase tracking-wider text-purple-950 flex items-center gap-2">
+                            <Pill className="h-4 w-4 text-purple-600" />
+                            <span>Pharmacy Medicines Sold ({pharmacyMeds.length} Medicines • {pharm.totalMedicinesQty || 0} Total Qty)</span>
+                          </h3>
+                          <span className="text-xs font-extrabold text-purple-800">
+                            Total: ₹{pharmacyMeds.reduce((acc, m) => acc + Number(m.totalAmount || 0), 0).toFixed(2)}
+                          </span>
+                        </div>
+                        {pharmacyMeds.length === 0 ? (
+                          <div className="p-8 text-center text-xs font-semibold text-gray-500">
+                            No pharmacy medicines billed for {getPaymentPeriodLabel()}.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead className="bg-purple-50/50 border-b border-purple-100 sticky top-0 text-[11px] font-extrabold text-purple-900 uppercase">
+                                <tr>
+                                  <th className="py-2.5 px-4">#</th>
+                                  <th className="py-2.5 px-4">Medicine Name</th>
+                                  <th className="py-2.5 px-4 text-center">Bills Count</th>
+                                  <th className="py-2.5 px-4 text-center">Total Qty</th>
+                                  <th className="py-2.5 px-4 text-right">Total Price (₹)</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-purple-50">
+                                {pharmacyMeds.map((m, idx) => (
+                                  <tr key={m.medicineName} className="hover:bg-purple-50/30">
+                                    <td className="py-2 px-4 font-mono text-gray-400">{idx + 1}</td>
+                                    <td className="py-2 px-4 font-bold text-gray-900">{m.medicineName}</td>
+                                    <td className="py-2 px-4 text-center font-semibold text-gray-700">{m.billsCount}</td>
+                                    <td className="py-2 px-4 text-center font-extrabold text-purple-700">{m.totalQty}</td>
+                                    <td className="py-2 px-4 text-right font-extrabold text-emerald-800">₹{Number(m.totalAmount || 0).toFixed(2)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                              <tfoot className="bg-purple-50/80 border-t-2 border-purple-200">
+                                <tr>
+                                  <td colSpan={3} className="py-2.5 px-4 text-right font-extrabold text-purple-950 uppercase">
+                                    Total Pharmacy Medicines:
+                                  </td>
+                                  <td className="py-2.5 px-4 text-center font-extrabold text-purple-800">
+                                    {pharmacyMeds.reduce((acc, m) => acc + Number(m.totalQty || 0), 0)}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-right font-extrabold text-emerald-800 text-sm">
+                                    ₹{pharmacyMeds.reduce((acc, m) => acc + Number(m.totalAmount || 0), 0).toFixed(2)}
+                                  </td>
+                                </tr>
+                              </tfoot>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Transactions Table */}
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+                      <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                        <h3 className="text-xs font-black uppercase tracking-wider text-gray-800">
+                          Payment Collection Ledger ({txs.length})
+                        </h3>
+                        <span className="text-xs font-semibold text-gray-500">{getPaymentPeriodLabel()}</span>
+                      </div>
+                      {txs.length === 0 ? (
+                        <div className="p-10 text-center text-xs font-semibold text-gray-500">
+                          No payment records found for the selected filter.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead className="bg-gray-50/70 border-b border-gray-200 text-[11px] font-extrabold text-gray-500 uppercase">
+                              <tr>
+                                <th className="py-2.5 px-3">Date</th>
+                                <th className="py-2.5 px-3">Source</th>
+                                <th className="py-2.5 px-3">Bill / Reg #</th>
+                                <th className="py-2.5 px-3">Patient</th>
+                                <th className="py-2.5 px-3">Doctor</th>
+                                <th className="py-2.5 px-3">Mode</th>
+                                <th className="py-2.5 px-3 text-right">Cash (₹)</th>
+                                <th className="py-2.5 px-3 text-right">UPI (₹)</th>
+                                <th className="py-2.5 px-3 text-right">Total (₹)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                              {txs.map((tx) => (
+                                <tr key={tx.id} className="hover:bg-orange-50/30">
+                                  <td className="py-2.5 px-3 font-semibold text-gray-800 whitespace-nowrap">
+                                    {tx.date ? new Date(tx.date).toLocaleDateString('en-IN') : '-'}
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                      tx.source === 'Lab'
+                                        ? 'bg-orange-100 text-orange-800'
+                                        : tx.source === 'OPD'
+                                        ? 'bg-indigo-100 text-indigo-800'
+                                        : tx.source === 'Pharmacy'
+                                        ? 'bg-purple-100 text-purple-800'
+                                        : 'bg-slate-100 text-slate-800'
+                                    }`}>
+                                      {tx.source}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-gray-700">{tx.referenceNo}</td>
+                                  <td className="py-2.5 px-3">
+                                    <div className="font-bold text-gray-900">{tx.patientName}</div>
+                                    {tx.uhid && <div className="text-[10px] font-mono text-orange-700">{tx.uhid}</div>}
+                                    {tx.source === 'Pharmacy' && Array.isArray(tx.items) && tx.items.length > 0 && (
+                                      <div className="flex flex-wrap gap-1 mt-1">
+                                        {tx.items.map((it, iIdx) => (
+                                          <span key={iIdx} className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-100 text-[10px] font-semibold">
+                                            {it.medicineName} ×{it.quantity} (₹{Number(it.amount || 0).toFixed(2)})
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 font-semibold text-gray-700">{tx.doctorName}</td>
+                                  <td className="py-2.5 px-3 font-bold text-gray-700">{tx.paymentMode}</td>
+                                  <td className="py-2.5 px-3 text-right font-bold text-emerald-700">₹{Number(tx.cashAmount || 0).toFixed(2)}</td>
+                                  <td className="py-2.5 px-3 text-right font-bold text-blue-700">₹{Number(tx.upiAmount || 0).toFixed(2)}</td>
+                                  <td className="py-2.5 px-3 text-right font-extrabold text-gray-900">₹{Number(tx.totalAmount || 0).toFixed(2)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            <tfoot className="bg-emerald-50/80 border-t-2 border-emerald-200">
+                              <tr>
+                                <td colSpan={6} className="py-3 px-3 text-right font-extrabold text-gray-900 uppercase">
+                                  Grand Total (Cash + UPI: ₹{Number(s.cashPlusUpiTotal || 0).toFixed(2)}):
+                                </td>
+                                <td className="py-3 px-3 text-right font-extrabold text-emerald-800">₹{Number(s.cashTotal || 0).toFixed(2)}</td>
+                                <td className="py-3 px-3 text-right font-extrabold text-blue-800">₹{Number(s.upiTotal || 0).toFixed(2)}</td>
+                                <td className="py-3 px-3 text-right font-extrabold text-emerald-900 text-sm">₹{Number(s.grandTotal || 0).toFixed(2)}</td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
         </div>
       )}
 
