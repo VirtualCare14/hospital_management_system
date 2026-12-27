@@ -2170,7 +2170,7 @@ export default function ReceptionLabBilling() {
               <div>
                 <label className="lab-label">Payment Mode</label>
                 <div className="grid grid-cols-3 gap-2">
-                  {['Cash', 'UPI', 'Card', 'Bank Transfer'].map((mode) => (
+                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Bank Transfer'].map((mode) => (
                     <button
                       key={mode}
                       type="button"

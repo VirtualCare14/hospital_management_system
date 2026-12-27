@@ -63,7 +63,7 @@ const billingSchema = new mongoose.Schema({
   // Payment Details
   paymentMode: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Net Banking', 'Cheque', 'Insurance', 'Mixed Payment', ''],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance', 'Mixed Payment', ''],
     default: ''
   },
   transactionRef: {
@@ -71,7 +71,7 @@ const billingSchema = new mongoose.Schema({
     default: ''
   },
   mixedPayments: [{
-    method: { type: String, enum: ['Cash', 'UPI', 'Card', 'Net Banking', 'Cheque', 'Insurance'] },
+    method: { type: String, enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance'] },
     amount: { type: Number, default: 0 }
   }],
   remarks: {

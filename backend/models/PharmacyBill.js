@@ -89,7 +89,7 @@ const billItemSchema = new mongoose.Schema({
 const mixedPaymentSchema = new mongoose.Schema({
   method: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Bank Transfer'],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Bank Transfer'],
     required: true
   },
   amount: {
@@ -200,7 +200,7 @@ const pharmacyBillSchema = new mongoose.Schema({
   },
   paymentMethod: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Mixed Payment'],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Bank Transfer', 'Mixed Payment'],
     required: true
   },
   mixedPayments: [mixedPaymentSchema],
