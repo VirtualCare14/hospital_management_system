@@ -77,6 +77,7 @@ const IpdAdmission = () => {
   const [newPatientAddress, setNewPatientAddress] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianRelation, setGuardianRelation] = useState('');
+  const [customGuardianRelation, setCustomGuardianRelation] = useState('');
   const [guardianMobile, setGuardianMobile] = useState('');
   const [newRmoDoctorName, setNewRmoDoctorName] = useState('');
   const [rmoDoctorsList, setRmoDoctorsList] = useState(() => {
@@ -809,7 +810,7 @@ const IpdAdmission = () => {
         admissionDate: finalAdmissionIsoDate,
         provisionalDiagnosis: provisionalDiagnosis,
         guardianName: guardianName ? guardianName.trim() : '',
-        guardianRelation: guardianRelation ? guardianRelation.trim() : '',
+        guardianRelation: guardianRelation === 'Other' ? customGuardianRelation.trim() : (guardianRelation ? guardianRelation.trim() : ''),
         guardianMobile: guardianMobile ? guardianMobile.trim() : '',
         isMlc: Boolean(isMlcCase)
       };
@@ -838,6 +839,7 @@ const IpdAdmission = () => {
       setIsMlcCase(false);
       setGuardianName('');
       setGuardianRelation('');
+      setCustomGuardianRelation('');
       setGuardianMobile('');
 
       // Update referral status if this was from a referral
@@ -1784,7 +1786,10 @@ const IpdAdmission = () => {
                     <select
                       className="input h-11 text-sm rounded-lg bg-white border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 text-gray-700"
                       value={guardianRelation}
-                      onChange={(e) => setGuardianRelation(e.target.value)}
+                      onChange={(e) => {
+                        setGuardianRelation(e.target.value);
+                        if (e.target.value !== 'Other') setCustomGuardianRelation('');
+                      }}
                     >
                       <option value="">Select Relation</option>
                       <option value="Father">Father</option>
@@ -1797,6 +1802,15 @@ const IpdAdmission = () => {
                       <option value="Guardian">Guardian</option>
                       <option value="Other">Other</option>
                     </select>
+                    {guardianRelation === 'Other' && (
+                      <input
+                        type="text"
+                        placeholder="Enter relation (e.g. Uncle, Friend)"
+                        className="input h-10 text-sm rounded-lg border-gray-250 focus:border-orange-500 focus:ring-1 focus:ring-orange-500 mt-2"
+                        value={customGuardianRelation}
+                        onChange={(e) => setCustomGuardianRelation(e.target.value)}
+                      />
+                    )}
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-[12px] font-bold uppercase text-gray-500">Guardian Mobile</span>
