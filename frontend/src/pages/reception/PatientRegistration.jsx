@@ -573,10 +573,6 @@ const PatientRegistration = () => {
       setVisitingSlotMessage('');
       setVisitingSlotError('');
       setSlotsLoading(false);
-      if (!watch('slot')) {
-        const currentHHmm = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-        setValue('slot', currentHHmm, { shouldValidate: true });
-      }
     } else {
       if (doctorId && appointmentDate) {
         setSlotsLoading(true);
@@ -611,17 +607,9 @@ const PatientRegistration = () => {
     if (isPastDateSelected) {
       doctorAvailabilityStatus = 'Cannot book appointments for past dates.';
       freeSlots = [];
-    } else if (selectedVisitingSchedule && appointmentDate) {
-      const dates = selectedVisitingSchedule.visitDates || [];
-      if (dates.length > 0 && !dates.includes(appointmentDate)) {
-        doctorAvailabilityStatus = `Dr. ${selectedVisitingSchedule.doctorName} is only scheduled on: ${dates.join(', ')}`;
-        freeSlots = [];
-      } else {
-        freeSlots = visitingAvailableSlots;
-        if (visitingSlotMessage && freeSlots.length === 0) {
-          doctorAvailabilityStatus = visitingSlotMessage;
-        }
-      }
+    } else {
+      const all24hSlots = generateTimeSlots('00:00', '23:59', 10);
+      freeSlots = filterSlotsForDate(all24hSlots, appointmentDate);
     }
   } else if (selectedDoctorObj && appointmentDate) {
     const [year, month, day] = appointmentDate.split('-').map(Number);
@@ -651,7 +639,7 @@ const PatientRegistration = () => {
 
   const freeSlotsKey = freeSlots.join('|');
   useEffect(() => {
-    if (doctorType === 'regular' && !slotsLoading && doctorId && appointmentDate) {
+    if (!slotsLoading && appointmentDate && (doctorType === 'visiting' || (doctorType === 'regular' && doctorId))) {
       if (freeSlots.length > 0) {
         const currentSlot = watch('slot');
         if (!currentSlot || !freeSlots.includes(currentSlot)) {
@@ -907,10 +895,6 @@ const PatientRegistration = () => {
           toast.error(`Doctor is only scheduled on: ${selectedVisitingSchedule.visitDates.join(', ')}`);
           return;
         }
-        if (!data.slot) {
-          toast.error('Please select an available slot');
-          return;
-        }
       }
 
       const tempVal = parseFloat(data.temperature);
@@ -965,7 +949,9 @@ const PatientRegistration = () => {
           { method: splitMode2, amount: a2Num }
         ] : undefined,
         department: isEmergencyMode ? (data.department || 'Emergency') : data.department,
-        slot: isEmergencyMode ? (data.slot || 'Emergency') : data.slot,
+        slot: isEmergencyMode
+          ? (data.slot || 'Emergency')
+          : (isVisiting ? (data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })) : data.slot),
         rmoDoctorName: isEmergencyMode ? (data.rmoDoctorName || '').trim() : '',
         isEmergency: isEmergencyMode,
         visitType: isEmergencyMode
@@ -1736,7 +1722,7 @@ const PatientRegistration = () => {
               {/* Booking Time Slot (Current / Custom Time for Visiting Specialist) */}
               <Field
                 label={doctorType === 'visiting' ? 'Booking Time Slot' : 'Free Available Slots'}
-                required={doctorType === 'visiting'}
+                required={false}
                 icon={Clock}
                 error={errors.slot?.message || (doctorType !== 'visiting' ? visitingSlotError : '')}
                 hint={
@@ -1748,47 +1734,37 @@ const PatientRegistration = () => {
                   )
                 }
               >
-                {doctorType === 'visiting' ? (
-                  <input
-                    type="time"
-                    className="input h-11 pl-9 pr-3 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500 shadow-2xs w-full cursor-pointer"
-                    {...register('slot', { required: 'Time slot is required' })}
-                  />
-                ) : (
-                  <select
-                    className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`}
-                    {...register('slot')}
-                  >
-                    <option value="">
-                      {slotsLoading
-                        ? 'Loading available time slots...'
-                        : visitingSlotError
-                          ? visitingSlotError
-                          : doctorType === 'visiting'
-                            ? !selectedVisitingId || !appointmentDate
-                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                              : isPastDateSelected
-                                ? 'Cannot book appointments for past dates'
-                                : doctorAvailabilityStatus
-                                  ? doctorAvailabilityStatus
-                                  : freeSlots.length === 0
-                                    ? 'No available time slots for this date.'
-                                    : `Select free slot (${freeSlots.length} available)`
-                            : !doctorId || !appointmentDate
-                              ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
-                              : isPastDateSelected
-                                ? 'Cannot book appointments for past dates'
-                                : doctorAvailabilityStatus
-                                  ? doctorAvailabilityStatus
-                                  : freeSlots.length === 0
-                                    ? 'No available time slots for this date.'
-                                    : `Select free slot (${freeSlots.length} available)`}
-                    </option>
-                    {freeSlots.map((slot) => (
-                      <option key={slot} value={slot}>{slot}</option>
-                    ))}
-                  </select>
-                )}
+                <select
+                  className={`input h-11 pl-9 pr-2 text-xs sm:text-sm font-bold border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-2xs ${(errors.slot || visitingSlotError || doctorAvailabilityStatus) ? 'border-red-500 text-red-600' : 'text-gray-900'}`}
+                  {...register('slot')}
+                >
+                  <option value="">
+                    {slotsLoading
+                      ? 'Loading available time slots...'
+                      : visitingSlotError
+                        ? visitingSlotError
+                        : doctorType === 'visiting'
+                          ? !appointmentDate
+                            ? 'Select appointment date first'
+                            : isPastDateSelected
+                              ? 'Cannot book appointments for past dates'
+                              : freeSlots.length === 0
+                                ? 'No available time slots for this date.'
+                                : `Select 24h slot (${freeSlots.length} available)`
+                          : !doctorId || !appointmentDate
+                            ? (!department ? 'Select department, doctor & date first' : 'Select doctor & date first')
+                            : isPastDateSelected
+                              ? 'Cannot book appointments for past dates'
+                              : doctorAvailabilityStatus
+                                ? doctorAvailabilityStatus
+                                : freeSlots.length === 0
+                                  ? 'No available time slots for this date.'
+                                  : `Select free slot (${freeSlots.length} available)`}
+                  </option>
+                  {freeSlots.map((slot) => (
+                    <option key={slot} value={slot}>{slot}</option>
+                  ))}
+                </select>
               </Field>
               {(visitingSlotError || doctorAvailabilityStatus) && (
                 <p className="text-xs font-black text-red-600 mt-1">{visitingSlotError || doctorAvailabilityStatus}</p>
