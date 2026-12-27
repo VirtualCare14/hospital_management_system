@@ -34,7 +34,7 @@ const advancePaymentSchema = new mongoose.Schema({
   },
   paymentMode: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Net Banking', 'Cheque', 'Insurance'],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance'],
     required: true
   },
   remarks: {

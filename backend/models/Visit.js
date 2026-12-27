@@ -158,7 +158,7 @@ const visitSchema = new mongoose.Schema({
   },
   paymentMode: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Net Banking', 'Other', 'Pending', 'Split', 'Split Payment', 'Cash + UPI', 'Mixed Payment'],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Other', 'Pending', 'Split', 'Split Payment', 'Cash + UPI', 'Mixed Payment'],
     default: 'Cash'
   },
   splitPayments: {

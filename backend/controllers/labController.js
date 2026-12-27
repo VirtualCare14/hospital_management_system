@@ -2667,9 +2667,9 @@ const createDirectLabRequest = async (req, res) => {
         ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {})
       });
 
-      const visitPaymentMode = ['Credit Card', 'Debit Card'].includes(mappedPaymentMethod)
-        ? 'Card'
-        : (['Cash', 'UPI', 'Card', 'Net Banking', 'Split', 'Mixed Payment'].includes(mappedPaymentMethod) ? mappedPaymentMethod : 'Cash');
+      const visitPaymentMode = ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Split', 'Mixed Payment'].includes(mappedPaymentMethod)
+        ? mappedPaymentMethod
+        : 'Cash';
 
       const labFee = typeof netTotal === 'number' && !isNaN(netTotal) ? netTotal : (baseTotal || 0);
       const labGross = typeof baseTotal === 'number' && !isNaN(baseTotal) ? baseTotal : labFee;

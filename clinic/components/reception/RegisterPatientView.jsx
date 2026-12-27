@@ -892,7 +892,8 @@ export default function RegisterPatientView({ onNavigate }) {
                   >
                     <option value="Cash">Cash</option>
                     <option value="UPI">UPI</option>
-                    <option value="Card">Card</option>
+                    <option value="Credit Card">Credit Card</option>
+                    <option value="Debit Card">Debit Card</option>
                     <option value="Net Banking">Net Banking</option>
                     <option value="Split">Split</option>
                   </select>
@@ -928,7 +929,8 @@ export default function RegisterPatientView({ onNavigate }) {
                         >
                           <option value="Cash">Cash</option>
                           <option value="UPI">UPI</option>
-                          <option value="Card">Card</option>
+                          <option value="Credit Card">Credit Card</option>
+                    <option value="Debit Card">Debit Card</option>
                           <option value="Net Banking">Net Banking</option>
                           <option value="Other">Other</option>
                         </select>
@@ -957,7 +959,8 @@ export default function RegisterPatientView({ onNavigate }) {
                         >
                           <option value="UPI">UPI</option>
                           <option value="Cash">Cash</option>
-                          <option value="Card">Card</option>
+                          <option value="Credit Card">Credit Card</option>
+                    <option value="Debit Card">Debit Card</option>
                           <option value="Net Banking">Net Banking</option>
                           <option value="Other">Other</option>
                         </select>

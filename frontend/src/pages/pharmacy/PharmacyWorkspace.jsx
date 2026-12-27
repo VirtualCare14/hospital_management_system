@@ -3280,7 +3280,8 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
               >
                 <option value="Cash">Cash</option>
                 <option value="UPI">UPI / QR Code</option>
-                <option value="Card">Card Swipe</option>
+                <option value="Credit Card">Credit Card</option>
+                <option value="Debit Card">Debit Card</option>
                 <option value="Bank Transfer">Bank Transfer</option>
                 <option value="Mixed Payment">Mixed Payment (Split)</option>
               </select>
@@ -4470,7 +4471,8 @@ const ReportsWorkspace = () => {
                 <option value="">-- All Modes --</option>
                 <option value="Cash">Cash</option>
                 <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
+                <option value="Credit Card">Credit Card</option>
+            <option value="Debit Card">Debit Card</option>
                 <option value="Bank Transfer">Bank Transfer</option>
               </select>
             </div>
@@ -5562,7 +5564,8 @@ const PurchaseEntryView = ({ editId = null, onSaveComplete }) => {
             <option value="Credit">Credit</option>
             <option value="UPI">UPI</option>
             <option value="Bank Transfer">Bank Transfer</option>
-            <option value="Card">Card</option>
+            <option value="Credit Card">Credit Card</option>
+            <option value="Debit Card">Debit Card</option>
           </select>
         </div>
         <div>
@@ -7911,7 +7914,8 @@ const SupplierPaymentSection = ({ purchase, onPaymentLogged }) => {
                   >
                     <option value="Cash">Cash</option>
                     <option value="UPI">UPI</option>
-                    <option value="Card">Card</option>
+                    <option value="Credit Card">Credit Card</option>
+            <option value="Debit Card">Debit Card</option>
                     <option value="Bank Transfer">Bank Transfer</option>
                   </select>
                 </div>

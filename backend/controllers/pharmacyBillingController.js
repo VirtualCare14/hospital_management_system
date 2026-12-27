@@ -151,7 +151,7 @@ const createBill = async (req, res) => {
       return res.status(400).json({ message: 'Bill must contain at least one item' });
     }
 
-    if (!paymentMethod || !['Cash', 'UPI', 'Card', 'Bank Transfer', 'Mixed Payment'].includes(paymentMethod)) {
+    if (!paymentMethod || !['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Bank Transfer', 'Mixed Payment'].includes(paymentMethod)) {
       return res.status(400).json({ message: 'Invalid or missing payment method' });
     }
 

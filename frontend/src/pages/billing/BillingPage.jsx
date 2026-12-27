@@ -44,7 +44,7 @@ const CATEGORY_COLORS = {
   'Other': 'bg-gray-50 text-gray-700 border border-gray-200'
 };
 
-const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Net Banking', 'Cheque', 'Insurance', 'Mixed Payment'];
+const PAYMENT_MODES = ['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance', 'Mixed Payment'];
 
 const BillingPage = () => {
   const navigate = useNavigate();
@@ -3743,7 +3743,7 @@ const BillingPage = () => {
                           value={recoveryPaymentMode}
                           onChange={(e) => setRecoveryPaymentMode(e.target.value)}
                         >
-                          {['Cash', 'UPI', 'Card', 'Net Banking', 'Cheque', 'Insurance'].map(m => (
+                          {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance'].map(m => (
                             <option key={m} value={m}>{m}</option>
                           ))}
                         </select>
@@ -5359,7 +5359,8 @@ const BillingPage = () => {
                 >
                   <option value="Cash">Cash</option>
                   <option value="UPI">UPI</option>
-                  <option value="Card">Card</option>
+                  <option value="Credit Card">Credit Card</option>
+                  <option value="Debit Card">Debit Card</option>
                   <option value="Net Banking">Net Banking</option>
                   <option value="Cheque">Cheque</option>
                   <option value="Insurance">Insurance</option>
