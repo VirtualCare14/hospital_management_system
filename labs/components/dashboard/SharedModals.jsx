@@ -779,11 +779,11 @@ export default function SharedModals({
                                                 <td colSpan="4" className="py-1 px-4 font-black text-slate-800 uppercase text-[10px] tracking-wide">{effectiveGroup}</td>
                                               </tr>
                                             )}
-                                            <tr className="hover:bg-slate-50/30 transition-colors">
-                                              <td className="py-2 px-4 font-bold text-slate-800">{rVal?.displayName || p.displayName || p.name}{rVal?.remarks && <div className="text-[9px] text-slate-500 font-normal italic">Note: {rVal.remarks}</div>}</td>
-                                              <td className={`py-2 px-4 ${isBad ? 'font-black text-red-600 text-sm' : 'font-bold text-slate-900'}`}>{valText || '—'}</td>
-                                              <td className="py-2 px-4 text-slate-500 font-medium">{effectiveUnit}</td>
-                                              <td className="py-2 px-4 text-slate-600 font-medium whitespace-pre-wrap">{effectiveRef}</td>
+                                            <tr className={`hover:bg-slate-50/30 transition-colors ${isBad ? 'font-black text-slate-950' : ''}`}>
+                                              <td className={`py-2 px-4 ${isBad ? 'font-black text-slate-950' : 'font-semibold text-slate-800'}`}>{rVal?.displayName || p.displayName || p.name}{rVal?.remarks && <div className="text-[9px] text-slate-500 font-normal italic">Note: {rVal.remarks}</div>}</td>
+                                              <td className={`py-2 px-4 ${isBad ? 'font-black text-slate-950' : 'font-medium text-slate-900'}`}>{valText || '—'}</td>
+                                              <td className={`py-2 px-4 ${isBad ? 'font-black text-slate-950' : 'text-slate-500 font-medium'}`}>{effectiveUnit}</td>
+                                              <td className={`py-2 px-4 whitespace-pre-wrap ${isBad ? 'font-black text-slate-950' : 'text-slate-600 font-medium'}`}>{effectiveRef}</td>
                                             </tr>
                                           </React.Fragment>
                                         );
@@ -838,24 +838,26 @@ export default function SharedModals({
                               </div>
                             )}
 
-                            {(sig || techSig) && (
-                              <div className={`mt-8 pt-4 flex items-end ${techSig ? 'justify-between' : 'justify-end'}`}>
-                                {techSig && (
-                                  <div className="text-center min-w-[160px] space-y-1">
-                                    {techSig.signatureImageUrl && <img src={techSig.signatureImageUrl} alt="Technician Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
-                                    <div className="font-extrabold text-slate-900 text-xs">{techSig.name}</div>
-                                    <div className="text-[10px] text-slate-500 font-semibold">{techSig.designation}</div>
-                                  </div>
-                                )}
-                                {sig && (
-                                  <div className="text-center min-w-[160px] space-y-1">
-                                    {sig.signatureImageUrl && <img src={sig.signatureImageUrl} alt="Doctor Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
-                                    <div className="font-extrabold text-slate-900 text-xs">{sig.name}</div>
-                                    <div className="text-[10px] text-slate-500 font-semibold">{sig.designation}</div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
+                            <div className="mt-8 pt-4 flex items-end justify-between">
+                              {techSig ? (
+                                <div className="text-center min-w-[160px] space-y-1">
+                                  {techSig.signatureImageUrl && <img src={techSig.signatureImageUrl} alt="Technician Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
+                                  <div className="font-extrabold text-slate-900 text-xs">{techSig.name}</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold">{techSig.designation}</div>
+                                </div>
+                              ) : (
+                                <div className="text-center min-w-[160px] space-y-1">
+                                  <div className="font-extrabold text-slate-900 text-xs">Technician</div>
+                                </div>
+                              )}
+                              {sig && (
+                                <div className="text-center min-w-[160px] space-y-1">
+                                  {sig.signatureImageUrl && <img src={sig.signatureImageUrl} alt="Doctor Signature" className="max-h-12 max-w-[150px] object-contain mx-auto mb-1.5" />}
+                                  <div className="font-extrabold text-slate-900 text-xs">{sig.name}</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold">{sig.designation}</div>
+                                </div>
+                              )}
+                            </div>
 
                             <div className="flex items-center justify-center pt-4">
                               <span className="text-[10px] font-bold text-slate-400 tracking-wider">~~~ End of report ~~~</span>

@@ -1086,10 +1086,31 @@ const getRegistrations = async (req, res) => {
     const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
+    const formatLocalYmd = (dt) => {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const day = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const parseLocalDayStart = (str) => {
+      const parts = String(str).split('-').map(Number);
+      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+      }
+      return new Date(str);
+    };
+    const parseLocalDayEnd = (str) => {
+      const parts = String(str).split('-').map(Number);
+      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999);
+      }
+      return new Date(str + 'T23:59:59.999');
+    };
+
     const d = new Date();
-    const todayStr = d.toISOString().slice(0, 10);
+    const todayStr = formatLocalYmd(d);
     d.setDate(d.getDate() + 1);
-    const tomorrowStr = d.toISOString().slice(0, 10);
+    const tomorrowStr = formatLocalYmd(d);
 
     if (filter === 'previous') {
       query.appointmentDate = { $lt: todayStr };
@@ -1101,8 +1122,8 @@ const getRegistrations = async (req, res) => {
       query.consultationStatus = 'completed';
     } else if (fromDate || toDate) {
       query.registrationDate = {};
-      if (fromDate) query.registrationDate.$gte = new Date(fromDate);
-      if (toDate) query.registrationDate.$lte = new Date(toDate + 'T23:59:59.999Z');
+      if (fromDate) query.registrationDate.$gte = parseLocalDayStart(fromDate);
+      if (toDate) query.registrationDate.$lte = parseLocalDayEnd(toDate);
     }
 
     if (uhid) query.uhid = { $regex: uhid.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
