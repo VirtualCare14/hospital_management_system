@@ -690,6 +690,8 @@ const PatientRegistration = () => {
   const [existingPatientData, setExistingPatientData] = useState(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [isExistingPatient, setIsExistingPatient] = useState(false);
+  const [forceNewPatient, setForceNewPatient] = useState(false);
+  const [lastLookedUpMobile, setLastLookedUpMobile] = useState('');
   const [patientDuesData, setPatientDuesData] = useState(null);
   const [showDuesModal, setShowDuesModal] = useState(false);
 
@@ -709,6 +711,17 @@ const PatientRegistration = () => {
     try {
       const { data } = await client.get('/patients/lookup', { params });
       if (data.found && data.patient) {
+        const normalizeName = (s) => (s || '').toLowerCase().replace(/^(mr|mrs|ms|dr|master|miss)\.?\s+/i, '').replace(/[^a-z0-9]/g, '');
+        const typedNorm = normalizeName(patientNameValue);
+        const foundNorm = normalizeName(data.patient.patientName);
+        if (params?.mobile && typedNorm && foundNorm && typedNorm !== foundNorm) {
+          setExistingPatientData(null);
+          setIsExistingPatient(false);
+          setForceNewPatient(true);
+          setPatientDuesData(null);
+          setSlipValidityData(null);
+          return;
+        }
         setExistingPatientData(data.patient);
         setIsExistingPatient(true);
         setSlipValidityData(data.slipValidity || null);
@@ -753,10 +766,16 @@ const PatientRegistration = () => {
 
   useEffect(() => {
     const cleanMobile = (mobileValue || '').replace(/\D/g, '');
-    if (cleanMobile.length === 10 && !isExistingPatient) {
-      performLookup({ mobile: cleanMobile });
+    if (cleanMobile !== lastLookedUpMobile) {
+      setForceNewPatient(false);
+      if (cleanMobile.length === 10 && !isExistingPatient) {
+        setLastLookedUpMobile(cleanMobile);
+        performLookup({ mobile: cleanMobile });
+      } else if (cleanMobile.length < 10) {
+        setLastLookedUpMobile('');
+      }
     }
-  }, [mobileValue, isExistingPatient]);
+  }, [mobileValue]);
 
   // If receptionist changes the name to a different patient/family member, reset existing patient link
   useEffect(() => {
@@ -768,20 +787,26 @@ const PatientRegistration = () => {
         setIsExistingPatient(false);
         setExistingPatientData(null);
         setPatientDuesData(null);
+        setSlipValidityData(null);
+        setForceNewPatient(true);
+        if (selectedDoctorObj) {
+          setValue('opdFee', selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
+        }
       }
     }
   }, [patientNameValue, isExistingPatient, existingPatientData]);
 
   const handleMobileBlur = (e) => {
-    const mobile = e.target.value?.trim();
-    if (mobile && mobile.length === 10 && !isExistingPatient) {
+    const mobile = e.target.value?.trim().replace(/\D/g, '');
+    if (mobile && mobile.length === 10 && !isExistingPatient && !forceNewPatient && mobile !== lastLookedUpMobile) {
+      setLastLookedUpMobile(mobile);
       performLookup({ mobile });
     }
   };
 
   const handleAadhaarBlur = (e) => {
     const aadhaar = e.target.value?.trim();
-    if (aadhaar && aadhaar.length >= 4 && !isExistingPatient) {
+    if (aadhaar && aadhaar.length >= 4 && !isExistingPatient && !forceNewPatient) {
       performLookup({ aadhaar });
     }
   };
@@ -1004,6 +1029,8 @@ const PatientRegistration = () => {
       setSlotsLoading(false);
       setExistingPatientData(null);
       setIsExistingPatient(false);
+      setForceNewPatient(false);
+      setLastLookedUpMobile('');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Registration failed');
     }
@@ -1105,21 +1132,49 @@ const PatientRegistration = () => {
                 {existingPatientData.doctorId?.doctorName && ` • Last Doctor: Dr. ${existingPatientData.doctorId.doctorName}`}
               </p>
             </div>
-            <button
-              type="button"
-              className="text-xs font-extrabold text-green-800 hover:bg-green-100 px-3.5 py-2 rounded-lg transition-colors cursor-pointer border border-green-400 bg-white"
-              onClick={() => {
-                setExistingPatientData(null);
-                setIsExistingPatient(false);
-                setPatientDuesData(null);
-                reset();
-                const today = new Date().toISOString().split('T')[0];
-                setValue('appointmentDate', today);
-                setBookedSlots([]);
-              }}
-            >
-              Register New Patient
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className="text-xs font-extrabold text-orange-700 hover:bg-orange-50 px-3 py-2 rounded-lg transition-colors cursor-pointer border border-orange-300 bg-white"
+                onClick={() => {
+                  const keepMobile = mobileValue || existingPatientData?.mobile || '';
+                  setExistingPatientData(null);
+                  setIsExistingPatient(false);
+                  setPatientDuesData(null);
+                  setSlipValidityData(null);
+                  setForceNewPatient(true);
+                  setLastLookedUpMobile((keepMobile || '').replace(/\D/g, ''));
+                  setValue('patientName', '');
+                  setValue('aadhaar', '');
+                  setValue('age', '');
+                  setValue('gender', 'Male');
+                  setValue('address', '');
+                  if (selectedDoctorObj) {
+                    setValue('opdFee', selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
+                  }
+                }}
+              >
+                New Patient (Same Phone)
+              </button>
+              <button
+                type="button"
+                className="text-xs font-extrabold text-green-800 hover:bg-green-100 px-3.5 py-2 rounded-lg transition-colors cursor-pointer border border-green-400 bg-white"
+                onClick={() => {
+                  setExistingPatientData(null);
+                  setIsExistingPatient(false);
+                  setForceNewPatient(false);
+                  setLastLookedUpMobile('');
+                  setPatientDuesData(null);
+                  setSlipValidityData(null);
+                  reset();
+                  const today = new Date().toISOString().split('T')[0];
+                  setValue('appointmentDate', today);
+                  setBookedSlots([]);
+                }}
+              >
+                Register New Patient
+              </button>
+            </div>
           </div>
         )}
 

@@ -587,10 +587,10 @@ export default function ServiceSelector({ selectedServices, onToggleService, onR
                 </div>
               </div>
 
-              {/* Input Area & Payment Inputs Row */}
+              {/* Input Area */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                {/* Left (Cols 1-8): Auto-suggest Multi-Select Text Box */}
-                <div className="md:col-span-8 space-y-2">
+                {/* Full-width: Auto-suggest Multi-Select Text Box */}
+                <div className="md:col-span-12 space-y-2">
                   <div className="relative">
                     <div 
                       className={`min-h-[70px] w-full p-2.5 bg-white border border-slate-300 rounded-lg flex flex-wrap gap-1.5 items-center cursor-text focus-within:border-orange-500 focus-within:ring-1 focus-within:ring-orange-500 test-search-box-${catId}`}
@@ -725,40 +725,6 @@ export default function ServiceSelector({ selectedServices, onToggleService, onR
                       <span>Total: Rs. {boxTotal}</span>
                       <span>Due: Rs. {boxDue}</span>
                     </div>
-                  </div>
-                </div>
-
-                {/* Right (Cols 9-12): Paid & Discount Input Fields with Labels directly above */}
-                <div className="md:col-span-4 grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">* Paid</label>
-                    <input
-                      type="number"
-                      value={displayPaid}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value) || 0;
-                        setBoxPayments(prev => ({
-                          ...prev,
-                          [catId]: { ...prev[catId], paid: val, isManual: true }
-                        }));
-                      }}
-                      className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 text-center focus:border-orange-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">* Discount</label>
-                    <input
-                      type="number"
-                      value={currentPayment.discount}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value) || 0;
-                        setBoxPayments(prev => ({
-                          ...prev,
-                          [catId]: { ...prev[catId], discount: val }
-                        }));
-                      }}
-                      className="w-full h-10 px-3 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 text-center focus:border-orange-500 outline-none"
-                    />
                   </div>
                 </div>
               </div>
