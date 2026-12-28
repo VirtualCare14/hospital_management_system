@@ -8,6 +8,14 @@ const tenantFilter = (req, query = {}) => (
   req.user.hospitalId ? { ...query, hospitalId: req.user.hospitalId } : query
 );
 
+const inventoryIdentityRegex = (value) => {
+  const normalized = String(value || '').trim().replace(/\s+/g, ' ');
+  const escaped = normalized.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+  return new RegExp(`^${escaped.replace(/ /g, '\\s+')}$`, 'i');
+};
+
+const escapeRegex = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const saveOrUpdateInventoryItem = async ({
   hospitalId,
   uploadedBy,
@@ -17,13 +25,14 @@ const saveOrUpdateInventoryItem = async ({
   isExcelImport = false
 }) => {
   const sNo = parseInt(itemData.sNo) || 0;
-  const itemName = String(itemData.itemName || '').trim();
+  const itemName = String(itemData.itemName || '').trim().replace(/\s+/g, ' ');
   const description = String(itemData.description || '').trim();
   const dosageForm = String(itemData.dosageForm || '').trim();
+  const saltComposition = String(itemData.saltComposition || '').trim();
   const packType = String(itemData.packType || '').trim();
   const unitsPerPack = parseInt(itemData.unitsPerPack) || 1;
   const quantityPacks = parseInt(itemData.quantityPacks) || 0;
-  const batch = String(itemData.batch || '').trim();
+  const batch = String(itemData.batch || '').trim().replace(/\s+/g, ' ');
   const sgst = parseFloat(itemData.sgst) || 0;
   const cgst = parseFloat(itemData.cgst) || 0;
   const rateExGst = parseFloat(itemData.rateExGst) || 0;
@@ -46,13 +55,13 @@ const saveOrUpdateInventoryItem = async ({
 
   const existingMedicine = await PharmacyInventory.findOne({
     hospitalId,
-    itemName: { $regex: new RegExp('^' + itemName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + '$', 'i') }
+    itemName: { $regex: inventoryIdentityRegex(itemName) }
   });
 
   const existing = await PharmacyInventory.findOne({
     hospitalId,
-    itemName: { $regex: new RegExp('^' + itemName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + '$', 'i') },
-    batch: { $regex: new RegExp('^' + batch.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + '$', 'i') }
+    itemName: { $regex: inventoryIdentityRegex(itemName) },
+    batch: { $regex: inventoryIdentityRegex(batch) }
   });
 
   const additionalUnits = quantityPacks * unitsPerPack;
@@ -69,6 +78,7 @@ const saveOrUpdateInventoryItem = async ({
     existing.sNo = sNo || existing.sNo;
     existing.description = description || existing.description;
     existing.dosageForm = dosageForm || existing.dosageForm;
+    existing.saltComposition = saltComposition || existing.saltComposition;
     existing.packType = packType || existing.packType;
     existing.unitsPerPack = unitsPerPack || existing.unitsPerPack;
     existing.rateExGst = rateExGst;
@@ -125,6 +135,7 @@ const saveOrUpdateInventoryItem = async ({
       itemName,
       description: finalDescription,
       dosageForm: finalDosageForm,
+      saltComposition,
       packType: finalPackType,
       unitsPerPack: finalUnitsPerPack,
       quantityPacks,
@@ -224,9 +235,11 @@ const getInventory = async (req, res) => {
 
     // Apply Search
     if (search) {
+      const searchRegex = escapeRegex(search);
       query.$or = [
-        { itemName: { $regex: search, $options: 'i' } },
-        { batch: { $regex: search, $options: 'i' } }
+        { itemName: { $regex: searchRegex, $options: 'i' } },
+        { batch: { $regex: searchRegex, $options: 'i' } },
+        { saltComposition: { $regex: searchRegex, $options: 'i' } }
       ];
     }
 
@@ -524,6 +537,32 @@ const deleteInventoryItem = async (req, res) => {
   }
 };
 
+// @desc    Clear all pharmacy stock for the authenticated hospital
+// @route   DELETE /api/pharmacy/inventory
+// @access  Private
+const deleteAllInventory = async (req, res) => {
+  try {
+    if (!req.user.hospitalId) {
+      return res.status(400).json({ message: 'Hospital context is required.' });
+    }
+    if (!['admin', 'superadmin'].includes(String(req.user.role || '').toLowerCase())) {
+      return res.status(403).json({ message: 'Only a hospital administrator can clear all pharmacy stock.' });
+    }
+    if (req.body?.confirmation !== 'DELETE_ALL_STOCK') {
+      return res.status(400).json({ message: 'Explicit stock deletion confirmation is required.' });
+    }
+
+    const result = await PharmacyInventory.deleteMany({ hospitalId: req.user.hospitalId });
+    res.status(200).json({
+      message: 'Pharmacy stock cleared successfully.',
+      deletedCount: result.deletedCount || 0
+    });
+  } catch (error) {
+    console.error('Delete All Pharmacy Inventory Error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // @desc    Create a new pharmacy inventory item
 // @route   POST /api/pharmacy/inventory
 // @access  Private
@@ -581,6 +620,7 @@ module.exports = {
   getOutOfStockMedicines,
   updateInventoryItem,
   deleteInventoryItem,
+  deleteAllInventory,
   createInventoryItem,
   getUploadHistory
 };

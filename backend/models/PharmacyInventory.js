@@ -25,6 +25,11 @@ const pharmacyInventorySchema = new mongoose.Schema({
     trim: true,
     default: ''
   },
+  saltComposition: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   packType: {
     type: String,
     trim: true,
