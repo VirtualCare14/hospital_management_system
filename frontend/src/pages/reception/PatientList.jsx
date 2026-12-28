@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import client from '../../api/client';
 import { useHeader } from '../../context/HeaderContext';
 import PatientReceipt from '../../components/PatientReceipt';
+import LabBillReceipt from '../../components/LabBillReceipt';
 import SkeletonTable from '../../components/Skeleton/SkeletonTable';
 import { formatUhid } from '../../utils/uhid';
 import { openPdfPrintWindow } from '../../utils/pdfUtils';
@@ -238,6 +239,7 @@ const PatientList = () => {
   // Receipt
   const [patientDetails, setPatientDetails] = useState(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  const [labBillReceiptData, setLabBillReceiptData] = useState(null);
   const receiptRef = useRef(null);
 
   // Refund modal & processing states
@@ -526,6 +528,11 @@ const PatientList = () => {
           ? { ...reg.doctorId, doctorName: reg.doctorName || reg.doctorId?.doctorName || reg.doctorId?.username }
           : { doctorName: reg.doctorName, username: reg.doctorName, opdFees: reg.opdFee || data.opdFee },
         department: reg.department || data.department,
+        visitType: reg.visitType || data.visitType,
+        investigations: reg.investigations || [],
+        labBillData: reg.labBillData || null,
+        age: reg.age ?? data.age,
+        dob: reg.dob || data.dob,
         registrationNumber: reg.registrationNumber || data.registrationNumber,
         appointmentNumber: reg.appointmentNumber || data.appointmentNumber,
         appointmentDate: reg.appointmentDate || data.appointmentDate,
@@ -554,6 +561,76 @@ const PatientList = () => {
     } catch (error) {
       toast.error('Error loading patient documents');
     }
+  };
+
+  const handleOpenLabBillPrint = async (target) => {
+    if (!target) return;
+    let lb = target.labBillData || null;
+    if (!lb || !Array.isArray(lb.tests) || lb.tests.length === 0) {
+      try {
+        const q = target.billNumber || target.uhid || target.mobile || '';
+        if (q) {
+          const { data } = await client.get(`/lab/bills?q=${encodeURIComponent(q)}`);
+          const billsList = Array.isArray(data) ? data : (data?.bills || []);
+          const matched = billsList.find(b =>
+            (target.billNumber && (b.billNo === target.billNumber || b.labId === target.billNumber)) ||
+            (target.uhid && b.patientId?.uhid === target.uhid)
+          ) || billsList[0];
+          if (matched) {
+            const rawTests = Array.isArray(matched.tests) ? matched.tests : [];
+            lb = {
+              billNo: matched.billNo || matched.labId || target.billNumber,
+              tests: rawTests.map((t, idx) => ({
+                sno: idx + 1,
+                name: typeof t === 'string' ? t : (t.testName || t.title || t.name || 'Investigation'),
+                amount: Number(t.finalPrice ?? t.price ?? t.amount ?? 0)
+              })),
+              totalAmount: Number(matched.grandTotal ?? matched.totalAmount ?? target.netOpdFee ?? 0),
+              amountPaid: Number(matched.amountPaid ?? matched.grandTotal ?? matched.totalAmount ?? target.netOpdFee ?? 0),
+              balanceDue: Number(matched.dueAmount ?? 0),
+              paymentMode: matched.paymentMode || target.paymentMode || 'Cash',
+              referredBy: matched.referredBy || target.doctorName || 'Self',
+              receivedBy: matched.receivedByName || matched.createdByName || '',
+              billDate: matched.createdAt || target.registrationDate
+            };
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
+    let ageVal = target.age;
+    if ((ageVal === undefined || ageVal === null || ageVal === '') && target.dob) {
+      const bYear = new Date(target.dob).getFullYear();
+      const calc = new Date().getFullYear() - bYear;
+      if (calc >= 0 && calc <= 150) ageVal = calc;
+    }
+    const gChar = String(target.gender || 'M').trim().charAt(0).toUpperCase() || 'M';
+    const ageSex = `${ageVal !== undefined && ageVal !== null && ageVal !== '' ? ageVal : '-'} YRS / ${gChar}`;
+
+    const billDt = lb?.billDate ? new Date(lb.billDate) : (target.registrationDate ? new Date(target.registrationDate) : new Date());
+    const fallbackTests = Array.isArray(target.investigations) && target.investigations.length > 0
+      ? target.investigations.map((name, idx) => ({ sno: idx + 1, name, amount: idx === 0 ? Number(target.netOpdFee || target.labFee || 0) : 0 }))
+      : [{ sno: 1, name: 'Laboratory Investigations', amount: Number(target.netOpdFee || target.labFee || 0) }];
+
+    const totalAmt = Number(lb?.totalAmount ?? target.netOpdFee ?? target.labFee ?? 0);
+    setLabBillReceiptData({
+      billNo: lb?.billNo || target.billNumber || target.registrationNumber || 'LAB',
+      categoryBadge: 'LAB',
+      patientName: target.patientName || 'Patient',
+      ageSex,
+      mobileNumber: target.mobile || '-',
+      referredBy: lb?.referredBy || target.doctorName || 'Self',
+      date: billDt.toLocaleDateString('en-GB'),
+      time: billDt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
+      receivedBy: lb?.receivedBy || '',
+      paymentMode: lb?.paymentMode || target.paymentMode || 'Cash',
+      investigations: (lb?.tests && lb.tests.length > 0) ? lb.tests : fallbackTests,
+      totalAmount: totalAmt,
+      amountPaid: Number(lb?.amountPaid ?? totalAmt),
+      balanceDue: Number(lb?.balanceDue ?? 0)
+    });
   };
 
   const handleOpenRefundModal = (reg) => {
@@ -1197,6 +1274,18 @@ const PatientList = () => {
                           >
                             <Printer className="h-3.5 w-3.5 text-green-600" /> Print Documents
                           </button>
+                          {(reg.visitType === 'Lab' || reg.department === 'Laboratory' || (reg.department && reg.department.toLowerCase().includes('lab')) || reg.labBillData) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                handleOpenLabBillPrint(reg);
+                              }}
+                              className="w-full px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-emerald-600" /> Print Lab Bill
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -2139,6 +2228,15 @@ const PatientList = () => {
                 >
                   <Printer className="h-3.5 w-3.5 text-indigo-600" /> Print Prescription
                 </button>
+                {(patientDetails.visitType === 'Lab' || patientDetails.department === 'Laboratory' || (patientDetails.department && patientDetails.department.toLowerCase().includes('lab')) || patientDetails.labBillData) && (
+                  <button
+                    type="button"
+                    className="btn cursor-pointer flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5"
+                    onClick={() => handleOpenLabBillPrint(patientDetails)}
+                  >
+                    <Printer className="h-3.5 w-3.5" /> Print Lab Bill
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn cursor-pointer flex items-center gap-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5"
@@ -2226,6 +2324,14 @@ const PatientList = () => {
             </div>
           </div>
         </div>
+      )}
+      {/* Lab Bill Receipt Modal */}
+      {labBillReceiptData && (
+        <LabBillReceipt
+          billData={labBillReceiptData}
+          hospitalSettings={hospitalSettings}
+          onClose={() => setLabBillReceiptData(null)}
+        />
       )}
     </>
   );
