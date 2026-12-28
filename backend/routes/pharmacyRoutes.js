@@ -12,6 +12,7 @@ const {
   getOutOfStockMedicines,
   updateInventoryItem,
   deleteInventoryItem,
+  deleteAllInventory,
   createInventoryItem,
   getUploadHistory
 } = require('../controllers/pharmacyInventoryController');
@@ -80,6 +81,7 @@ router.get('/inventory/out-of-stock', authMiddleware, getOutOfStockMedicines);
 router.post('/inventory', authMiddleware, createInventoryItem);
 router.put('/inventory/:id', authMiddleware, updateInventoryItem);
 router.delete('/inventory/:id', authMiddleware, deleteInventoryItem);
+router.delete('/inventory', authMiddleware, deleteAllInventory);
 
 // Phase 2 Doctor-to-Pharmacy Request Routes
 router.get('/requests', authMiddleware, getRequests);
