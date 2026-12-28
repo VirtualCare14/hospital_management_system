@@ -1996,15 +1996,19 @@ Clinical Interpretation:
       ? (signatories.find(s => s._id === activeTechId) || (reportData.report?.technicianId && typeof reportData.report.technicianId === 'object' && reportData.report.technicianId.name ? reportData.report.technicianId : null))
       : null;
 
-    const signatoryHtml = (reportSignatory || reportTechnician) ? `
-      <div class="signatory-box" style="display: flex; justify-content: ${reportTechnician ? 'space-between' : 'flex-end'}; align-items: flex-end; margin-top: 36px; padding-top: 16px; font-size: 11px; page-break-inside: avoid; break-inside: avoid; clear: both;">
+    const signatoryHtml = `
+      <div class="signatory-box" style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: auto; padding-top: 24px; font-size: 11px; page-break-inside: avoid; break-inside: avoid; clear: both; width: 100%;">
         ${reportTechnician ? `
           <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
             ${reportTechnician.signatureImageUrl ? `<img class="signature-img" src="${reportTechnician.signatureImageUrl}" style="max-height: 48px; max-width: 150px; object-fit: contain; margin-bottom: 6px; display: block; margin-left: auto; margin-right: auto;" />` : ''}
             <b style="font-size: 11px; color: #0f172a; display: block;">${reportTechnician.name}</b>
             <span style="font-size: 10px; color: #475569; display: block; margin-top: 2px;">${reportTechnician.designation}</span>
           </div>
-        ` : ''}
+        ` : `
+          <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
+            <b style="font-size: 11px; color: #0f172a; display: block;">Technician</b>
+          </div>
+        `}
         ${reportSignatory ? `
           <div style="display: inline-block; text-align: center; min-width: 160px; padding-top: 4px;">
             ${reportSignatory.signatureImageUrl ? `<img class="signature-img" src="${reportSignatory.signatureImageUrl}" style="max-height: 48px; max-width: 150px; object-fit: contain; margin-bottom: 6px; display: block; margin-left: auto; margin-right: auto;" />` : ''}
@@ -2013,7 +2017,7 @@ Clinical Interpretation:
           </div>
         ` : ''}
       </div>
-    ` : '';
+    `;
 
     // Build pages HTML - ONE PAGE PER LAB TEST SEPARATELY!
     let allPagesHtml = '';
@@ -2119,17 +2123,17 @@ Clinical Interpretation:
 
           rowsHtml += `
             <tr style="border-bottom: 1px solid #f1f5f9;">
-              <td style="padding: 6px 16px; font-weight: 600; color: #1e293b;">
+              <td style="padding: 6px 16px; font-weight: ${isAbnormal ? '800' : '600'}; color: ${isAbnormal ? '#0f172a' : '#1e293b'};">
                 ${existingParam?.displayName || p.displayName || p.name}
                 ${pRemark ? `<div style="font-size: 9px; color: #64748b; font-style: italic; font-weight: normal; margin-top: 2px;">Note: ${pRemark}</div>` : ''}
               </td>
-              <td style="padding: 6px 16px; font-weight: 800; color: ${isAbnormal ? '#dc2626' : '#0f172a'};">
+              <td style="padding: 6px 16px; font-weight: ${isAbnormal ? '800' : '500'}; color: #0f172a;">
                 ${pVal || '—'}
               </td>
-              <td style="padding: 6px 16px; color: #64748b;">
+              <td style="padding: 6px 16px; font-weight: ${isAbnormal ? '800' : '400'}; color: ${isAbnormal ? '#0f172a' : '#64748b'};">
                 ${existingParam?.unit || p.unit || '—'}
               </td>
-              <td style="padding: 6px 16px; color: #64748b;">
+              <td style="padding: 6px 16px; font-weight: ${isAbnormal ? '800' : '400'}; color: ${isAbnormal ? '#0f172a' : '#64748b'};">
                 ${refDisplay}
               </td>
             </tr>
@@ -2218,11 +2222,11 @@ Clinical Interpretation:
                       </div>
                     ` : ''}
 
-                    ${signatoryHtml}
                   </td>
                 </tr>
               </tbody>
             </table>
+            ${signatoryHtml}
           </div>
         </div>
       `;
@@ -2255,12 +2259,15 @@ Clinical Interpretation:
               break-after: auto !important;
             }
             .container {
+              min-height: 297mm;
+              display: flex;
+              flex-direction: column;
               padding: ${isCustomBgPrint
         ? `${customHeaderMm}mm ${customRightMm}mm ${customFooterMm}mm ${customLeftMm}mm`
         : activeLhMode === 'preprinted' && hasCustomDims
           ? `10px ${customRightMm}mm ${customFooterMm}mm ${customLeftMm}mm`
           : '10px 24px 24px 24px'};
-              padding-bottom: ${isCustomBgPrint || (activeLhMode === 'preprinted' && hasCustomDims) ? `${customFooterMm}mm` : (activeLhMode === 'preprinted' || activeLhMode === 'photo' ? `${lhFooterCm}cm` : '10px')};
+              padding-bottom: ${isCustomBgPrint || (activeLhMode === 'preprinted' && hasCustomDims) ? `${customFooterMm}mm` : (activeLhMode === 'preprinted' || activeLhMode === 'photo' ? `${lhFooterCm}cm` : '24px')};
               max-width: ${isCustomBgPrint ? 'none' : '800px'};
               margin: 0 auto;
               box-sizing: border-box;

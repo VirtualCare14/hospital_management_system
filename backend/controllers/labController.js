@@ -1796,13 +1796,14 @@ const deleteTest = async (req, res) => {
 
 const updateTestPrice = async (req, res) => {
   try {
-    const { testName, title, category, price, testId } = req.body;
+    const { testName, title, newTitle, category, price, testId } = req.body;
     const newPrice = Number(price);
     if (isNaN(newPrice) || newPrice < 0) {
       return res.status(400).json({ message: 'Valid positive price is required' });
     }
     const normalizedCategory = String(category || 'LAB').trim().toUpperCase();
     const normalizedTitle = String(title || testName || '').trim();
+    const cleanNewTitle = String(newTitle || '').trim();
 
     if (!normalizedTitle) {
       return res.status(400).json({ message: 'Test title or name is required' });
@@ -1814,13 +1815,21 @@ const updateTestPrice = async (req, res) => {
     }
 
     if (!testDoc) {
-      testDoc = await LabTest.findOne(testMasterReadQuery(req, {
+      const categoryClause = req.body.category
+        ? {
+            $or: [
+              { categoryKey: normalizeKey(normalizedCategory) },
+              { category: { $regex: `^${escapeRegex(normalizedCategory)}$`, $options: 'i' } }
+            ]
+          }
+        : {};
+      testDoc = await LabTest.findOne(testMasterReadQuery(req, combineAnd(categoryClause, {
         $or: [
           { testKey: normalizeKey(normalizedTitle) },
           { title: { $regex: `^${escapeRegex(normalizedTitle)}$`, $options: 'i' } },
           { test: { $regex: `^${escapeRegex(normalizedTitle)}$`, $options: 'i' } }
         ]
-      }));
+      })));
     }
 
     if (testDoc) {
@@ -1835,30 +1844,41 @@ const updateTestPrice = async (req, res) => {
         });
 
         if (tenantCopy) {
+          if (cleanNewTitle) {
+            tenantCopy.title = cleanNewTitle;
+            tenantCopy.test = cleanNewTitle;
+            tenantCopy.testKey = normalizeKey(cleanNewTitle);
+          }
           tenantCopy.basePrice = newPrice;
           tenantCopy.totalAmount = newPrice;
           await tenantCopy.save();
-          return res.json({ message: 'Price updated successfully in master', test: tenantCopy });
+          return res.json({ message: 'Test updated successfully in master', test: tenantCopy });
         } else {
+          const resolvedTitle = cleanNewTitle || testDoc.title || normalizedTitle;
           const newTest = await LabTest.create({
             hospitalId: req.user.hospitalId,
             category: testDoc.category || normalizedCategory,
             categoryKey: normalizeKey(testDoc.category || normalizedCategory),
-            test: testDoc.test || normalizedTitle,
-            testKey: testDoc.testKey || normalizeKey(normalizedTitle),
-            title: testDoc.title || normalizedTitle,
+            test: resolvedTitle,
+            testKey: normalizeKey(resolvedTitle),
+            title: resolvedTitle,
             basePrice: newPrice,
             totalAmount: newPrice,
             parameters: testDoc.parameters || [],
             status: 'Active'
           });
-          return res.json({ message: 'Price updated successfully in master', test: newTest });
+          return res.json({ message: 'Test updated successfully in master', test: newTest });
         }
       } else {
+        if (cleanNewTitle) {
+          testDoc.title = cleanNewTitle;
+          testDoc.test = cleanNewTitle;
+          testDoc.testKey = normalizeKey(cleanNewTitle);
+        }
         testDoc.basePrice = newPrice;
         testDoc.totalAmount = newPrice;
         await testDoc.save();
-        return res.json({ message: 'Price updated successfully in master', test: testDoc });
+        return res.json({ message: 'Test updated successfully in master', test: testDoc });
       }
     } else {
       // Create new test entry in test master
