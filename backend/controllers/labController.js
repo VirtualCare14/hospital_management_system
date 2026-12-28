@@ -15,6 +15,7 @@ const LabBill = require('../models/LabBill');
 const Billing = require('../models/Billing');
 const LabPackage = require('../models/LabPackage');
 const IpdAdmission = require('../models/IpdAdmission');
+const Hospital = require('../models/Hospital');
 const {
   DIAGNOSIS_CATEGORY_NAME,
   DIAGNOSIS_SYSTEM_KEY,
@@ -66,9 +67,21 @@ const sampleToLegacyStatus = {
   Closed: 'completed'
 };
 
-const tenantQuery = (req, extra = {}) => (
-  req.user.hospitalId ? { ...extra, hospitalId: req.user.hospitalId } : extra
-);
+const resolveTargetHospitalId = (req) => {
+  const role = String(req.user?.role || '').toLowerCase();
+  if (['admin', 'superadmin', 'lab_admin', 'labadmin'].includes(role)) {
+    const overrideId = req.query?.hospitalId || req.body?.hospitalId || req.headers?.['x-hospital-id'];
+    if (overrideId && mongoose.Types.ObjectId.isValid(overrideId)) {
+      return overrideId;
+    }
+  }
+  return req.user?.hospitalId || null;
+};
+
+const tenantQuery = (req, extra = {}) => {
+  const hid = resolveTargetHospitalId(req);
+  return hid ? { ...extra, hospitalId: hid } : extra;
+};
 
 const combineAnd = (...clauses) => {
   const active = clauses.filter((clause) => clause && Object.keys(clause).length);
@@ -77,14 +90,15 @@ const combineAnd = (...clauses) => {
   return { $and: active };
 };
 
-const testMasterReadQuery = (req, extra = {}) => (
-  req.user.hospitalId
+const testMasterReadQuery = (req, extra = {}) => {
+  const hid = resolveTargetHospitalId(req);
+  return hid
     ? combineAnd(
-      { $or: [{ hospitalId: req.user.hospitalId }, { hospitalId: null }, { hospitalId: { $exists: false } }] },
+      { $or: [{ hospitalId: hid }, { hospitalId: null }, { hospitalId: { $exists: false } }] },
       extra
     )
-    : extra
-);
+    : extra;
+};
 
 const hospitalReadScope = (hospitalId) => (
   hospitalId
@@ -141,9 +155,10 @@ const findDiagnosisTestForRequest = async (req, request) => {
 const ensureCategory = async (req, name) => {
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
+  const targetHid = resolveTargetHospitalId(req);
   return LabTestCategory.findOneAndUpdate(
     tenantQuery(req, { nameKey: normalizeKey(trimmed) }),
-    { $setOnInsert: { hospitalId: req.user.hospitalId, name: trimmed, nameKey: normalizeKey(trimmed), status: 'Active' } },
+    { $setOnInsert: { hospitalId: targetHid, name: trimmed, nameKey: normalizeKey(trimmed), status: 'Active' } },
     { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
   );
 };
@@ -154,7 +169,7 @@ const provisionedHospitals = new Set();
 // predefined diagnosis test names configured, plus global standard lab test templates if not yet in DB.
 const provisionStandardTemplatesForHospital = async (req) => {
   try {
-    const hospitalId = req.user?.hospitalId || null;
+    const hospitalId = resolveTargetHospitalId(req);
 
     await ensureSystemCategoryForHospital(hospitalId);
     for (const testName of DIAGNOSIS_TESTS) {
@@ -1541,7 +1556,8 @@ const listTests = async (req, res) => {
   const tests = await LabTest.find(query).sort({ category: 1, test: 1, title: 1 });
 
   const tenantMap = new Map();
-  const userHospitalId = req.user?.hospitalId ? String(req.user.hospitalId) : null;
+  const resolvedHid = resolveTargetHospitalId(req);
+  const userHospitalId = resolvedHid ? String(resolvedHid) : null;
 
   tests.forEach((t) => {
     const rawName = t.title || t.test || t.testKey || '';
@@ -1621,7 +1637,7 @@ const saveTestCategory = async (req, res) => {
   // The Diagnosis category is a system category. Make sure it is always
   // available and never duplicated.
   if (normalizeKey(name) === normalizeKey(DIAGNOSIS_CATEGORY_NAME)) {
-    const category = await ensureSystemCategoryForHospital(req.user.hospitalId || null);
+    const category = await ensureSystemCategoryForHospital(resolveTargetHospitalId(req));
     return res.status(200).json(category);
   }
 
@@ -1667,7 +1683,7 @@ const saveTest = async (req, res) => {
     }
   }
 
-  const targetHospitalId = req.user?.hospitalId || null;
+  const targetHospitalId = resolveTargetHospitalId(req);
   const dupFilter = {
     hospitalId: targetHospitalId,
     $and: [
@@ -1704,7 +1720,7 @@ const saveTest = async (req, res) => {
   await ensureCategory(req, category);
   const billing = calculateBilling({ basePrice: body.basePrice, taxPercentage: body.taxPercentage });
   const payload = {
-    hospitalId: req.user.hospitalId,
+    hospitalId: targetHospitalId,
     category,
     categoryKey: normalizeKey(category),
     test: testName,
@@ -1715,6 +1731,7 @@ const saveTest = async (req, res) => {
     description: body.description || '',
     notes: body.notes || body.interpretation || '',
     interpretation: body.interpretation !== undefined ? body.interpretation : (body.notes || ''),
+    customSections: Array.isArray(body.customSections) ? body.customSections : [],
     basePrice: body.basePrice !== undefined ? Number(body.basePrice) : billing.baseAmount,
     taxPercentage: billing.taxPercentage,
     totalAmount: body.totalAmount !== undefined ? Number(body.totalAmount) : (body.basePrice !== undefined ? Number(body.basePrice) : billing.totalAmount),
@@ -1728,11 +1745,11 @@ const saveTest = async (req, res) => {
 
   let test;
   if (req.params.id && existing) {
-    if (req.user.hospitalId) {
+    if (targetHospitalId) {
       // If the template belongs to system (null) or a different hospital, perform tenant copy-on-write
-      if (!existing.hospitalId || String(existing.hospitalId) !== String(req.user.hospitalId)) {
+      if (!existing.hospitalId || String(existing.hospitalId) !== String(targetHospitalId)) {
         let tenantCopy = await LabTest.findOne({
-          hospitalId: req.user.hospitalId,
+          hospitalId: targetHospitalId,
           categoryKey: existing.categoryKey,
           testKey: existing.testKey
         });
@@ -2006,7 +2023,7 @@ const saveReportDraft = async (req, res) => {
       return res.status(400).json({ message: 'Report is generated and locked. Ask an admin to unlock it.' });
     }
 
-    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
@@ -2029,6 +2046,7 @@ const saveReportDraft = async (req, res) => {
       remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
       adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
       interpretationLabel: interpretationLabel !== undefined ? interpretationLabel : request.report?.interpretationLabel,
+      customSections: customSections !== undefined ? customSections : request.report?.customSections,
       parameters: parameters !== undefined ? parameters : request.report?.parameters,
       dynamicFields: isDiagnosis
         ? (dynamicFields !== undefined ? dynamicFields : request.report?.dynamicFields)
@@ -2082,7 +2100,7 @@ const generateReport = async (req, res) => {
       }
     }
 
-    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
@@ -2147,6 +2165,7 @@ const generateReport = async (req, res) => {
       remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
       adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
       interpretationLabel: interpretationLabel !== undefined ? interpretationLabel : request.report?.interpretationLabel,
+      customSections: customSections !== undefined ? customSections : request.report?.customSections,
       parameters: isDiagnosis ? resolvedParameters : resolvedParameters,
       dynamicFields: isDiagnosis ? resolvedDynamicFields : request.report?.dynamicFields,
       dynamicTemplateId: isDiagnosis ? resolvedTemplate?._id : request.report?.dynamicTemplateId,
@@ -2456,7 +2475,7 @@ const createDirectLabRequest = async (req, res) => {
     let expandedTestList = [];
     let itemizedEntries = [];
     let baseTotal = 0;
-    const targetHospitalId = req.user?.hospitalId || null;
+    const targetHospitalId = resolveTargetHospitalId(req);
 
     for (const testName of testList) {
       const pkgFilter = {
@@ -3175,8 +3194,31 @@ const deletePackage = async (req, res) => {
   }
 };
 
+const listHospitalsForLabAdmin = async (req, res) => {
+  try {
+    const role = String(req.user?.role || '').toLowerCase();
+    if (['admin', 'superadmin', 'lab_admin', 'labadmin'].includes(role)) {
+      const hospitals = await Hospital.find({ isActive: { $ne: false } })
+        .select('name loginId code isActive')
+        .sort({ name: 1 })
+        .lean();
+      return res.json({ hospitals });
+    }
+    if (req.user?.hospitalId) {
+      const h = await Hospital.findById(req.user.hospitalId)
+        .select('name loginId code isActive')
+        .lean();
+      return res.json({ hospitals: h ? [h] : [] });
+    }
+    return res.json({ hospitals: [] });
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Failed to load hospitals' });
+  }
+};
+
 module.exports = {
   STATUS_FLOW,
+  listHospitalsForLabAdmin,
   SAMPLE_FLOW,
   REPORT_FLOW,
   uploadCloudinaryImage,

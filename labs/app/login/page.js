@@ -29,7 +29,12 @@ function LoginForm() {
       if (typeof window !== 'undefined' && window.location.search.includes('token=')) {
         window.history.replaceState({}, '', window.location.pathname);
       }
-      router.replace('/dashboard');
+      const role = String(user?.role || '').toLowerCase();
+      if (role === 'lab_admin' || role === 'labadmin') {
+        router.replace('/admin');
+      } else {
+        router.replace('/dashboard');
+      }
     }
   }, [isAuthenticated, router, user]);
 
