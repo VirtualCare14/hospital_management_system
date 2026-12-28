@@ -1372,11 +1372,17 @@ const getRegistrations = async (req, res) => {
             const amt = foundBill.grandTotal !== undefined ? foundBill.grandTotal : (foundBill.totalAmount !== undefined ? foundBill.totalAmount : (foundBill.amountPaid || 0));
             const gross = foundBill.subtotal !== undefined ? foundBill.subtotal : (foundBill.baseAmount || amt);
             const resolvedBillNo = foundBill.billNo || foundBill.invoiceNo || foundBill.labId || null;
+            const investigations = Array.isArray(foundBill.tests) && foundBill.tests.length > 0
+              ? foundBill.tests.map(t => (typeof t === 'string' ? t : (t.testName || t.title || t.name || ''))).filter(Boolean)
+              : (Array.isArray(foundBill.items) && foundBill.items.length > 0
+                ? foundBill.items.map(i => (typeof i === 'string' ? i : (i.itemName || i.name || i.description || ''))).filter(Boolean)
+                : []);
             labBillLookup[vKey] = {
               netFee: amt,
               grossFee: gross,
               billNumber: resolvedBillNo,
-              paymentMode: foundBill.paymentMode || null
+              paymentMode: foundBill.paymentMode || null,
+              investigations
             };
 
             // Auto-heal legacy lab visits with 0 net fee in database
@@ -1462,6 +1468,7 @@ const getRegistrations = async (req, res) => {
         department: isLab
           ? 'Laboratory'
           : (v.department || (v.visitType === 'Emergency' ? 'Emergency' : 'General')),
+        investigations: isLab ? (labInfo?.investigations || []) : [],
         appointmentDate: v.appointmentDate,
         slot: v.slot,
         appointmentNumber: v.appointmentNumber,

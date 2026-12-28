@@ -266,7 +266,8 @@ const PatientRegistration = () => {
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     defaultValues: {
-      referralSource: 'Walk-in'
+      referralSource: 'Walk-in',
+      department: 'OPD'
     }
   });
   const department = watch('department');
@@ -432,6 +433,13 @@ const PatientRegistration = () => {
       const { data } = await client.get('/admin/departments');
       const activeDepts = (data || []).filter((dept) => dept.isActive);
       setDepartments(activeDepts);
+      const opdDept = activeDepts.find((d) => d.departmentName?.trim().toLowerCase() === 'opd');
+      if (!paramDept && opdDept) {
+        const curDept = watch('department');
+        if (!curDept || curDept.trim().toLowerCase() === 'opd') {
+          setValue('department', opdDept.departmentName);
+        }
+      }
       return activeDepts;
     } catch (err) {
       console.warn('Failed to load departments:', err.message);
@@ -985,6 +993,8 @@ const PatientRegistration = () => {
       const today = new Date().toISOString().split('T')[0];
       setValue('appointmentDate', today);
       setValue('referralSource', 'Walk-in');
+      const opdDept = departments.find((d) => d.departmentName?.trim().toLowerCase() === 'opd');
+      setValue('department', opdDept ? opdDept.departmentName : 'OPD');
       setBookedSlots([]);
       setSelectedVisitingId('');
       setSpecialityText('');

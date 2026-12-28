@@ -544,7 +544,8 @@ export default function ReceptionLabBilling() {
           id: t._id || t.testKey,
           title: t.title || t.test,
           category: cat,
-          price: Number(t.basePrice || t.totalAmount || 100)
+          price: Number(t.basePrice ?? t.totalAmount ?? 0),
+          isHospitalRate: Boolean(t.hospitalId)
         };
       });
 
@@ -858,14 +859,20 @@ export default function ReceptionLabBilling() {
 
   // Add / remove test toggle
   const handleToggleService = (test) => {
-    setSelectedServices(prev => {
-      const exists = prev.some(s => s.id === test.id || s.title.toLowerCase() === test.title.toLowerCase());
-      if (exists) {
-        return prev.filter(s => !(s.id === test.id || s.title.toLowerCase() === test.title.toLowerCase()));
-      } else {
-        return [...prev, { ...test, price: Number(test.price) || 0 }];
-      }
-    });
+    const exists = selectedServices.some(s => s.id === test.id || s.title.toLowerCase() === test.title.toLowerCase());
+    if (exists) {
+      setSelectedServices(prev => prev.filter(s => !(s.id === test.id || s.title.toLowerCase() === test.title.toLowerCase())));
+      return;
+    }
+
+    // Prompt hospital to set their own rate once if this investigation has no hospital-specific price yet
+    if (!test.isHospitalRate && !test.isPackage) {
+      setEditingTestPrice({ ...test, addAfterSave: true });
+      setNewPriceInput(test.price > 0 ? String(test.price) : '');
+      return;
+    }
+
+    setSelectedServices(prev => [...prev, { ...test, price: Number(test.price) || 0 }]);
   };
 
   const handleRemoveService = (service) => {
@@ -910,7 +917,8 @@ export default function ReceptionLabBilling() {
         const updatedItem = {
           ...testToUpdate,
           id: updatedDoc?._id || testToUpdate.id,
-          price: priceNum
+          price: priceNum,
+          isHospitalRate: true
         };
         if (idx >= 0) {
           const copy = [...prev];
@@ -920,14 +928,23 @@ export default function ReceptionLabBilling() {
         return [...prev, updatedItem];
       });
 
-      // Also update currently selected services
-      setSelectedServices(prev =>
-        prev.map(s =>
-          (s.id && s.id === testToUpdate.id) || s.title.toLowerCase() === testToUpdate.title.toLowerCase()
-            ? { ...s, price: priceNum }
-            : s
-        )
-      );
+      // Also update currently selected services (or add if triggered on first-time selection)
+      setSelectedServices(prev => {
+        const alreadySelected = prev.some(
+          s => (s.id && s.id === testToUpdate.id) || s.title.toLowerCase() === testToUpdate.title.toLowerCase()
+        );
+        if (alreadySelected) {
+          return prev.map(s =>
+            (s.id && s.id === testToUpdate.id) || s.title.toLowerCase() === testToUpdate.title.toLowerCase()
+              ? { ...s, id: updatedDoc?._id || s.id, price: priceNum, isHospitalRate: true }
+              : s
+          );
+        }
+        if (testToUpdate.addAfterSave) {
+          return [...prev, { ...testToUpdate, id: updatedDoc?._id || testToUpdate.id, price: priceNum, isHospitalRate: true }];
+        }
+        return prev;
+      });
 
       toast.success(`Price updated to ₹${priceNum} for "${testToUpdate.title}". Future bills for other patients will now use this updated price.`);
       setEditingTestPrice(null);
@@ -1152,7 +1169,8 @@ export default function ReceptionLabBilling() {
         id: savedDoc?._id || `custom_${Date.now()}`,
         title: savedDoc?.title || trimmedTitle,
         category: customTestCategory,
-        price: priceNum
+        price: priceNum,
+        isHospitalRate: true
       };
 
       // 2. Add or update in allTests master state
