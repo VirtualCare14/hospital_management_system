@@ -42,7 +42,8 @@ import {
   CheckCircle2,
   Eye,
   RefreshCw,
-  FolderPlus
+  FolderPlus,
+  Printer
 } from 'lucide-react';
 
 // Preset standard diagnostic categories matching the reference screenshot
@@ -190,6 +191,9 @@ function LabAdminDashboard() {
   const [activeSection, setActiveSection] = useState('categories');
 
   // Data States
+  const [adminHospitals, setAdminHospitals] = useState([]);
+  const [selectedAdminHospitalId, setSelectedAdminHospitalId] = useState(() => user?.hospitalId || '');
+  const [hospitalPortalInput, setHospitalPortalInput] = useState('');
   const [categoriesList, setCategoriesList] = useState(DEFAULT_CATEGORIES);
   const [labTests, setLabTests] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
@@ -207,7 +211,12 @@ function LabAdminDashboard() {
 
   // Create / Edit Lab Report Template State
   const [editingTestId, setEditingTestId] = useState(null);
+  const [bulkHeadingTitle, setBulkHeadingTitle] = useState('');
+  const [bulkHeadingStart, setBulkHeadingStart] = useState(1);
+  const [bulkHeadingCount, setBulkHeadingCount] = useState(1);
   const [previewTest, setPreviewTest] = useState(null);
+  const [previewLetterheadMode, setPreviewLetterheadMode] = useState('system');
+  const [adminHospitalSettings, setAdminHospitalSettings] = useState(null);
   const [reportForm, setReportForm] = useState({
     title: '',
     test: '',
@@ -244,14 +253,21 @@ function LabAdminDashboard() {
     }
   }, [reportForm.interpretation, activeSection, interpretationEditorMode]);
 
-  // Load Admin Data from backend
-  const loadAdminData = async () => {
+  // Load Admin Data from backend (scoped to selectedAdminHospitalId when set)
+  const loadAdminData = async (overrideHospitalId = selectedAdminHospitalId) => {
     setLoadingData(true);
     try {
+      const hidQuery = overrideHospitalId ? `?hospitalId=${encodeURIComponent(overrideHospitalId)}` : '';
+      let testsFetchFailed = false;
+      let catsFetchFailed = false;
       const [testsRes, catRes] = await Promise.all([
-        api.get('/lab/tests').catch(() => []),
-        api.get('/lab/test-categories').catch(() => [])
+        api.get(`/lab/tests${hidQuery}`).catch(() => { testsFetchFailed = true; return []; }),
+        api.get(`/lab/test-categories${hidQuery}`).catch(() => { catsFetchFailed = true; return []; })
       ]);
+      if (testsFetchFailed && catsFetchFailed) {
+        setLoadingData(false);
+        return;
+      }
 
       const rawTests = (Array.isArray(testsRes) ? testsRes : []).filter(t => (t.category || '').toUpperCase() !== 'DIAGNOSIS');
       const uniqueTestsMap = new Map();
@@ -581,12 +597,15 @@ Note:
       );
 
       // If any default categories are missing, seed them to the backend database
-      if (missingDefaults.length > 0) {
+      if (missingDefaults.length > 0 && !catsFetchFailed) {
         try {
           await Promise.all(missingDefaults.map(cat => 
-            api.post('/lab/test-categories', { name: cat.name })
+            api.post('/lab/test-categories', {
+              name: cat.name,
+              ...(overrideHospitalId ? { hospitalId: overrideHospitalId } : {})
+            })
           ));
-          const freshCats = await api.get('/lab/test-categories').catch(() => []);
+          const freshCats = await api.get(`/lab/test-categories${hidQuery}`).catch(() => []);
           fetchedCats = Array.isArray(freshCats) ? freshCats : [];
         } catch (e) {
           console.warn('Seeding missing default categories failed', e);
@@ -618,11 +637,32 @@ Note:
   };
 
   useEffect(() => {
+    api.get('/admin/hospital-settings')
+      .then((res) => {
+        if (res && (res.data || res.hospitalName)) {
+          setAdminHospitalSettings(res.data || res);
+        }
+      })
+      .catch(() => {});
+    api.get('/lab/admin/hospitals')
+      .then((res) => {
+        const list = Array.isArray(res?.hospitals) ? res.hospitals : [];
+        setAdminHospitals(list);
+        if (!selectedAdminHospitalId && user?.hospitalId) {
+          setSelectedAdminHospitalId(user.hospitalId);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
-      loadAdminData();
+      loadAdminData(selectedAdminHospitalId);
     }, 0);
     return () => clearTimeout(timer);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAdminHospitalId]);
 
     // Quick Preset Templates for Fast Creation
   const handleApplyPreset = (presetType) => {
@@ -8061,14 +8101,14 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
         .filter(p => String(p.name || '').trim() !== '')
         .map(p => {
           let opts = Array.isArray(p.valueOptions) ? p.valueOptions : [];
-          if (p.fieldType === 'Select' && typeof p.optionsText === 'string') {
+          if ((p.fieldType === 'Select' || p.fieldType === 'Radio' || p.fieldType === 'Dropdown') && typeof p.optionsText === 'string') {
             opts = p.optionsText
               .split(',')
               .map(s => s.trim())
               .filter(Boolean)
               .map(val => {
                 const existing = opts.find(o => (typeof o === 'object' ? o.value : o) === val);
-                return { value: val, isAbnormal: typeof existing === 'object' ? Boolean(existing.isAbnormal) : false };
+                return { value: val, isAbnormal: typeof existing === 'object' ? Boolean(existing.isAbnormal) : (/positive|reactive/i.test(val) && !/non-reactive/i.test(val)) };
               });
           } else {
             opts = opts
@@ -8078,10 +8118,12 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
           return {
             name: String(p.name).trim(),
             displayName: String(p.displayName || p.name).trim(),
+            group: String(p.group || '').trim(),
             referenceRange: String(p.referenceRange || '').trim(),
             unit: String(p.unit || '').trim(),
             fieldType: p.fieldType || 'Number',
             gender: p.gender || 'Both',
+            referenceRules: Array.isArray(p.referenceRules) ? p.referenceRules : [],
             valueOptions: opts
           };
         });
@@ -8090,15 +8132,25 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
         title: reportForm.title.trim(),
         test: reportForm.title.trim(),
         category: reportForm.category,
+        department: String(reportForm.department || '').trim(),
+        reportTitle: String(reportForm.reportTitle || '').trim(),
         basePrice: baseAmt,
         taxPercentage: taxPct,
         totalAmount: totalAmt,
         description: reportForm.description,
         notes: reportForm.interpretation,
         interpretation: reportForm.interpretation,
+        customSections: (Array.isArray(reportForm.customSections) ? reportForm.customSections : [])
+          .filter(s => String(s?.text || '').trim() !== '')
+          .map(s => ({
+            type: s.type || 'notes',
+            heading: String(s.heading || 'NOTE:').trim() || 'NOTE:',
+            text: String(s.text || '')
+          })),
         sampleType: reportForm.sampleType,
         turnaroundTime: reportForm.turnaroundTime,
-        parameters: cleanParams
+        parameters: cleanParams,
+        ...(selectedAdminHospitalId ? { hospitalId: selectedAdminHospitalId } : {})
       };
 
       if (editingTestId) {
@@ -8131,22 +8183,40 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
       title: testItem.title || testItem.test || '',
       test: testItem.test || testItem.title || '',
       category: testItem.category || 'LAB',
+      department: testItem.department || '',
+      reportTitle: testItem.reportTitle || '',
       basePrice: testItem.basePrice || 0,
       taxPercentage: testItem.taxPercentage || 0,
       sampleType: testItem.sampleType || 'Blood',
       turnaroundTime: testItem.turnaroundTime || 'Same Day',
       description: testItem.description || '',
       interpretation: testItem.interpretation || testItem.notes || '',
-      parameters: Array.isArray(testItem.parameters) && testItem.parameters.length > 0
-        ? testItem.parameters.map(p => ({
-            name: p.name || '',
-            referenceRange: p.referenceRange || '',
-            unit: p.unit || '',
-            fieldType: p.fieldType || 'Number',
-            gender: p.gender || 'Both',
-            valueOptions: Array.isArray(p.valueOptions) ? p.valueOptions : []
+      customSections: Array.isArray(testItem.customSections)
+        ? testItem.customSections.map((s, idx) => ({
+            id: s._id || `sec_${Date.now()}_${idx}`,
+            type: s.type || 'notes',
+            heading: s.heading || 'NOTE:',
+            text: s.text || ''
           }))
-        : [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both' }]
+        : [],
+      parameters: Array.isArray(testItem.parameters) && testItem.parameters.length > 0
+        ? testItem.parameters.map(p => {
+            const optsArr = Array.isArray(p.valueOptions) ? p.valueOptions : [];
+            const optsText = optsArr.map(o => (typeof o === 'string' ? o : (o?.value || ''))).filter(Boolean).join(', ');
+            return {
+              name: p.name || '',
+              displayName: p.displayName || p.name || '',
+              group: p.group || '',
+              referenceRange: p.referenceRange || '',
+              unit: p.unit || '',
+              fieldType: p.fieldType || 'Number',
+              gender: p.gender || 'Both',
+              referenceRules: Array.isArray(p.referenceRules) ? p.referenceRules : [],
+              valueOptions: optsArr,
+              optionsText: optsText
+            };
+          })
+        : [{ name: '', displayName: '', group: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [], optionsText: '' }]
     });
     setActiveSection('create-report');
   };
@@ -8155,14 +8225,20 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
   const handleDeleteTest = async (testId) => {
     if (!confirm('Are you sure you want to delete this lab report template?')) return;
     try {
-      await api.delete(`/lab/tests/${testId}`);
-      loadAdminData();
+      const hidQuery = selectedAdminHospitalId ? `?hospitalId=${encodeURIComponent(selectedAdminHospitalId)}` : '';
+      await api.delete(`/lab/tests/${testId}${hidQuery}`);
+      loadAdminData(selectedAdminHospitalId);
     } catch (err) {
       alert(err.message || 'Failed to delete report template');
     }
   };
 
-  // Filtered Tests for View Reports Section
+  const activeWorkingHospital = adminHospitals.find(h => h._id === selectedAdminHospitalId);
+  const activeWorkingHospitalLabel = activeWorkingHospital
+    ? `${activeWorkingHospital.name}${activeWorkingHospital.loginId ? ` (${activeWorkingHospital.loginId})` : ''}`
+    : (selectedAdminHospitalId ? selectedAdminHospitalId : 'All Hospitals (Global Master)');
+
+  //Filtered Tests for View Reports Section
   const filteredTests = labTests.filter(test => {
     const matchesCat = selectedCategoryFilter === 'ALL' || test.category?.toUpperCase() === selectedCategoryFilter;
     const q = searchQuery.toLowerCase();
@@ -8268,15 +8344,73 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
           </nav>
         </div>
 
-        {/* Sidebar Footer: Logged In Admin Profile */}
-        <div className="p-3 border-t border-slate-100 space-y-2">
+        {/* Sidebar Footer: Hospital ID Portal Entry & Logged In Admin Profile */}
+        <div className="p-3 border-t border-slate-100 space-y-2.5">
+          {adminHospitals.length > 0 && (
+            <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1.5">
+              <label className="block text-[10px] font-black uppercase tracking-wider text-blue-800">
+                Hospital ID Portal Entry
+              </label>
+              <select
+                value={selectedAdminHospitalId}
+                onChange={(e) => {
+                  setSelectedAdminHospitalId(e.target.value);
+                  setEditingTestId(null);
+                }}
+                className="w-full h-8 px-2 bg-white border border-blue-200 rounded-lg text-[11px] font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="">All Hospitals (Global Master)</option>
+                {adminHospitals.map((h) => (
+                  <option key={h._id} value={h._id}>
+                    {h.name} ({h.loginId || h.code || h._id.slice(-6)})
+                  </option>
+                ))}
+              </select>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = hospitalPortalInput.trim().toLowerCase();
+                  if (!q) return;
+                  const match = adminHospitals.find((h) =>
+                    String(h._id).toLowerCase() === q ||
+                    String(h.loginId || '').toLowerCase() === q ||
+                    String(h.code || '').toLowerCase() === q ||
+                    String(h.name || '').toLowerCase().includes(q)
+                  );
+                  if (match) {
+                    setSelectedAdminHospitalId(match._id);
+                    setHospitalPortalInput('');
+                    setEditingTestId(null);
+                  } else {
+                    alert('Hospital ID not found. Please check Hospital ID / Code.');
+                  }
+                }}
+                className="flex items-center gap-1"
+              >
+                <input
+                  type="text"
+                  value={hospitalPortalInput}
+                  onChange={(e) => setHospitalPortalInput(e.target.value)}
+                  placeholder="Enter Hospital ID / Code..."
+                  className="flex-1 min-w-0 h-7 px-2 bg-white border border-blue-200 rounded-lg text-[11px] font-semibold text-slate-800 outline-none focus:border-blue-500"
+                />
+                <button
+                  type="submit"
+                  className="h-7 px-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold cursor-pointer shrink-0"
+                >
+                  Open
+                </button>
+              </form>
+            </div>
+          )}
+
           <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-50 rounded-xl">
             <div className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 font-bold text-xs">
               {user?.username?.[0]?.toUpperCase() || 'A'}
             </div>
             <div className="min-w-0 flex-1">
               <span className="text-[11px] text-slate-500 font-semibold block truncate leading-none">
-                {user?.hospitalName || 'Orange Hospital'}
+                {adminHospitals.find(h => h._id === selectedAdminHospitalId)?.name || user?.hospitalName || 'Orange Hospital'}
               </span>
               <span className="text-xs font-bold text-slate-900 truncate block mt-0.5">
                 {user?.name || user?.username || 'Lab Admin'}
@@ -8309,8 +8443,11 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
             {/* Header & Add Category Action */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
               <div>
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
                   <Grid className="w-5 h-5 text-blue-600" /> Categories Management
+                  <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">
+                    {activeWorkingHospitalLabel}
+                  </span>
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
                   Configure diagnostic modalities & department categories for tests
@@ -8320,7 +8457,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={loadAdminData}
+                  onClick={() => loadAdminData(selectedAdminHospitalId)}
                   className="p-2 border border-slate-200 hover:bg-slate-50 rounded-xl text-slate-600 transition-colors cursor-pointer"
                   title="Refresh Data"
                 >
@@ -8474,9 +8611,12 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
               <div>
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
                   <FilePlus2 className="w-5 h-5 text-blue-600" />
                   {editingTestId ? 'Edit Lab Report Template' : 'Create New Lab Report Template'}
+                  <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">
+                    {activeWorkingHospitalLabel}
+                  </span>
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
                   Define diagnostic tests, parameter fields, normal ranges, and pricing
@@ -9597,20 +9737,7 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                   <h3 className="text-sm font-bold text-slate-900">
                     1. Test & Category Specification
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-                      Total Price: ₹{((Number(reportForm.basePrice) || 0) + ((Number(reportForm.basePrice) || 0) * (Number(reportForm.taxPercentage) || 0)) / 100).toFixed(2)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleResetManualForm}
-                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
-                    >
-                      + Blank Manual Test
-                    </button>
-                  </div>
                 </div>
-
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-semibold text-slate-700">
                   {/* Category Selection */}
                   <div className="space-y-1">
@@ -9620,18 +9747,18 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                     <select
                       value={reportForm.category}
                       onChange={(e) => setReportForm({ ...reportForm, category: e.target.value })}
-                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
+                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
                     >
-                      {categoriesList.map(cat => (
-                        <option key={cat.id} value={cat.name}>
-                          {cat.name} — {cat.fullName}
+                      {categoriesList.map((cat) => (
+                        <option key={cat.name || cat} value={cat.name || cat}>
+                          {cat.name || cat}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  {/* Report / Test Title */}
-                  <div className="space-y-1 md:col-span-2">
+                  {/* Report / Test Name */}
+                  <div className="md:col-span-2 space-y-1">
                     <label className="block text-[11px] font-bold text-slate-700">
                       Report / Test Name <span className="text-red-500">*</span>
                     </label>
@@ -9696,6 +9823,30 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                     />
                   </div>
                 </div>
+
+                {/* Top Heading & Report Print Title */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 text-xs font-semibold text-slate-700">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-700">Top Heading (Department on Report)</label>
+                    <input
+                      type="text"
+                      value={reportForm.department || ''}
+                      onChange={(e) => setReportForm({ ...reportForm, department: e.target.value })}
+                      placeholder="e.g. BIOCHEMISTRY, HEMATOLOGY, SEROLOGY"
+                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 uppercase outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-700">Report Print Heading (Sub-heading)</label>
+                    <input
+                      type="text"
+                      value={reportForm.reportTitle || ''}
+                      onChange={(e) => setReportForm({ ...reportForm, reportTitle: e.target.value })}
+                      placeholder="e.g. RENAL PROFILE (KFT) (defaults to Test Name)"
+                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 uppercase outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Card 2: Test Parameters & Result Fields */}
@@ -9718,6 +9869,63 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                     <span>Add Parameter Field</span>
                   </button>
                 </div>
+
+                {/* Quick Apply Section Heading to N Parameters (e.g. RENAL PROFILE (KFT)) */}
+                {reportForm.parameters.length > 0 && (
+                  <div className="p-3 bg-orange-50/70 border border-orange-200 rounded-xl flex flex-wrap items-end gap-2.5 text-xs">
+                    <div className="flex-1 min-w-[200px]">
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                        Section Heading for Parameters (e.g. RENAL PROFILE (KFT))
+                      </label>
+                      <input
+                        type="text"
+                        value={bulkHeadingTitle}
+                        onChange={(e) => setBulkHeadingTitle(e.target.value)}
+                        placeholder="e.g. RENAL PROFILE (KFT)"
+                        className="w-full h-8 px-2.5 bg-white border border-orange-300 rounded-lg text-xs font-extrabold text-slate-800 uppercase outline-none"
+                      />
+                    </div>
+                    <div className="w-28">
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">From Param #</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={reportForm.parameters.length}
+                        value={bulkHeadingStart}
+                        onChange={(e) => setBulkHeadingStart(Math.max(1, Math.min(reportForm.parameters.length, Number(e.target.value) || 1)))}
+                        className="w-full h-8 px-2.5 bg-white border border-orange-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                      />
+                    </div>
+                    <div className="w-32">
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Parameters Count</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={reportForm.parameters.length}
+                        value={bulkHeadingCount}
+                        onChange={(e) => setBulkHeadingCount(Math.max(1, Math.min(reportForm.parameters.length, Number(e.target.value) || 1)))}
+                        className="w-full h-8 px-2.5 bg-white border border-orange-300 rounded-lg text-xs font-bold text-slate-800 outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const startIdx = Math.max(0, (Number(bulkHeadingStart) || 1) - 1);
+                        const countVal = Math.max(1, Number(bulkHeadingCount) || 1);
+                        const headingVal = bulkHeadingTitle.trim();
+                        setReportForm(prev => ({
+                          ...prev,
+                          parameters: prev.parameters.map((pm, idx) =>
+                            idx >= startIdx && idx < startIdx + countVal ? { ...pm, group: headingVal } : pm
+                          )
+                        }));
+                      }}
+                      className="h-8 px-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Apply Heading
+                    </button>
+                  </div>
+                )}
 
                 {reportForm.parameters.length === 0 ? (
                   <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-400">
@@ -9788,16 +9996,83 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                         {/* Field Type */}
                         <div className="sm:col-span-2">
                           <label className="block text-[10px] font-bold text-slate-500 uppercase">Field Type</label>
-                          <select
-                            value={param.fieldType || 'Number'}
-                            onChange={(e) => handleParameterChange(index, 'fieldType', e.target.value)}
-                            className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
-                          >
-                            <option value="Number">Number</option>
-                            <option value="Text">Text</option>
-                            <option value="Select">Dropdown (Select)</option>
-                            <option value="Multiline">Multiline</option>
-                          </select>
+                          {(() => {
+                            const curType = param.fieldType || 'Number';
+                            const curOptsStr = param.optionsText !== undefined
+                              ? param.optionsText
+                              : (Array.isArray(param.valueOptions) ? param.valueOptions.map(o => (typeof o === 'string' ? o : (o?.value || ''))).filter(Boolean).join(', ') : '');
+                            const selectMode = curType === 'Radio' && curOptsStr === 'Negative, Positive'
+                              ? 'NegPos'
+                              : (curType === 'Radio' && curOptsStr === 'Non-Reactive, Reactive'
+                                ? 'Reactive'
+                                : curType);
+                            return (
+                              <select
+                                value={selectMode}
+                                onChange={(e) => {
+                                  const mode = e.target.value;
+                                  setReportForm(prev => {
+                                    const updated = [...prev.parameters];
+                                    const item = { ...updated[index] };
+                                    if (mode === 'NegPos') {
+                                      item.fieldType = 'Radio';
+                                      item.optionsText = 'Negative, Positive';
+                                      item.valueOptions = ['Negative', 'Positive'];
+                                    } else if (mode === 'Reactive') {
+                                      item.fieldType = 'Radio';
+                                      item.optionsText = 'Non-Reactive, Reactive';
+                                      item.valueOptions = ['Non-Reactive', 'Reactive'];
+                                    } else if (mode === 'Radio') {
+                                      item.fieldType = 'Radio';
+                                      if (!item.optionsText) {
+                                        item.optionsText = 'Normal, Abnormal';
+                                        item.valueOptions = ['Normal', 'Abnormal'];
+                                      }
+                                    } else {
+                                      item.fieldType = mode;
+                                    }
+                                    updated[index] = item;
+                                    return { ...prev, parameters: updated };
+                                  });
+                                }}
+                                className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 cursor-pointer"
+                              >
+                                <option value="Number">Number</option>
+                                <option value="Text">Text</option>
+                                <option value="NegPos">Radio: Negative / Positive</option>
+                                <option value="Reactive">Radio: Non-Reactive / Reactive</option>
+                                <option value="Radio">Radio Button (Custom)</option>
+                                <option value="Select">Dropdown (Select)</option>
+                                <option value="Multiline">Multiline</option>
+                              </select>
+                            );
+                          })()}
+                        </div>
+
+                        {/* Section / Group Heading & Custom Options Row */}
+                        <div className="sm:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-200/70">
+                          <div>
+                            <label className="block text-[9px] font-bold text-slate-400 uppercase">Section / Group Heading (Printed above parameter)</label>
+                            <input
+                              type="text"
+                              value={param.group || ''}
+                              onChange={(e) => handleParameterChange(index, 'group', e.target.value)}
+                              placeholder="e.g. RENAL PROFILE (KFT) (optional)"
+                              className="w-full h-7 px-2.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800 uppercase outline-none focus:border-blue-400"
+                            />
+                          </div>
+                          {(param.fieldType === 'Radio' || param.fieldType === 'Select' || param.fieldType === 'Dropdown') && (
+                            <div>
+                              <label className="block text-[9px] font-bold text-slate-400 uppercase">Value Options (Comma Separated)</label>
+                              <input
+                                type="text"
+                                value={param.optionsText !== undefined ? param.optionsText : (Array.isArray(param.valueOptions) ? param.valueOptions.map(o => (typeof o === 'string' ? o : (o?.value || ''))).filter(Boolean).join(', ') : '')}
+                                onChange={(e) => handleParameterChange(index, 'optionsText', e.target.value)}
+                                placeholder="e.g. Negative, Positive"
+                                className="w-full h-7 px-2.5 bg-white border border-blue-200 rounded-lg text-[11px] font-semibold text-slate-800 outline-none focus:border-blue-400"
+                              />
+                            </div>
+                          )}
                         </div>
 
                         {/* Reorder & Remove Actions */}
@@ -9857,13 +10132,111 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                 )}
               </div>
 
-              {/* Card 3: Default Interpretation Template (Visual Rich-Text / Table Editor + HTML Source) */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+              {/* Card 3: Default Notes, Remarks, Comment & Interpretation Template */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      3. Default Report Remarks & Interpretation Template
+                      3. Default Report Notes, Remarks, Comment & Interpretation Template
                     </h3>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Add multiple default NOTE, Remarks, Comment, and Interpretation blocks auto-filled when entering results
+                    </p>
+                  </div>
+                </div>
+
+                {/* + NOTE, + Remarks, + Comment Buttons */}
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setReportForm(prev => ({
+                      ...prev,
+                      customSections: [...(prev.customSections || []), { id: `sec_${Date.now()}_${Math.random()}`, type: 'notes', heading: 'NOTE:', text: '' }]
+                    }))}
+                    className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                  >
+                    <span>+ NOTE</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportForm(prev => ({
+                      ...prev,
+                      customSections: [...(prev.customSections || []), { id: `sec_${Date.now()}_${Math.random()}`, type: 'remarks', heading: 'Remarks', text: '' }]
+                    }))}
+                    className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                  >
+                    <span>+ Remarks</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportForm(prev => ({
+                      ...prev,
+                      customSections: [...(prev.customSections || []), { id: `sec_${Date.now()}_${Math.random()}`, type: 'advice', heading: 'Comment', text: '' }]
+                    }))}
+                    className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                  >
+                    <span>+ Comment</span>
+                  </button>
+                </div>
+
+                {/* Multiple Note / Remarks / Comment Sections */}
+                {Array.isArray(reportForm.customSections) && reportForm.customSections.length > 0 && (
+                  <div className="space-y-3">
+                    {reportForm.customSections.map((sec) => (
+                      <div key={sec.id} className="space-y-1.5 p-3 border border-slate-200 rounded-xl bg-slate-50/40">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-slate-400 uppercase">Heading:</span>
+                            <input
+                              type="text"
+                              value={sec.heading}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setReportForm(prev => ({
+                                  ...prev,
+                                  customSections: (prev.customSections || []).map(item => item.id === sec.id ? { ...item, heading: val } : item)
+                                }));
+                              }}
+                              placeholder="NOTE:"
+                              className="h-7 px-2.5 border border-orange-200 bg-white rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReportForm(prev => ({
+                              ...prev,
+                              customSections: (prev.customSections || []).filter(item => item.id !== sec.id)
+                            }))}
+                            className="px-2 py-0.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded border border-rose-200 cursor-pointer"
+                          >
+                            ✕ Remove
+                          </button>
+                        </div>
+                        <textarea
+                          rows="2"
+                          value={sec.text}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setReportForm(prev => ({
+                              ...prev,
+                              customSections: (prev.customSections || []).map(item => item.id === sec.id ? { ...item, text: val } : item)
+                            }));
+                            e.target.style.height = 'auto';
+                            e.target.style.height = `${Math.max(e.target.scrollHeight, 60)}px`;
+                          }}
+                          placeholder={`Enter default ${sec.heading || 'details'}...`}
+                          className="w-full p-3 border border-slate-200 bg-white rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-orange-500 overflow-hidden min-h-[60px]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-800">
+                      Default Interpretation Template
+                    </h4>
                     <p className="text-[11px] text-slate-500 font-medium">
                       Standard template text or Culture &amp; Sensitivity table auto-filled when lab technician or doctor enters results
                     </p>
@@ -9936,7 +10309,8 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                       contentEditable
                       suppressContentEditableWarning
                       onInput={(e) => {
-                        setReportForm(prev => ({ ...prev, interpretation: e.currentTarget.innerHTML }));
+                        const html = e.currentTarget?.innerHTML ?? '';
+                        setReportForm(prev => ({ ...prev, interpretation: html }));
                       }}
                       className="min-h-[220px] max-h-[520px] overflow-y-auto p-4 text-xs text-slate-800 outline-none focus:bg-slate-50/30 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-bold [&_td]:border [&_td]:border-slate-300 [&_td]:px-2.5 [&_td]:py-1.5"
                     />
@@ -10002,8 +10376,11 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
               <div>
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
                   <FileText className="w-5 h-5 text-blue-600" /> View Lab Reports Directory
+                  <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold">
+                    {activeWorkingHospitalLabel}
+                  </span>
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
                   Browse, search, and manage all configured diagnostic test reports
@@ -10317,7 +10694,125 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-slate-800 p-1 rounded-lg border border-slate-700 gap-1 text-[11px] font-bold">
+                  {[
+                    { id: 'system', label: 'Letterhead' },
+                    { id: 'preprinted', label: 'Pre-Printed' },
+                    { id: 'photo', label: 'Photo Letterhead' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPreviewLetterheadMode(opt.id)}
+                      className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        previewLetterheadMode === opt.id
+                          ? 'bg-orange-500 text-white shadow-xs'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const win = window.open('', '_blank', 'width=900,height=700');
+                    if (!win) return;
+                    const hs = adminHospitalSettings || {};
+                    const hospName = activeWorkingHospital?.name || hs.hospitalName || user?.hospitalName || 'Diagnostic Laboratory';
+                    const hospHeading = hs.hospitalHeading || '';
+                    const hospAddress = hs.address || '';
+                    const hospReg = hs.regNo || hs.registrationNumber || '';
+                    const hospGst = hs.gstNumber || hs.gst || '';
+                    const hospPhone = [hs.phone, hs.mobile, hs.phone2].filter(Boolean).join(', ');
+                    const hospEmail = hs.email || '';
+                    const hospLogo = hs.logoUrl || hs.hospitalLogo || '';
+                    const lhBanner = hs.letterheadImageUrl || hs.letterheadBannerUrl || '';
+                    const hdrHeight = hs.letterheadHeaderHeight || 4.6;
+                    const ftrHeight = hs.letterheadFooterHeight || 2.0;
+
+                    let headerHtml = '';
+                    if (previewLetterheadMode === 'preprinted') {
+                      headerHtml = `<div style="height:${hdrHeight}cm;"></div>`;
+                    } else if (previewLetterheadMode === 'photo') {
+                      headerHtml = lhBanner
+                        ? `<div style="height:${hdrHeight}cm;margin-bottom:12px;"><img src="${lhBanner}" style="width:100%;height:100%;object-fit:fill;" /></div>`
+                        : `<div style="height:${hdrHeight}cm;border:1px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;margin-bottom:12px;">No Photo Letterhead Uploaded in Hospital Settings</div>`;
+                    } else {
+                      headerHtml = `
+                        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
+                          <div style="display:flex;align-items:center;gap:12px;">
+                            ${hospLogo ? `<img src="${hospLogo}" style="width:52px;height:52px;object-fit:contain;" />` : ''}
+                            <div>
+                              <div style="font-size:18px;font-weight:900;color:#0f172a;">${hospName}</div>
+                              ${hospHeading ? `<div style="font-size:11px;font-weight:700;color:#ea580c;">${hospHeading}</div>` : ''}
+                              ${hospAddress ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${hospAddress}</div>` : ''}
+                              ${(hospReg || hospGst) ? `<div style="font-size:9px;color:#64748b;margin-top:2px;">${hospReg ? `Reg No: ${hospReg}` : ''}${hospReg && hospGst ? ' | ' : ''}${hospGst ? `GSTIN: ${hospGst}` : ''}</div>` : ''}
+                            </div>
+                          </div>
+                          <div style="text-align:right;font-size:10px;color:#334155;">
+                            ${hospPhone ? `<div style="font-weight:800;">📞 ${hospPhone}</div>` : ''}
+                            ${hospEmail ? `<div>✉ ${hospEmail}</div>` : ''}
+                          </div>
+                        </div>`;
+                    }
+
+                    let lastGrp = null;
+                    const paramsHtml = (previewTest.parameters || []).map((pm) => {
+                      let grpRow = '';
+                      if (pm.group && pm.group !== lastGrp) {
+                        lastGrp = pm.group;
+                        grpRow = `<tr style="background:#f1f5f9;"><td colspan="4" style="padding:5px 10px;font-weight:900;text-transform:uppercase;font-size:11px;border-top:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1;">${pm.group}</td></tr>`;
+                      }
+                      return `${grpRow}<tr>
+                        <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;">${pm.displayName || pm.name || ''}</td>
+                        <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#64748b;">—</td>
+                        <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;">${pm.unit || '—'}</td>
+                        <td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;">${pm.referenceRange || '—'}</td>
+                      </tr>`;
+                    }).join('');
+
+                    const customSecsHtml = (Array.isArray(previewTest.customSections) ? previewTest.customSections : [])
+                      .filter(s => String(s?.text || '').trim() !== '')
+                      .map(s => {
+                        const lbl = String(s.heading || 'NOTE:').trim() || 'NOTE:';
+                        const lblFmt = lbl.endsWith(':') ? lbl : `${lbl}:`;
+                        return `<div style="margin-top:10px;font-size:11px;line-height:1.5;white-space:pre-wrap;"><div style="font-weight:900;margin-bottom:2px;">${lblFmt}</div><div>${String(s.text).trim()}</div></div>`;
+                      }).join('');
+
+                    const cleanInterpText = String(previewTest.interpretation || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+                    const interpHtml = cleanInterpText
+                      ? `<div style="margin-top:16px;padding-top:10px;border-top:1px solid #cbd5e1;font-size:11px;white-space:pre-wrap;"><b>INTERPRETATION:</b><br/>${previewTest.interpretation}</div>`
+                      : '';
+
+                    win.document.write(`
+                      <html><head><title>${previewTest.title || previewTest.test}</title>
+                      <style>@page{size:A4;margin:10mm;}body{font-family:Arial,sans-serif;color:#0f172a;margin:0;padding:16px;}table{width:100%;border-collapse:collapse;font-size:12px;}th{background:#f1f5f9;text-align:left;padding:8px 10px;border-bottom:2px solid #cbd5e1;font-size:11px;text-transform:uppercase;}</style>
+                      </head><body>
+                        ${headerHtml}
+                        <div style="text-align:center;border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:12px;">
+                          <div style="font-size:13px;font-weight:900;text-transform:uppercase;">${previewTest.department || (previewTest.category === 'LAB' ? 'BIOCHEMISTRY & PATHOLOGY' : previewTest.category)}</div>
+                          <div style="font-size:12px;font-weight:800;color:#ea580c;margin-top:2px;text-transform:uppercase;">${previewTest.reportTitle || previewTest.title || previewTest.test}</div>
+                        </div>
+                        <table>
+                          <thead><tr><th>Investigation</th><th>Result</th><th>Unit</th><th>Reference Range</th></tr></thead>
+                          <tbody>${paramsHtml}</tbody>
+                        </table>
+                        ${customSecsHtml}
+                        ${interpHtml}
+                        ${previewLetterheadMode === 'preprinted' ? `<div style="height:${ftrHeight}cm;"></div>` : ''}
+                      </body></html>
+                    `);
+                    win.document.close();
+                    setTimeout(() => win.print(), 300);
+                  }}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -10342,6 +10837,56 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
 
             {/* Modal Body / Report Sheet View */}
             <div className="p-6 md:p-8 space-y-6 max-h-[80vh] overflow-y-auto bg-slate-50/50">
+              {/* Live Letterhead Preview Banner */}
+              {(() => {
+                const hs = adminHospitalSettings || {};
+                const hospName = activeWorkingHospital?.name || hs.hospitalName || user?.hospitalName || 'Diagnostic Laboratory';
+                const lhBanner = hs.letterheadImageUrl || hs.letterheadBannerUrl || '';
+                const hospLogo = hs.logoUrl || hs.hospitalLogo || '';
+                if (previewLetterheadMode === 'preprinted') {
+                  return (
+                    <div
+                      style={{ height: `${hs.letterheadHeaderHeight || 4.6}cm` }}
+                      className="w-full bg-white border border-dashed border-slate-300 rounded-xl flex items-center justify-center text-xs font-semibold text-slate-400"
+                    >
+                      Pre-Printed Letterhead Space ({hs.letterheadHeaderHeight || 4.6} cm)
+                    </div>
+                  );
+                }
+                if (previewLetterheadMode === 'photo') {
+                  return lhBanner ? (
+                    <div style={{ height: `${hs.letterheadHeaderHeight || 4.6}cm` }} className="w-full bg-white rounded-xl overflow-hidden border border-slate-200">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={lhBanner} alt="Photo Letterhead" className="w-full h-full object-fill" />
+                    </div>
+                  ) : (
+                    <div className="w-full py-6 bg-amber-50 border border-dashed border-amber-300 rounded-xl flex items-center justify-center text-xs font-semibold text-amber-700">
+                      No Photo Letterhead uploaded in Hospital Settings
+                    </div>
+                  );
+                }
+                return (
+                  <div className="bg-white p-4 rounded-xl border-b-2 border-slate-900 shadow-2xs flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      {hospLogo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={hospLogo} alt="Logo" className="w-12 h-12 object-contain" />
+                      ) : (
+                        <div className="w-12 h-12 bg-slate-100 rounded-lg flex items-center justify-center font-bold text-slate-400 text-[10px]">LOGO</div>
+                      )}
+                      <div>
+                        <h3 className="text-base font-black text-slate-900">{hospName}</h3>
+                        {hs.hospitalHeading && <p className="text-[11px] font-bold text-orange-600">{hs.hospitalHeading}</p>}
+                        {hs.address && <p className="text-[10px] text-slate-500">{hs.address}</p>}
+                      </div>
+                    </div>
+                    <div className="text-right text-[10px] text-slate-600 space-y-0.5">
+                      {(hs.phone || hs.mobile) && <p className="font-bold text-slate-900">📞 {[hs.phone, hs.mobile].filter(Boolean).join(', ')}</p>}
+                      {hs.email && <p>✉ {hs.email}</p>}
+                    </div>
+                  </div>
+                );
+              })()}
               
               {/* Report Header Simulation */}
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-3">
@@ -10449,16 +10994,30 @@ Polycystic Ovarian Disease (PCOD / PCOS) is a complex endocrine disorder charact
                 </div>
               </div>
 
+              {/* Custom Note / Remarks / Comment Sections */}
+              {Array.isArray(previewTest.customSections) && previewTest.customSections.some(s => String(s?.text || '').trim() !== '') && (
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-2.5">
+                  {previewTest.customSections
+                    .filter(s => String(s?.text || '').trim() !== '')
+                    .map((sec, sIdx) => (
+                      <div key={sIdx} className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                        <div className="font-black text-slate-900 uppercase mb-0.5">
+                          {String(sec.heading || 'NOTE:').trim().replace(/:$/, '')}:
+                        </div>
+                        <div className="font-medium">{String(sec.text).trim()}</div>
+                      </div>
+                    ))}
+                </div>
+              )}
+
               {/* Interpretation & Remarks Section */}
-              {previewTest.interpretation && (
+              {String(previewTest.interpretation || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() !== '' && (
                 <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-2">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-blue-600" />
                     <span>Clinical Interpretation & Reference Remarks</span>
                   </h4>
-                  <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium whitespace-pre-wrap leading-relaxed">
-                    {previewTest.interpretation}
-                  </div>
+                  <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium whitespace-pre-wrap leading-relaxed" dangerouslySetInnerHTML={{ __html: previewTest.interpretation }} />
                 </div>
               )}
 
@@ -10500,13 +11059,7 @@ export default function LabAdminPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
-  const isAdmin = user?.role === 'admin' || user?.role === 'lab_admin' || user?.role === 'labadmin' || user?.role === 'superadmin';
-
-  useEffect(() => {
-    if (!loading && user && !isAdmin) {
-      router.replace('/dashboard');
-    }
-  }, [user, loading, isAdmin, router]);
+  const isAdmin = ['admin', 'lab_admin', 'labadmin', 'superadmin', 'hospital_admin'].includes(String(user?.role || '').toLowerCase());
 
   if (loading) {
     return (
@@ -10516,7 +11069,7 @@ export default function LabAdminPage() {
     );
   }
 
-  if (!user) {
+  if (!user || !isAdmin) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#F8FAFC] via-blue-50/20 to-orange-50/20 flex flex-col items-center justify-center p-4">
         <div className="text-center mb-8">
@@ -10525,16 +11078,24 @@ export default function LabAdminPage() {
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Lab Admin Portal</h1>
           <p className="text-xs text-slate-500 font-medium mt-1">Sign in with Lab Admin credentials to manage catalog & categories</p>
+          {user && !isAdmin && (
+            <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+              <span>Signed in as {user.username || user.name} ({user.role || 'lab'}). Sign in with an Admin account below or</span>
+              <button
+                type="button"
+                onClick={() => router.push('/dashboard')}
+                className="underline font-bold text-amber-900 cursor-pointer"
+              >
+                Go to Dashboard
+              </button>
+            </div>
+          )}
         </div>
         <Suspense fallback={<Loader2 className="w-6 h-6 animate-spin text-blue-600" />}>
           <AdminLoginForm />
         </Suspense>
       </div>
     );
-  }
-
-  if (!isAdmin) {
-    return null;
   }
 
   return (

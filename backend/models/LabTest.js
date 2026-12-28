@@ -41,6 +41,11 @@ const labTestSchema = new mongoose.Schema({
   description: { type: String, default: '' },
   notes: { type: String, default: '' },
   interpretation: { type: String, default: '' },
+  customSections: [{
+    type: { type: String, default: 'notes' },
+    heading: { type: String, default: 'NOTE:' },
+    text: { type: String, default: '' }
+  }],
   basePrice: { type: Number, default: 0 },
   taxPercentage: { type: Number, default: 0 },
   totalAmount: { type: Number, default: 0 },

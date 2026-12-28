@@ -37,7 +37,8 @@ const {
   uploadCloudinaryImage,
   deleteCloudinaryImage,
   getDiagnosisTemplateForTest,
-  saveDiagnosisTemplateForTest
+  saveDiagnosisTemplateForTest,
+  listHospitalsForLabAdmin
 } = require('../controllers/labController');
 
 router.get('/dashboard', authMiddleware, getDashboard);
@@ -63,6 +64,7 @@ router.post('/delete-image', authMiddleware, deleteCloudinaryImage);
 router.get('/diagnosis-templates/test/:testId', authMiddleware, getDiagnosisTemplateForTest);
 router.post('/diagnosis-templates/test/:testId', authMiddleware, saveDiagnosisTemplateForTest);
 
+router.get('/admin/hospitals', authMiddleware, listHospitalsForLabAdmin);
 router.get('/tests', authMiddleware, listTests);
 router.post('/tests/update-price', authMiddleware, updateTestPrice);
 router.get('/test-categories', authMiddleware, listTestCategories);
