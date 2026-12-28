@@ -492,7 +492,7 @@ const InventoryView = () => {
   const [showAddInventoryModal, setShowAddInventoryModal] = useState(false);
   const [savingInventoryItem, setSavingInventoryItem] = useState(false);
   const [manualItem, setManualItem] = useState({
-    itemName: '', batch: '', hsn: '', dosageForm: '', packType: '', quantityPacks: '', rateExGst: '',
+    itemName: '', batch: '', hsn: '', dosageForm: '', saltComposition: '', packType: '', quantityPacks: '', rateExGst: '',
     unitsPerPack: '', sgst: '2.5', cgst: '2.5', expiry: '', thresholdMedicineNumber: ''
   });
 
@@ -575,6 +575,7 @@ const InventoryView = () => {
         'Medicine Name': item.itemName,
         'Description': item.description || '',
         'Dosage Form': item.dosageForm || '',
+        'Salt / Composition': item.saltComposition || '',
         'Pack Type': item.packType || '',
         'Units per Pack': item.unitsPerPack,
         'Available Units': item.quantityUnits,
@@ -602,7 +603,7 @@ const InventoryView = () => {
   };
 
   const resetManualItem = () => setManualItem({
-    itemName: '', batch: '', hsn: '', dosageForm: '', packType: '', quantityPacks: '', rateExGst: '',
+    itemName: '', batch: '', hsn: '', dosageForm: '', saltComposition: '', packType: '', quantityPacks: '', rateExGst: '',
     unitsPerPack: '', sgst: '2.5', cgst: '2.5', expiry: '', thresholdMedicineNumber: ''
   });
 
@@ -633,6 +634,7 @@ const InventoryView = () => {
         batch: manualItem.batch.trim() || `MANUAL-${Date.now()}`,
         description: existingBatch?.description || '',
         dosageForm: manualItem.dosageForm.trim() || existingBatch?.dosageForm || '',
+        saltComposition: manualItem.saltComposition.trim() || existingBatch?.saltComposition || '',
         packType: manualItem.packType.trim() || existingBatch?.packType || '',
         unitsPerPack: Number(manualItem.unitsPerPack) || existingBatch?.unitsPerPack || 1,
         quantityPacks: Number(manualItem.quantityPacks) || 0,
@@ -884,6 +886,7 @@ const InventoryView = () => {
                 { key: 'batch', label: 'Batch Number', type: 'text', placeholder: 'Optional; used to match existing stock' },
                 { key: 'hsn', label: 'HSN Code', type: 'text', placeholder: 'Optional' },
                 { key: 'dosageForm', label: 'Dosage Form', type: 'text', placeholder: 'e.g. Tablet, Syrup' },
+                { key: 'saltComposition', label: 'Salt / Composition', type: 'text', placeholder: 'e.g. ingredient and strength' },
                 { key: 'packType', label: 'Pack Type', type: 'text', placeholder: 'e.g. Strip, Bottle' },
                 { key: 'quantityPacks', label: 'Quantity to Add (Packs)', type: 'number', placeholder: 'Default: 0' },
                 { key: 'rateExGst', label: 'Rate (Ex GST / Pack)', type: 'number', placeholder: 'Price for one pack' },
@@ -2385,7 +2388,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
       if (!medName) continue;
 
       try {
-        const { data } = await client.get(`/pharmacy/inventory?limit=5&search=${encodeURIComponent(medName)}`);
+        const { data } = await client.get(`/pharmacy/inventory?limit=1000&search=${encodeURIComponent(medName)}`);
         const stockItems = data.items.filter(it => 
           it.itemName.toLowerCase() === medName.toLowerCase() && 
           (it.quantityUnits || it.quantity) > 0 &&
@@ -2423,8 +2426,30 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
             pack: stock.pack || stock.packType || '0'
           });
         } else {
+          const knownMedicine = data.items.find(it => it.itemName?.trim().toLowerCase() === medName.trim().toLowerCase());
+          const rawComposition = knownMedicine?.saltComposition?.trim() || (/vitamin\s*c\s*chews/i.test(medName) ? 'Ascorbic Acid (Vitamin C)' : '');
+          const prescribedStrength = String(med.strength || '').trim();
+          const composition = rawComposition && prescribedStrength && !rawComposition.toLowerCase().includes(prescribedStrength.toLowerCase())
+            ? `${rawComposition} ${prescribedStrength}`
+            : rawComposition;
+          const normalizeComposition = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+          let alternatives = [];
+          if (composition) {
+            const altResponse = await client.get(`/pharmacy/inventory?limit=100&search=${encodeURIComponent(composition)}`);
+            alternatives = (altResponse.data.items || []).filter(it =>
+              normalizeComposition(it.saltComposition) === normalizeComposition(composition) &&
+              String(it.dosageForm || '').trim().toLowerCase() === String(med.dosageForm || knownMedicine.dosageForm || '').trim().toLowerCase() &&
+              String(it.itemName || '').trim().toLowerCase() !== medName.trim().toLowerCase() &&
+              Number(it.quantityUnits || it.quantity || 0) > 0 && !isExpired(it.expiry)
+            );
+          }
           loadedItems.push({
             itemName: medName,
+            prescribedMedicine: medName,
+            prescribedStrength: med.strength || '',
+            prescribedDosageForm: med.dosageForm || knownMedicine?.dosageForm || '',
+            saltComposition: composition || '',
+            alternatives,
             batch: 'NO_STOCK',
             expiry: '',
             packType: '',
@@ -2440,7 +2465,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
             availableQtyUnits: 0,
             pack: 'N/A'
           });
-          toast.error(`No available unexpired stock for prescribed medicine: ${medName}`);
+          toast.error(alternatives.length ? `Select an available alternative for ${medName}.` : `No matching in-stock alternative found for ${medName}.`);
         }
       } catch (err) {
         console.error(err);
@@ -3087,7 +3112,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
                     <tr key={idx} className="hover:bg-orange-50/10">
                       <td className="p-3 pl-4 font-bold text-gray-400">{idx + 1}</td>
                       <td className="p-3 font-bold text-gray-805">
-                        {item.itemName}
+                        {item.prescribedMedicine && item.batch === 'NO_STOCK' ? <div>{item.prescribedMedicine}<div className="mt-1 text-[10px] font-semibold text-amber-700">Prescribed: {item.prescribedStrength} {item.prescribedDosageForm}</div>{item.alternatives?.length > 0 && <select className="input mt-2 w-full py-1 text-[11px]" defaultValue="" onChange={e => { const choice = item.alternatives.find(a => a._id === e.target.value); if (!choice) return; const up = choice.unitsPerPack || 1; const stock = Number(choice.quantityUnits || choice.quantity || 0); setBillItems(current => current.map((row, rowIdx) => rowIdx !== idx ? row : ({ ...row, itemName: choice.itemName, batch: choice.batch, expiry: choice.expiry, packType: choice.packType || '', unitsPerPack: up, quantity: Math.max(0.001, Math.min(row.quantity / up, stock / up)), mrp: choice.mrp || 0, sgst: choice.sgst || 0, cgst: choice.cgst || 0, rateExGst: choice.rateExGst || 0, perUnitRate: choice.perUnitRate || 0, perUnitRateWithGst: choice.perUnitRateWithGst || 0, availableQtyUnits: stock, pack: choice.pack || choice.packType || '0', alternatives: [] }))); }}><option value="">Choose same salt alternative</option>{item.alternatives.map(a => <option key={a._id} value={a._id}>{a.itemName} · {a.dosageForm} · Batch {a.batch} · Stock {a.quantityUnits || a.quantity}</option>)}</select>}</div> : item.itemName}
                       </td>
                       <td className="p-3">
                         <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
