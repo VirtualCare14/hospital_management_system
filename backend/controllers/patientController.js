@@ -1372,17 +1372,41 @@ const getRegistrations = async (req, res) => {
             const amt = foundBill.grandTotal !== undefined ? foundBill.grandTotal : (foundBill.totalAmount !== undefined ? foundBill.totalAmount : (foundBill.amountPaid || 0));
             const gross = foundBill.subtotal !== undefined ? foundBill.subtotal : (foundBill.baseAmount || amt);
             const resolvedBillNo = foundBill.billNo || foundBill.invoiceNo || foundBill.labId || null;
-            const investigations = Array.isArray(foundBill.tests) && foundBill.tests.length > 0
-              ? foundBill.tests.map(t => (typeof t === 'string' ? t : (t.testName || t.title || t.name || ''))).filter(Boolean)
-              : (Array.isArray(foundBill.items) && foundBill.items.length > 0
-                ? foundBill.items.map(i => (typeof i === 'string' ? i : (i.itemName || i.name || i.description || ''))).filter(Boolean)
-                : []);
+            const rawItems = Array.isArray(foundBill.tests) && foundBill.tests.length > 0
+              ? foundBill.tests
+              : (Array.isArray(foundBill.items) ? foundBill.items : []);
+            const investigations = rawItems.map(item => (
+              typeof item === 'string'
+                ? item
+                : (item.testName || item.title || item.itemName || item.name || item.description || '')
+            )).filter(Boolean);
+            const itemizedTests = rawItems.map((item, idx) => {
+              if (typeof item === 'string') return { sno: idx + 1, name: item, amount: 0 };
+              return {
+                sno: idx + 1,
+                name: item.testName || item.title || item.itemName || item.name || item.description || 'Investigation',
+                amount: Number(item.finalPrice ?? item.price ?? item.amount ?? item.total ?? 0)
+              };
+            });
             labBillLookup[vKey] = {
               netFee: amt,
               grossFee: gross,
               billNumber: resolvedBillNo,
               paymentMode: foundBill.paymentMode || null,
-              investigations
+              investigations,
+              billDetails: {
+                billNo: resolvedBillNo,
+                tests: itemizedTests,
+                totalAmount: Number(amt) || 0,
+                grossAmount: Number(gross) || 0,
+                discountAmount: Number(foundBill.discountAmount ?? foundBill.discount ?? 0),
+                amountPaid: Number(foundBill.amountPaid ?? amt ?? 0),
+                balanceDue: Number(foundBill.dueAmount ?? 0),
+                paymentMode: foundBill.paymentMode || 'Cash',
+                referredBy: foundBill.referredBy || v.doctorName || 'Self',
+                receivedBy: foundBill.receivedByName || foundBill.createdByName || '',
+                billDate: foundBill.createdAt || foundBill.billDate || v.registrationDate
+              }
             };
 
             // Auto-heal legacy lab visits with 0 net fee in database
@@ -1469,6 +1493,7 @@ const getRegistrations = async (req, res) => {
           ? 'Laboratory'
           : (v.department || (v.visitType === 'Emergency' ? 'Emergency' : 'General')),
         investigations: isLab ? (labInfo?.investigations || []) : [],
+        labBillData: isLab ? (labInfo?.billDetails || null) : null,
         appointmentDate: v.appointmentDate,
         slot: v.slot,
         appointmentNumber: v.appointmentNumber,
