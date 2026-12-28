@@ -1076,9 +1076,18 @@ const PatientList = () => {
                       )}
                     </td>
                     <td className="p-3 text-xs">
-                      {reg.visitType === 'Lab' || reg.slot === 'Lab Walk-in' || (reg.department && reg.department.toLowerCase().includes('lab'))
-                        ? 'Laboratory'
-                        : (reg.department || 'General')}
+                      {reg.visitType === 'Lab' || reg.slot === 'Lab Walk-in' || (reg.department && reg.department.toLowerCase().includes('lab')) ? (
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-gray-800">Laboratory</span>
+                          {Array.isArray(reg.investigations) && reg.investigations.length > 0 && (
+                            <span className="text-[11px] text-indigo-700 font-semibold mt-0.5 leading-snug">
+                              {reg.investigations.join(', ')}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        reg.department || 'General'
+                      )}
                     </td>
                     <td className="p-3 text-xs">
                       {reg.doctorName
