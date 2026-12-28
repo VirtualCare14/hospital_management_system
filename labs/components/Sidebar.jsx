@@ -75,6 +75,13 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
 
   const navItems = [
     {
+      id: 'create-bill',
+      label: 'Create Report',
+      icon: Plus,
+      href: '/new-bill',
+      isExpandable: false
+    },
+    {
       id: 'dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard,
@@ -148,13 +155,6 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
       ]
     },
     {
-      id: 'create-bill',
-      label: 'Create Report',
-      icon: Plus,
-      href: '/new-bill',
-      isExpandable: false
-    },
-    {
       id: 'payments-due',
       label: 'Payments due',
       icon: Receipt,
@@ -166,6 +166,13 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
       label: 'Recent transactions',
       icon: ArrowLeftRight,
       href: '/dashboard?section=recent-transactions',
+      isExpandable: false
+    },
+    {
+      id: 'closing',
+      label: 'Closing',
+      icon: CalendarCheck,
+      href: '/dashboard?view=closing',
       isExpandable: false
     },
     {
@@ -253,6 +260,9 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
               if (item.href.includes('?section=')) {
                 const targetSection = new URLSearchParams(item.href.split('?')[1]).get('section');
                 isActiveDirect = pathname === '/dashboard' && currentSection === targetSection;
+              } else if (item.href.includes('?view=')) {
+                const targetView = new URLSearchParams(item.href.split('?')[1]).get('view');
+                isActiveDirect = pathname === '/dashboard' && currentView === targetView;
               } else {
                 isActiveDirect = pathname === item.href && !currentView && !currentSection;
               }
