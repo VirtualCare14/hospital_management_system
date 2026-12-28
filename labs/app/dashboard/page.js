@@ -149,6 +149,9 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const isDueReportsView = searchParams.get('view') === 'due-reports';
   const isTodaysReportsView = searchParams.get('view') === 'todays-reports';
+  const isClosingView = searchParams.get('view') === 'closing';
+  const [closingPreset, setClosingPreset] = useState('today'); // 'today' | 'yesterday' | 'custom'
+  const [closingCustomDate, setClosingCustomDate] = useState(() => new Date().toLocaleDateString('en-CA'));
   const isSearchReportsView = searchParams.get('view') === 'search-reports';
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
@@ -1282,6 +1285,29 @@ function DashboardContent() {
     reader.readAsDataURL(file);
   };
 
+  const resolvePatientAge = (p, fallback = '') => {
+    if (!p) return fallback;
+    if (p.age !== undefined && p.age !== null && p.age !== '' && Number(p.age) >= 0) {
+      return Number(p.age);
+    }
+    if (p.patientAge !== undefined && p.patientAge !== null && p.patientAge !== '' && Number(p.patientAge) >= 0) {
+      return Number(p.patientAge);
+    }
+    if (p.dob) {
+      const birthDate = new Date(p.dob);
+      if (!isNaN(birthDate.getTime())) {
+        const today = new Date();
+        let calculatedAge = today.getFullYear() - birthDate.getFullYear();
+        const m = today.getMonth() - birthDate.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+          calculatedAge--;
+        }
+        if (calculatedAge >= 0 && calculatedAge <= 150) return calculatedAge;
+      }
+    }
+    return fallback;
+  };
+
   const findMatchedTest = (testName) => {
     if (!testName) return null;
     const query = String(testName).toLowerCase();
@@ -2399,7 +2425,7 @@ Clinical Interpretation:
     const regNo = req.labId ? (req.labId.startsWith('#') ? req.labId : `#${req.labId}`) : `#1072`;
     const modBadge = req.category || 'L1';
     const pName = req.patientId?.patientName || 'Mr. Ravi Shukla';
-    const ageVal = req.patientId?.age || 25;
+    const ageVal = resolvePatientAge(req.patientId, '-');
     const genderVal = req.patientId?.gender?.[0]?.toUpperCase() || 'M';
     const ageSexStr = `${ageVal} YRS/${genderVal}`;
 
@@ -2418,7 +2444,7 @@ Clinical Interpretation:
 
     // Determine request origin (OPD / IPD / Direct Walk-in)
     let source = 'OPD';
-    if (req.remarks && req.remarks.toLowerCase().includes('ipd')) {
+    if (req.isIpd || req.ipdAdmissionId || (req.remarks && req.remarks.toLowerCase().includes('ipd'))) {
       source = 'IPD';
     } else if (Array.isArray(req.statusHistory) && req.statusHistory.some(sh => sh.notes && sh.notes.toLowerCase().includes('ipd'))) {
       source = 'IPD';
@@ -2640,7 +2666,7 @@ Clinical Interpretation:
       }
 
       let source = 'OPD';
-      if (req.remarks && req.remarks.toLowerCase().includes('ipd')) {
+      if (req.isIpd || req.ipdAdmissionId || (req.remarks && req.remarks.toLowerCase().includes('ipd'))) {
         source = 'IPD';
       } else if (Array.isArray(req.statusHistory) && req.statusHistory.some(sh => sh.notes && sh.notes.toLowerCase().includes('ipd'))) {
         source = 'IPD';
@@ -3001,7 +3027,7 @@ Clinical Interpretation:
       if (!pObj) return;
 
       let reqSource = 'OPD';
-      if (req.remarks && req.remarks.toLowerCase().includes('ipd')) {
+      if (req.isIpd || req.ipdAdmissionId || (req.remarks && req.remarks.toLowerCase().includes('ipd'))) {
         reqSource = 'IPD';
       } else if (Array.isArray(req.statusHistory) && req.statusHistory.some(sh => sh.notes && sh.notes.toLowerCase().includes('ipd'))) {
         reqSource = 'IPD';
@@ -3805,7 +3831,7 @@ Clinical Interpretation:
       let patientAge = 45;
       let patientGender = 'Male';
 
-      const rawAge = selectedRequest?.patientId?.age || selectedRequest?.patientAge;
+      const rawAge = resolvePatientAge(selectedRequest?.patientId, selectedRequest?.patientAge || '');
       if (rawAge) {
         const parsedAge = parseInt(String(rawAge).replace(/\D/g, ''), 10);
         if (!isNaN(parsedAge) && parsedAge > 0 && parsedAge < 125) {
@@ -4124,7 +4150,7 @@ Clinical Interpretation:
       lastName: lastName,
       mobile: p.mobile || report.mobile || '',
       gender: p.gender || 'Male',
-      age: String(p.age || 25),
+      age: String(resolvePatientAge(p, '')),
       tests: testsStr,
       ref: report.referredBy || 'OPD Doctor'
     }).toString();
@@ -5208,7 +5234,7 @@ Clinical Interpretation:
     const currentPatient = patientObj || selectedRequest?.patientId || selectedRequest;
     const rawGender = String(currentPatient?.gender || currentPatient?.patientGender || 'Male').trim();
     const pGender = (rawGender.toLowerCase().startsWith('f') || rawGender.toLowerCase().startsWith('w')) ? 'Female' : 'Male';
-    const pAge = Number(currentPatient?.age || currentPatient?.patientAge) || 30;
+    const pAge = Number(resolvePatientAge(currentPatient, 30)) || 30;
 
     // E. Match age & gender specific Reference Rules if present
     if (rules && rules.length > 0) {
@@ -5670,7 +5696,7 @@ Clinical Interpretation:
               <span className="text-slate-500 font-semibold">Patient Name:</span>
               <span className="font-bold text-slate-800">{selectedRequest.patientId?.patientName || 'Mr. Ravi 2'}</span>
               <span className="text-slate-500 font-semibold">Age / Sex:</span>
-              <span className="font-bold text-slate-800">{selectedRequest.patientId?.age || 28} YRS / {selectedRequest.patientId?.gender?.[0] || 'M'}</span>
+              <span className="font-bold text-slate-800">{resolvePatientAge(selectedRequest.patientId, '-')} YRS / {selectedRequest.patientId?.gender?.[0] || 'M'}</span>
               <span className="text-slate-500 font-semibold">Referred By:</span>
               <span className="font-bold text-slate-800">{selectedRequest.remarks?.replace('Referred by:', '') || 'Self'}</span>
               <span className="text-slate-500 font-semibold">Reg. no.</span>
@@ -9622,11 +9648,6 @@ Clinical Interpretation:
               <div className="text-sm font-black text-emerald-700 mt-1 flex items-center gap-1">
                 <span>● 100% Synchronized</span>
               </div>
-              <p className="text-[10px] text-slate-400 font-semibold">Instantly updates New Bill dropdown</p>
-            </div>
-          </div>
-
-          {/* CONTROLS & SEARCH BAR */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -10685,6 +10706,230 @@ Clinical Interpretation:
             </div>
           )}
 
+        </div>
+        {renderSharedModals()}
+      </DashboardLayout>
+    );
+  }
+
+  // IF CLOSING VIEW IS SELECTED FROM SIDEBAR
+  if (isClosingView) {
+    const todayStr = new Date().toLocaleDateString('en-CA');
+    const yestDate = new Date();
+    yestDate.setDate(yestDate.getDate() - 1);
+    const yesterdayStr = yestDate.toLocaleDateString('en-CA');
+    const activeClosingDate = closingPreset === 'today'
+      ? todayStr
+      : (closingPreset === 'yesterday' ? yesterdayStr : (closingCustomDate || todayStr));
+
+    const closingItems = labRequests.filter((req) => {
+      const dtRaw = req.createdAt || req.bookingDate;
+      if (!dtRaw) return false;
+      const dtStr = new Date(dtRaw).toLocaleDateString('en-CA');
+      return dtStr === activeClosingDate;
+    });
+
+    const billByReqId = new Map();
+    labBills.forEach((b) => {
+      if (b.labRequestId) {
+        const key = typeof b.labRequestId === 'object' ? String(b.labRequestId._id || '') : String(b.labRequestId);
+        if (key) billByReqId.set(key, b);
+      }
+    });
+
+    let closingTotalAmount = 0;
+    let closingPaidAmount = 0;
+    let closingDueAmount = 0;
+    let closingCompletedCount = 0;
+    let closingPendingCount = 0;
+
+    const closingRows = closingItems.map((req) => {
+      const bill = req.billingRecord || billByReqId.get(String(req._id)) || null;
+      const totalAmt = Number(bill?.totalAmount ?? bill?.baseAmount ?? 0);
+      const paidAmt = Number(bill?.paidAmount ?? 0);
+      const dueAmt = Number(bill?.dueAmount ?? Math.max(0, totalAmt - paidAmt));
+      closingTotalAmount += totalAmt;
+      closingPaidAmount += paidAmt;
+      closingDueAmount += dueAmt;
+
+      const isDone = req.status === 'completed' || req.reportStatus === 'Signed off' || req.reportStatus === 'Completed';
+      if (isDone) closingCompletedCount++;
+      else closingPendingCount++;
+
+      const payMode = (Array.isArray(bill?.payments) && bill.payments.length > 0)
+        ? bill.payments[bill.payments.length - 1]?.paymentMethod || 'Cash'
+        : (bill?.paymentStatus || 'Unpaid');
+
+      return {
+        req,
+        totalAmt,
+        paidAmt,
+        dueAmt,
+        isDone,
+        payMode
+      };
+    });
+
+    return (
+      <DashboardLayout>
+        <div className="space-y-6 pb-8">
+          {/* Header & Date Filter */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => router.push('/dashboard')}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div>
+                <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                  <CalendarDays className="w-5 h-5 text-orange-500" /> Lab Closing Summary
+                </h1>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Check total lab reports and collection amount for Today, Yesterday, or any custom date
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setClosingPreset('today')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    closingPreset === 'today' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClosingPreset('yesterday')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    closingPreset === 'yesterday' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Yesterday
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClosingPreset('custom')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    closingPreset === 'custom' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Custom Date
+                </button>
+              </div>
+
+              <input
+                type="date"
+                value={activeClosingDate}
+                onChange={(e) => {
+                  setClosingPreset('custom');
+                  setClosingCustomDate(e.target.value);
+                }}
+                className="h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          {/* Summary KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+              <p className="text-xs font-bold text-slate-500 uppercase">Total Lab Reports</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">{closingRows.length}</p>
+              <p className="text-[11px] text-slate-500 font-semibold mt-1">
+                <span className="text-emerald-600">{closingCompletedCount} Completed</span> • <span className="text-amber-600">{closingPendingCount} Pending</span>
+              </p>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+              <p className="text-xs font-bold text-slate-500 uppercase">Total Amount</p>
+              <p className="text-2xl font-black text-slate-900 mt-1">₹{closingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-[11px] text-slate-400 font-medium mt-1">Date: {new Date(activeClosingDate).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</p>
+            </div>
+            <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-xs">
+              <p className="text-xs font-bold text-emerald-700 uppercase">Amount Collected</p>
+              <p className="text-2xl font-black text-emerald-700 mt-1">₹{closingPaidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-[11px] text-emerald-600 font-medium mt-1">Paid across {closingRows.length} report(s)</p>
+            </div>
+            <div className="bg-white rounded-2xl border border-rose-200 p-4 shadow-xs">
+              <p className="text-xs font-bold text-rose-700 uppercase">Balance / Due</p>
+              <p className="text-2xl font-black text-rose-700 mt-1">₹{closingDueAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-[11px] text-rose-500 font-medium mt-1">Pending payment</p>
+            </div>
+          </div>
+
+          {/* Reports Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-800">
+                Lab Reports on {new Date(activeClosingDate).toLocaleDateString('en-IN', { dateStyle: 'medium' })} ({closingRows.length})
+              </h2>
+              <span className="text-xs font-bold text-orange-600">
+                Total: ₹{closingTotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            {closingRows.length === 0 ? (
+              <div className="py-12 text-center text-slate-400">
+                <FileText className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+                <p className="text-sm font-bold text-slate-600">No lab reports found for this date</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
+                      <th className="py-3 px-4">#</th>
+                      <th className="py-3 px-4">Lab ID</th>
+                      <th className="py-3 px-4">Time</th>
+                      <th className="py-3 px-4">Patient</th>
+                      <th className="py-3 px-4">Tests</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Mode</th>
+                      <th className="py-3 px-4 text-right">Total (₹)</th>
+                      <th className="py-3 px-4 text-right">Paid (₹)</th>
+                      <th className="py-3 px-4 text-right">Due (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {closingRows.map(({ req, totalAmt, paidAmt, dueAmt, isDone, payMode }, idx) => (
+                      <tr key={req._id} className="hover:bg-orange-50/30">
+                        <td className="py-2.5 px-4 font-semibold text-slate-500">{idx + 1}</td>
+                        <td className="py-2.5 px-4 font-bold text-slate-800">{req.labId || '-'}</td>
+                        <td className="py-2.5 px-4 text-slate-500">
+                          {req.createdAt ? new Date(req.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : '-'}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-bold text-slate-900">{req.patientId?.patientName || 'Patient'}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {resolvePatientAge(req.patientId, '-')} YRS / {req.patientId?.gender?.[0]?.toUpperCase() || 'M'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700 max-w-[260px]">
+                          {(req.tests || []).join(', ') || '-'}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isDone ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}>
+                            {isDone ? 'Completed' : 'Pending'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-semibold text-slate-700">{payMode}</td>
+                        <td className="py-2.5 px-4 text-right font-bold text-slate-900">₹{totalAmt.toFixed(2)}</td>
+                        <td className="py-2.5 px-4 text-right font-bold text-emerald-700">₹{paidAmt.toFixed(2)}</td>
+                        <td className="py-2.5 px-4 text-right font-bold text-rose-600">₹{dueAmt.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
         {renderSharedModals()}
       </DashboardLayout>

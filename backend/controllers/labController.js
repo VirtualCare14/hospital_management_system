@@ -14,6 +14,7 @@ const Consultation = require('../models/Consultation');
 const LabBill = require('../models/LabBill');
 const Billing = require('../models/Billing');
 const LabPackage = require('../models/LabPackage');
+const IpdAdmission = require('../models/IpdAdmission');
 const {
   DIAGNOSIS_CATEGORY_NAME,
   DIAGNOSIS_SYSTEM_KEY,
@@ -1391,9 +1392,26 @@ const getLabRequests = async (req, res) => {
     await Promise.all(missingLabIds.map((request) => request.save()));
   }
 
+  // Lookup active IPD admissions for all patients in the list so admitted patients show IPD instead of OPD
+  const reqPatientIds = requests.map(r => r.patientId?._id || r.patientId).filter(Boolean);
+  const activeIpdAdmissions = reqPatientIds.length > 0
+    ? await IpdAdmission.find(tenantQuery(req, {
+        patientId: { $in: reqPatientIds },
+        status: { $ne: 'Discharged' }
+      })).select('patientId ipdNumber').lean()
+    : [];
+  const activeIpdMap = new Map();
+  activeIpdAdmissions.forEach((adm) => {
+    if (adm.patientId) activeIpdMap.set(String(adm.patientId), adm.ipdNumber || true);
+  });
+
   const populatedRequests = await Promise.all(
     requests.map(async (reqDoc) => {
       const reqObj = reqDoc.toObject();
+      const pIdStr = reqDoc.patientId?._id ? String(reqDoc.patientId._id) : (reqDoc.patientId ? String(reqDoc.patientId) : '');
+      const ipdNum = pIdStr ? activeIpdMap.get(pIdStr) : null;
+      reqObj.isIpd = Boolean(ipdNum || reqObj.ipdAdmissionId || (reqObj.remarks && reqObj.remarks.toLowerCase().includes('ipd')));
+      if (typeof ipdNum === 'string') reqObj.ipdNumber = ipdNum;
       let bill = await LabBill.findOne({ labRequestId: reqDoc._id })
         .populate('payments.receivedBy', 'username doctorName');
       if (!bill) {
@@ -2426,18 +2444,32 @@ const createDirectLabRequest = async (req, res) => {
     }
 
     let expandedTestList = [];
+    let itemizedEntries = [];
     let baseTotal = 0;
+    const targetHospitalId = req.user?.hospitalId || null;
 
     for (const testName of testList) {
-      const pkg = await LabPackage.findOne({
+      const pkgFilter = {
         $or: [
           { name: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } },
           { code: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } }
         ]
-      });
+      };
+      const pkg = (targetHospitalId
+        ? await LabPackage.findOne({ hospitalId: targetHospitalId, ...pkgFilter })
+        : null) || await LabPackage.findOne(combineAnd(hospitalReadScope(targetHospitalId), pkgFilter));
 
       if (pkg && Array.isArray(pkg.tests) && pkg.tests.length > 0) {
-        baseTotal += (pkg.price || 0);
+        const pkgPrice = Number(pkg.price || 0);
+        baseTotal += pkgPrice;
+        itemizedEntries.push({
+          name: pkg.name || testName,
+          category: 'Package',
+          basePrice: pkgPrice,
+          taxPercentage: 0,
+          taxAmount: 0,
+          totalAmount: pkgPrice
+        });
         pkg.tests.forEach(pt => {
           const ptName = pt.testName || pt.name || pt.title;
           if (ptName && !expandedTestList.includes(ptName)) {
@@ -2446,15 +2478,26 @@ const createDirectLabRequest = async (req, res) => {
         });
       } else {
         expandedTestList.push(testName);
-        const testDoc = await LabTest.findOne({
+        const nameFilter = {
           $or: [
             { title: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } },
             { test: { $regex: `^${escapeRegex(testName)}$`, $options: 'i' } }
           ]
+        };
+        const testDoc = (targetHospitalId
+          ? await LabTest.findOne({ hospitalId: targetHospitalId, ...nameFilter })
+          : null) || await LabTest.findOne(combineAnd(hospitalReadScope(targetHospitalId), nameFilter));
+
+        const itemPrice = testDoc ? Number(testDoc.basePrice ?? testDoc.totalAmount ?? 0) : 0;
+        baseTotal += itemPrice;
+        itemizedEntries.push({
+          name: testDoc?.title || testName,
+          category: testDoc?.category || 'Lab',
+          basePrice: itemPrice,
+          taxPercentage: 0,
+          taxAmount: 0,
+          totalAmount: itemPrice
         });
-        if (testDoc) {
-          baseTotal += (testDoc.basePrice || testDoc.totalAmount || 0);
-        }
       }
     }
 
@@ -2593,6 +2636,7 @@ const createDirectLabRequest = async (req, res) => {
         patientId: resolvedPatientId,
         doctorId: resolvedDoctorId,
         createdBy: req.user._id,
+        testDetails: itemizedEntries,
         baseAmount: baseTotal,
         taxPercentage: 0,
         taxAmount: 0,
@@ -2612,12 +2656,18 @@ const createDirectLabRequest = async (req, res) => {
       // Synchronize into Hospital Billing Module (Billing Invoices)
       if (bill) {
         try {
-          const billingItems = (expandedTestList && expandedTestList.length > 0 ? expandedTestList : ['Lab Test Investigation']).map(testName => {
-            const itemPrice = Math.round(baseTotal / (expandedTestList.length || 1));
+          const billingItems = (itemizedEntries.length > 0
+            ? itemizedEntries
+            : (expandedTestList && expandedTestList.length > 0 ? expandedTestList : ['Lab Test Investigation']).map(n => ({
+                name: n,
+                totalAmount: Math.round(baseTotal / (expandedTestList.length || 1))
+              }))
+          ).map(entry => {
+            const itemPrice = Number(entry.totalAmount ?? entry.basePrice ?? 0);
             return {
               category: 'Lab',
               date: new Date().toLocaleDateString('en-GB'),
-              description: `Lab Test: ${testName}`,
+              description: `Lab Test: ${entry.name}`,
               price: itemPrice,
               quantity: 1,
               total: itemPrice,

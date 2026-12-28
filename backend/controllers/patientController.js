@@ -1372,9 +1372,11 @@ const getRegistrations = async (req, res) => {
             const amt = foundBill.grandTotal !== undefined ? foundBill.grandTotal : (foundBill.totalAmount !== undefined ? foundBill.totalAmount : (foundBill.amountPaid || 0));
             const gross = foundBill.subtotal !== undefined ? foundBill.subtotal : (foundBill.baseAmount || amt);
             const resolvedBillNo = foundBill.billNo || foundBill.invoiceNo || foundBill.labId || null;
-            const rawItems = Array.isArray(foundBill.tests) && foundBill.tests.length > 0
-              ? foundBill.tests
-              : (Array.isArray(foundBill.items) ? foundBill.items : []);
+            const rawItems = Array.isArray(foundBill.testDetails) && foundBill.testDetails.length > 0
+              ? foundBill.testDetails
+              : (Array.isArray(foundBill.tests) && foundBill.tests.length > 0
+                ? foundBill.tests
+                : (Array.isArray(foundBill.items) ? foundBill.items : []));
             const investigations = rawItems.map(item => (
               typeof item === 'string'
                 ? item
@@ -1385,7 +1387,7 @@ const getRegistrations = async (req, res) => {
               return {
                 sno: idx + 1,
                 name: item.testName || item.title || item.itemName || item.name || item.description || 'Investigation',
-                amount: Number(item.finalPrice ?? item.price ?? item.amount ?? item.total ?? 0)
+                amount: Number(item.finalPrice ?? item.totalAmount ?? item.basePrice ?? item.price ?? item.amount ?? item.total ?? 0)
               };
             });
             labBillLookup[vKey] = {
