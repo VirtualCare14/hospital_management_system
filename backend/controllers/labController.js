@@ -2006,7 +2006,7 @@ const saveReportDraft = async (req, res) => {
       return res.status(400).json({ message: 'Report is generated and locked. Ask an admin to unlock it.' });
     }
 
-    const { notes, remarks, interpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
@@ -2023,7 +2023,12 @@ const saveReportDraft = async (req, res) => {
       ...request.report,
       notes: notes !== undefined ? notes : request.report?.notes,
       remarks: remarks !== undefined ? remarks : request.report?.remarks,
+      advice: advice !== undefined ? advice : request.report?.advice,
       interpretation: interpretation !== undefined ? interpretation : request.report?.interpretation,
+      notesLabel: notesLabel !== undefined ? notesLabel : request.report?.notesLabel,
+      remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
+      adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
+      interpretationLabel: interpretationLabel !== undefined ? interpretationLabel : request.report?.interpretationLabel,
       parameters: parameters !== undefined ? parameters : request.report?.parameters,
       dynamicFields: isDiagnosis
         ? (dynamicFields !== undefined ? dynamicFields : request.report?.dynamicFields)
@@ -2077,7 +2082,7 @@ const generateReport = async (req, res) => {
       }
     }
 
-    const { notes, remarks, interpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
+    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId } = req.body;
 
     const diagnosisTest = await findDiagnosisTestForRequest(req, request);
     const isDiagnosis = Boolean(diagnosisTest);
@@ -2136,7 +2141,12 @@ const generateReport = async (req, res) => {
       ...request.report,
       notes: notes !== undefined ? notes : request.report?.notes,
       remarks: remarks !== undefined ? remarks : request.report?.remarks,
+      advice: advice !== undefined ? advice : request.report?.advice,
       interpretation: interpretation !== undefined ? interpretation : request.report?.interpretation,
+      notesLabel: notesLabel !== undefined ? notesLabel : request.report?.notesLabel,
+      remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
+      adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
+      interpretationLabel: interpretationLabel !== undefined ? interpretationLabel : request.report?.interpretationLabel,
       parameters: isDiagnosis ? resolvedParameters : resolvedParameters,
       dynamicFields: isDiagnosis ? resolvedDynamicFields : request.report?.dynamicFields,
       dynamicTemplateId: isDiagnosis ? resolvedTemplate?._id : request.report?.dynamicTemplateId,

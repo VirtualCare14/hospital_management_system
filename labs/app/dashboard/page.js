@@ -152,6 +152,8 @@ function DashboardContent() {
   const isClosingView = searchParams.get('view') === 'closing';
   const [closingPreset, setClosingPreset] = useState('today'); // 'today' | 'yesterday' | 'custom'
   const [closingCustomDate, setClosingCustomDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [openReportActionMenuId, setOpenReportActionMenuId] = useState(null);
+  const [reportActionMenuPos, setReportActionMenuPos] = useState({ top: null, bottom: null, right: 20 });
   const isSearchReportsView = searchParams.get('view') === 'search-reports';
   const isSignatoriesView = searchParams.get('view') === 'signatories';
   const isActivitiesView = searchParams.get('view') === 'activities';
@@ -160,6 +162,10 @@ function DashboardContent() {
     ? activeSectionParam
     : 'lab-request';
   const isSingleSection = true;
+
+  useEffect(() => {
+    setShowReportEntryView(false);
+  }, [searchParams]);
   const [overviewPages, setOverviewPages] = useState({
     due: 1,
     transactions: 1,
@@ -364,6 +370,10 @@ function DashboardContent() {
   const [reportNotes, setReportNotes] = useState('');
   const [reportAdvice, setReportAdvice] = useState('');
   const [reportInterpretation, setReportInterpretation] = useState('');
+  const [reportNotesLabel, setReportNotesLabel] = useState('NOTE:');
+  const [reportRemarksLabel, setReportRemarksLabel] = useState('Remarks');
+  const [reportAdviceLabel, setReportAdviceLabel] = useState('Comment');
+  const [reportInterpretationLabel, setReportInterpretationLabel] = useState('Interpretation');
   const [parameterRemarks, setParameterRemarks] = useState({});
   const [expandedRemarks, setExpandedRemarks] = useState({});
   const [showRuleModalParam, setShowRuleModalParam] = useState('');
@@ -445,7 +455,7 @@ function DashboardContent() {
       lines.push('', `Remarks: ${reportReq.report.remarks}`);
     }
     if (reportReq.report?.advice) {
-      lines.push(`Advice: ${reportReq.report.advice}`);
+      lines.push(`Comment: ${reportReq.report.advice}`);
     }
     return lines.join('\n');
   };
@@ -485,6 +495,10 @@ function DashboardContent() {
   const [isEditLayoutMode, setIsEditLayoutMode] = useState(false);
   const [skippedParameters, setSkippedParameters] = useState({});
   const [customFieldDisplayNames, setCustomFieldDisplayNames] = useState({});
+  const [customDepartmentHeading, setCustomDepartmentHeading] = useState('');
+  const [customTestSubHeading, setCustomTestSubHeading] = useState('');
+  const [isEditingHeadingInline, setIsEditingHeadingInline] = useState(false);
+  const [savingHeadingInline, setSavingHeadingInline] = useState(false);
   const [printInterpretation, setPrintInterpretation] = useState(true);
   const [printLetterheadMode, setPrintLetterheadMode] = useState('system'); // 'system' | 'preprinted' | 'photo'
 
@@ -2160,8 +2174,22 @@ Clinical Interpretation:
         });
       }
 
-      const testInterpretation = matchedTest?.interpretation || reportData.report?.interpretation || '';
-      const hasInterpretation = testInterpretation && testInterpretation.trim() !== '' && printInterpretation && reportData.printInterpretation !== false;
+      const testInterpretation = reportData.report?.interpretation !== undefined
+        ? String(reportData.report.interpretation || '').trim()
+        : String(matchedTest?.interpretation || '').trim();
+      const hasInterpretation = testInterpretation !== '' && printInterpretation && reportData.printInterpretation !== false;
+      const notesText = String(reportData.report?.notes || '').trim();
+      const remarksText = String(reportData.report?.remarks || '').trim();
+      const adviceText = String(reportData.report?.advice || '').trim();
+      let hospHeadings = {};
+      try {
+        const rawHeadings = typeof window !== 'undefined' ? localStorage.getItem(`lab_section_headings_${user?.hospitalId || 'default'}`) : null;
+        if (rawHeadings) hospHeadings = JSON.parse(rawHeadings) || {};
+      } catch {}
+      const notesHeading = String(reportData.report?.notesLabel || hospHeadings.notesLabel || 'NOTE:').trim() || 'NOTE:';
+      const remarksHeading = String(reportData.report?.remarksLabel || hospHeadings.remarksLabel || 'Remarks').trim() || 'Remarks';
+      const adviceHeading = String(reportData.report?.adviceLabel || hospHeadings.adviceLabel || 'Comment').trim() || 'Comment';
+      const interpretationHeading = String(reportData.report?.interpretationLabel || hospHeadings.interpretationLabel || 'Interpretation').trim() || 'Interpretation';
 
       allPagesHtml += `
         <div class="report-page">
@@ -2202,13 +2230,13 @@ Clinical Interpretation:
                       </table>
                     </div>
 
-                    ${reportData.report?.notes ? `<div class="italic-box"><b>Notes:</b> ${reportData.report.notes}</div>` : ''}
-                    ${reportData.report?.remarks ? `<div class="italic-box"><b>Remarks:</b> ${reportData.report.remarks}</div>` : ''}
-                    ${reportData.report?.advice ? `<div class="italic-box"><b>Advice:</b> ${reportData.report.advice}</div>` : ''}
+                    ${notesText ? `<div class="italic-box"><b>${notesHeading.endsWith(':') ? notesHeading : `${notesHeading}:`}</b> ${notesText}</div>` : ''}
+                    ${remarksText ? `<div class="italic-box"><b>${remarksHeading.endsWith(':') ? remarksHeading : `${remarksHeading}:`}</b> ${remarksText}</div>` : ''}
+                    ${adviceText ? `<div class="italic-box"><b>${adviceHeading.endsWith(':') ? adviceHeading : `${adviceHeading}:`}</b> ${adviceText}</div>` : ''}
                     
                     ${hasInterpretation ? `
                       <div style="margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 12px; page-break-inside: avoid; break-inside: avoid;">
-                        <h4 style="font-size: 11px; font-weight: 900; margin: 0 0 6px 0; text-transform: uppercase;">Interpretation</h4>
+                        <h4 style="font-size: 11px; font-weight: 900; margin: 0 0 6px 0; text-transform: uppercase;">${interpretationHeading}</h4>
                         <div style="font-size: 10px; line-height: 1.5; color: #334155;">${formatInterpretationToHtml(testInterpretation)}</div>
                       </div>
                     ` : ''}
@@ -3323,11 +3351,23 @@ Clinical Interpretation:
     setReportNotes(reqItem.report?.notes || '');
     setReportAdvice(reqItem.report?.advice || '');
     setReportInterpretation(reqItem.report?.interpretation || '');
+    let savedHeadings = {};
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem(`lab_section_headings_${user?.hospitalId || 'default'}`) : null;
+      if (raw) savedHeadings = JSON.parse(raw) || {};
+    } catch {}
+    setReportNotesLabel(reqItem.report?.notesLabel || savedHeadings.notesLabel || 'NOTE:');
+    setReportRemarksLabel(reqItem.report?.remarksLabel || savedHeadings.remarksLabel || 'Remarks');
+    setReportAdviceLabel(reqItem.report?.adviceLabel || savedHeadings.adviceLabel || 'Comment');
+    setReportInterpretationLabel(reqItem.report?.interpretationLabel || savedHeadings.interpretationLabel || 'Interpretation');
     setShowReportEntryTab('');
     setSelectedReportTestFilter('all');
     setIsEditLayoutMode(false);
     setSkippedParameters({});
     setCustomFieldDisplayNames({});
+    setCustomDepartmentHeading('');
+    setCustomTestSubHeading('');
+    setIsEditingHeadingInline(false);
     setPrintInterpretation(reqItem.report?.printInterpretation !== false);
 
     const initialParams = {};
@@ -4023,6 +4063,10 @@ Clinical Interpretation:
         notes: reportNotes,
         advice: reportAdvice,
         interpretation: reportInterpretation,
+        notesLabel: reportNotesLabel.trim() || 'NOTE:',
+        remarksLabel: reportRemarksLabel.trim() || 'Remarks',
+        adviceLabel: reportAdviceLabel.trim() || 'Comment',
+        interpretationLabel: reportInterpretationLabel.trim() || 'Interpretation',
         printInterpretation: printInterpretation,
         signatoryId: selectedSignatoryId || (doctorSignatories.length > 0 ? doctorSignatories[0]._id : (signatories.length > 0 ? signatories[0]._id : undefined)),
         technicianId: selectedTechnicianId || null,
@@ -4055,6 +4099,56 @@ Clinical Interpretation:
         setShowReportSavedModal(true);
         return;
       }
+
+      // Persist edited department/test heading for future patients of this hospital
+      const hasCustomHeading = customDepartmentHeading.trim() !== '' || customTestSubHeading.trim() !== '';
+      if (hasCustomHeading && !String(selectedRequest._id || '').startsWith('req_demo_')) {
+        const reqTestNames = Array.isArray(selectedRequest.tests)
+          ? selectedRequest.tests
+          : (typeof selectedRequest.tests === 'string'
+              ? selectedRequest.tests.split(',').map(t => t.trim()).filter(Boolean)
+              : []);
+        const targetTestName = selectedReportTestFilter !== 'all' ? selectedReportTestFilter : reqTestNames[0];
+        const targetMatchedTest = targetTestName ? findMatchedTest(targetTestName) : null;
+        if (targetMatchedTest && targetMatchedTest._id) {
+          const nextDept = customDepartmentHeading.trim() || targetMatchedTest.department || '';
+          const nextTitle = customTestSubHeading.trim() || targetMatchedTest.reportTitle || '';
+          if (nextDept !== (targetMatchedTest.department || '') || nextTitle !== (targetMatchedTest.reportTitle || '')) {
+            try {
+              const testRes = await api.put(`/lab/tests/${targetMatchedTest._id}`, {
+                category: targetMatchedTest.category || 'LAB',
+                title: targetMatchedTest.title || targetMatchedTest.test,
+                test: targetMatchedTest.test || targetMatchedTest.title,
+                department: nextDept,
+                reportTitle: nextTitle,
+                basePrice: targetMatchedTest.basePrice,
+                taxPercentage: targetMatchedTest.taxPercentage,
+                totalAmount: targetMatchedTest.totalAmount,
+                forGender: targetMatchedTest.forGender || 'Both',
+                interpretation: targetMatchedTest.interpretation || '',
+                parameters: targetMatchedTest.parameters || []
+              });
+              const updatedTest = testRes?.data || testRes;
+              if (updatedTest && updatedTest._id) {
+                setAvailableLabTests(prev => prev.map(t => (t._id === targetMatchedTest._id || t._id === updatedTest._id ? updatedTest : t)));
+              }
+            } catch (headingErr) {
+              console.error('Failed to persist test heading for hospital:', headingErr);
+            }
+          }
+        }
+      }
+
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(`lab_section_headings_${user?.hospitalId || 'default'}`, JSON.stringify({
+            notesLabel: payload.notesLabel,
+            remarksLabel: payload.remarksLabel,
+            adviceLabel: payload.adviceLabel,
+            interpretationLabel: payload.interpretationLabel
+          }));
+        }
+      } catch {}
 
       const endpoint = (statusToSet === 'completed' || statusToSet === 'signed_off')
         ? `/lab/requests/${selectedRequest._id}/report-generate`
@@ -4886,17 +4980,31 @@ Clinical Interpretation:
                             </table>
                           </div>
 
-                          {(selectedReportForPrint.report?.notes || selectedReportForPrint.report?.remarks || selectedReportForPrint.report?.advice) && (
-                            <div className="grid grid-cols-12 gap-y-1.5 pt-3 text-[11px] leading-relaxed border-t border-slate-200">
-                              {selectedReportForPrint.report?.notes && <><span className="col-span-2 font-black text-slate-900 italic">Notes</span><span className="col-span-10 font-bold text-slate-800 italic">: {selectedReportForPrint.report.notes}</span></>}
-                              {selectedReportForPrint.report?.remarks && <><span className="col-span-2 font-black text-slate-900 italic">Remarks</span><span className="col-span-10 font-bold text-slate-800 italic">: {selectedReportForPrint.report.remarks}</span></>}
-                              {selectedReportForPrint.report?.advice && <><span className="col-span-2 font-black text-slate-900 italic">Advice</span><span className="col-span-10 font-bold text-slate-800 italic">: {selectedReportForPrint.report.advice}</span></>}
-                            </div>
-                          )}
+                          {(() => {
+                            const notesTxt = String(selectedReportForPrint.report?.notes || '').trim();
+                            const remarksTxt = String(selectedReportForPrint.report?.remarks || '').trim();
+                            const adviceTxt = String(selectedReportForPrint.report?.advice || '').trim();
+                            let hospHeadings = {};
+                            try {
+                              const rawHeadings = typeof window !== 'undefined' ? localStorage.getItem(`lab_section_headings_${user?.hospitalId || 'default'}`) : null;
+                              if (rawHeadings) hospHeadings = JSON.parse(rawHeadings) || {};
+                            } catch {}
+                            const notesLbl = String(selectedReportForPrint.report?.notesLabel || hospHeadings.notesLabel || 'NOTE:').trim() || 'NOTE:';
+                            const remarksLbl = String(selectedReportForPrint.report?.remarksLabel || hospHeadings.remarksLabel || 'Remarks').trim() || 'Remarks';
+                            const adviceLbl = String(selectedReportForPrint.report?.adviceLabel || hospHeadings.adviceLabel || 'Comment').trim() || 'Comment';
+                            if (!notesTxt && !remarksTxt && !adviceTxt) return null;
+                            return (
+                              <div className="grid grid-cols-12 gap-y-1.5 pt-3 text-[11px] leading-relaxed border-t border-slate-200">
+                                {notesTxt && <><span className="col-span-2 font-black text-slate-900 italic">{notesLbl}</span><span className="col-span-10 font-bold text-slate-800 italic">: {notesTxt}</span></>}
+                                {remarksTxt && <><span className="col-span-2 font-black text-slate-900 italic">{remarksLbl}</span><span className="col-span-10 font-bold text-slate-800 italic">: {remarksTxt}</span></>}
+                                {adviceTxt && <><span className="col-span-2 font-black text-slate-900 italic">{adviceLbl}</span><span className="col-span-10 font-bold text-slate-800 italic">: {adviceTxt}</span></>}
+                              </div>
+                            );
+                          })()}
 
                           {hasInterpretation && (
                             <div className="pt-3 border-t border-slate-200 text-[11px] leading-relaxed">
-                              <h4 className="font-extrabold text-slate-900 mb-1 uppercase tracking-wide">Interpretation:</h4>
+                              <h4 className="font-extrabold text-slate-900 mb-1 uppercase tracking-wide">{String(selectedReportForPrint.report?.interpretationLabel || 'Interpretation').trim()}:</h4>
                               <div className="text-slate-800 space-y-2 [&_table]:w-full [&_table]:border-collapse [&_table]:my-2.5 [&_th]:border [&_th]:border-slate-300 [&_th]:p-1.5 [&_th]:bg-slate-50 [&_th]:font-bold [&_td]:border [&_td]:border-slate-300 [&_td]:p-1.5 leading-normal" dangerouslySetInnerHTML={{ __html: testInterpretation }} />
                             </div>
                           )}
@@ -5676,6 +5784,25 @@ Clinical Interpretation:
                 <span>{isEditLayoutMode ? 'Done Editing' : 'Edit'}</span>
               </button>
 
+              {/* Edit Report Format Button (Top Heading, Group Headings, Units, Ranges, Interpretation) */}
+              <button
+                type="button"
+                onClick={() => {
+                  const targetTestName = selectedReportTestFilter !== 'all'
+                    ? selectedReportTestFilter
+                    : (Array.isArray(selectedRequest.tests) ? selectedRequest.tests[0] : '');
+                  const matched = findMatchedTest(targetTestName);
+                  if (matched) handleSelectTestForFormat(matched);
+                  setShowReportEntryView(false);
+                  router.push('/dashboard?section=edit-report-format');
+                }}
+                className="h-8 px-3.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-lg text-xs font-extrabold cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs"
+                title="Customize report format (top heading, section headings, units, ranges, interpretation)"
+              >
+                <span>⚙️</span>
+                <span>Edit Format</span>
+              </button>
+
               {/* View / Preview Button */}
               <button
                 type="button"
@@ -5772,25 +5899,122 @@ Clinical Interpretation:
 
           {/* LARGE MODALITY TITLE & TEST NAME */}
           <div className="text-center py-2.5 border-b border-slate-200 relative">
-            <h2 className="text-lg font-black text-slate-800 uppercase tracking-widest">
-              {(() => {
-                const firstTest = testNames.length > 0 ? findMatchedTest(testNames[0]) : null;
-                return firstTest?.department || (badgeCategory === 'LAB' ? 'BIOCHEMISTRY' : badgeCategory);
-              })()}
-            </h2>
-            {testNames.length > 0 && (
-              <p className="text-sm font-extrabold text-slate-700 mt-0.5 uppercase tracking-wider">
-                {testNames.join(', ')}
-              </p>
-            )}
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-              <select className="h-8 px-2 border border-slate-200 bg-white rounded-lg text-xs font-semibold text-slate-600 cursor-pointer">
-                <option>Reorder</option>
-              </select>
-              <button type="button" className="p-1 hover:bg-slate-100 rounded text-slate-400 cursor-pointer">
-                <MoreHorizontal className="w-5 h-5" />
-              </button>
-            </div>
+            {(() => {
+              const activeHeadingTestName = selectedReportTestFilter !== 'all' ? selectedReportTestFilter : testNames[0];
+              const firstTest = activeHeadingTestName ? findMatchedTest(activeHeadingTestName) : null;
+              const currentDeptHeading = customDepartmentHeading !== '' ? customDepartmentHeading : (firstTest?.department || (badgeCategory === 'LAB' ? 'BIOCHEMISTRY' : badgeCategory));
+              const currentTestHeading = customTestSubHeading !== '' ? customTestSubHeading : (firstTest?.reportTitle || testNames.join(', '));
+
+              const handleSaveHeadingInline = async () => {
+                if (!firstTest || !firstTest._id) {
+                  setIsEditingHeadingInline(false);
+                  return;
+                }
+                try {
+                  setSavingHeadingInline(true);
+                  const nextDept = customDepartmentHeading.trim() || currentDeptHeading;
+                  const nextTitle = customTestSubHeading.trim() || currentTestHeading;
+                  const res = await api.put(`/lab/tests/${firstTest._id}`, {
+                    category: firstTest.category || 'LAB',
+                    title: firstTest.title || firstTest.test,
+                    test: firstTest.test || firstTest.title,
+                    department: nextDept,
+                    reportTitle: nextTitle,
+                    basePrice: firstTest.basePrice,
+                    taxPercentage: firstTest.taxPercentage,
+                    totalAmount: firstTest.totalAmount,
+                    forGender: firstTest.forGender || 'Both',
+                    interpretation: firstTest.interpretation || '',
+                    parameters: firstTest.parameters || []
+                  });
+                  const updatedTest = res?.data || res;
+                  if (updatedTest && updatedTest._id) {
+                    setAvailableLabTests(prev => prev.map(t => (t._id === firstTest._id || t._id === updatedTest._id ? updatedTest : t)));
+                  }
+                  setIsEditingHeadingInline(false);
+                  showToast('Heading saved for future reports of this hospital!', 'success');
+                } catch (err) {
+                  showToast(err?.data?.message || err?.message || 'Failed to save heading', 'error');
+                } finally {
+                  setSavingHeadingInline(false);
+                }
+              };
+
+              if (isEditingHeadingInline || isEditLayoutMode) {
+                return (
+                  <div className="max-w-xl mx-auto space-y-2 py-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Top Heading (Department)</label>
+                        <input
+                          type="text"
+                          value={currentDeptHeading}
+                          onChange={(e) => setCustomDepartmentHeading(e.target.value)}
+                          placeholder="e.g. BIOCHEMISTRY / HEMATOLOGY"
+                          className="w-full h-8 px-2.5 border border-orange-300 bg-white rounded-lg text-xs font-black text-slate-800 uppercase outline-none focus:ring-2 focus:ring-orange-200"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Test Heading</label>
+                        <input
+                          type="text"
+                          value={currentTestHeading}
+                          onChange={(e) => setCustomTestSubHeading(e.target.value)}
+                          placeholder="e.g. Complete Blood Count (CBC)"
+                          className="w-full h-8 px-2.5 border border-orange-300 bg-white rounded-lg text-xs font-extrabold text-slate-800 uppercase outline-none focus:ring-2 focus:ring-orange-200"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingHeadingInline}
+                        onClick={handleSaveHeadingInline}
+                        className="px-3 py-1 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        {savingHeadingInline ? 'Saving...' : 'Save Heading for Hospital'}
+                      </button>
+                      {isEditingHeadingInline && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingHeadingInline(false)}
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          Done
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="group inline-flex flex-col items-center">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-black text-slate-800 uppercase tracking-widest">
+                      {currentDeptHeading}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomDepartmentHeading(currentDeptHeading);
+                        setCustomTestSubHeading(currentTestHeading);
+                        setIsEditingHeadingInline(true);
+                      }}
+                      className="px-2 py-0.5 text-[10px] font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-md cursor-pointer transition-colors"
+                      title="Edit heading and save for future patients of this hospital"
+                    >
+                      ✏️ Edit Heading
+                    </button>
+                  </div>
+                  {currentTestHeading && (
+                    <p className="text-sm font-extrabold text-slate-700 mt-0.5 uppercase tracking-wider">
+                      {currentTestHeading}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Edit Mode Alert Banner */}
@@ -6517,7 +6741,7 @@ Clinical Interpretation:
                   showReportEntryTab === 'notes' ? 'bg-orange-50 text-orange-600 border-orange-200' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
                 }`}
               >
-                <span>+ Notes</span>
+                <span>+ {reportNotesLabel.replace(/:$/, '') || 'Notes'}</span>
               </button>
               <button
                 type="button"
@@ -6526,7 +6750,7 @@ Clinical Interpretation:
                   showReportEntryTab === 'remarks' ? 'bg-orange-50 text-orange-600 border-orange-200' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
                 }`}
               >
-                <span>+ Remarks</span>
+                <span>+ {reportRemarksLabel.replace(/:$/, '') || 'Remarks'}</span>
               </button>
               <button
                 type="button"
@@ -6535,7 +6759,7 @@ Clinical Interpretation:
                   showReportEntryTab === 'advice' ? 'bg-orange-50 text-orange-600 border-orange-200' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
                 }`}
               >
-                <span>+ Advice</span>
+                <span>+ {reportAdviceLabel.replace(/:$/, '') || 'Comment'}</span>
               </button>
               <button
                 type="button"
@@ -6544,14 +6768,23 @@ Clinical Interpretation:
                   showReportEntryTab === 'interpretation' ? 'bg-orange-50 text-orange-600 border-orange-200' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
                 }`}
               >
-                <span>+ Add Interpretation</span>
+                <span>+ {reportInterpretationLabel.replace(/:$/, '') || 'Add Interpretation'}</span>
               </button>
             </div>
 
             {/* Expansion Textareas */}
             {showReportEntryTab === 'notes' && (
-              <div className="space-y-1 animate-in fade-in duration-100">
-                <label className="block text-xs font-bold text-slate-700">Technician Notes</label>
+              <div className="space-y-1.5 animate-in fade-in duration-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Heading:</span>
+                  <input
+                    type="text"
+                    value={reportNotesLabel}
+                    onChange={(e) => setReportNotesLabel(e.target.value)}
+                    placeholder="NOTE:"
+                    className="h-7 px-2.5 border border-orange-200 bg-orange-50/40 rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
+                  />
+                </div>
                 <textarea
                   rows="2"
                   value={reportNotes}
@@ -6569,8 +6802,17 @@ Clinical Interpretation:
               </div>
             )}
             {showReportEntryTab === 'remarks' && (
-              <div className="space-y-1 animate-in fade-in duration-100">
-                <label className="block text-xs font-bold text-slate-700">Remarks</label>
+              <div className="space-y-1.5 animate-in fade-in duration-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Heading:</span>
+                  <input
+                    type="text"
+                    value={reportRemarksLabel}
+                    onChange={(e) => setReportRemarksLabel(e.target.value)}
+                    placeholder="Remarks"
+                    className="h-7 px-2.5 border border-orange-200 bg-orange-50/40 rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
+                  />
+                </div>
                 <textarea
                   rows="2"
                   value={reportRemarks}
@@ -6588,8 +6830,17 @@ Clinical Interpretation:
               </div>
             )}
             {showReportEntryTab === 'advice' && (
-              <div className="space-y-1 animate-in fade-in duration-100">
-                <label className="block text-xs font-bold text-slate-700">Advice</label>
+              <div className="space-y-1.5 animate-in fade-in duration-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Heading:</span>
+                  <input
+                    type="text"
+                    value={reportAdviceLabel}
+                    onChange={(e) => setReportAdviceLabel(e.target.value)}
+                    placeholder="Comment"
+                    className="h-7 px-2.5 border border-orange-200 bg-orange-50/40 rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
+                  />
+                </div>
                 <textarea
                   rows="2"
                   value={reportAdvice}
@@ -6609,8 +6860,17 @@ Clinical Interpretation:
             {showReportEntryTab === 'interpretation' && (
               <div className="space-y-3 animate-in fade-in duration-100 border border-slate-200 rounded-xl p-4 bg-white shadow-2xs">
                 {/* Header Row */}
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-extrabold text-slate-800">Interpretation</label>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase">Heading:</span>
+                    <input
+                      type="text"
+                      value={reportInterpretationLabel}
+                      onChange={(e) => setReportInterpretationLabel(e.target.value)}
+                      placeholder="Interpretation"
+                      className="h-7 px-2.5 border border-orange-200 bg-orange-50/40 rounded-md text-xs font-extrabold text-slate-800 outline-none focus:border-orange-500 w-56"
+                    />
+                  </div>
                   <span className="text-[10px] text-slate-400 font-bold">
                     Use <kbd className="bg-slate-100 px-1 py-0.5 rounded border border-slate-200">Shift</kbd> + <kbd className="bg-slate-100 px-1 py-0.5 rounded border border-slate-200">Enter</kbd> key to go to new line.
                   </span>
@@ -9620,8 +9880,6 @@ Clinical Interpretation:
             </div>
 
             {/* Card 2: Active Centres */}
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Active Centres</span>
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               </div>
@@ -9649,7 +9907,6 @@ Clinical Interpretation:
                 <span>● 100% Synchronized</span>
               </div>
             </div>
-          </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1">
@@ -9935,7 +10192,6 @@ Clinical Interpretation:
             </div>
           )}
 
-        </div>
         {renderSharedModals()}
       </DashboardLayout>
     );
@@ -11069,33 +11325,38 @@ Clinical Interpretation:
     );
   }
 
-  // IF TODAY'S REPORTS VIEW IS SELECTED
-  if (isTodaysReportsView) {
-    return (
-      <DashboardLayout>
-        <div className="space-y-4 pb-12 bg-slate-50/50 min-h-screen">
-          
-          {/* TITLE ROW */}
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => router.push('/dashboard')}
-              className="p-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h1 suppressHydrationWarning className="text-xl font-extrabold text-slate-900 tracking-tight">
-              {(!selectedDate || selectedDate === (typeof window !== 'undefined' ? new Date().toLocaleDateString('en-GB') : '')) ? 'Reports for today' : `Reports for ${selectedDate}`}
-            </h1>
-            <a
-              href="#recent-changes"
-              onClick={(e) => { e.preventDefault(); }}
-              className="text-xs font-medium text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>✨ Recent changes</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
+  // UNIFIED LAB REPORTS TABLE VIEW (Used by both Dashboard Lab Request & Today's Reports)
+  const renderReportsTableView = () => (
+    <div className="space-y-4">
+      {/* TITLE ROW */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-3">
+          <h1 suppressHydrationWarning className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {(!selectedDate || selectedDate === (typeof window !== 'undefined' ? new Date().toLocaleDateString('en-GB') : '')) ? 'Reports for today' : `Reports for ${selectedDate}`}
+          </h1>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
+            {rawReportsList.length} Total
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadDashboardData()}
+            className="p-2 text-slate-500 hover:text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer transition-colors"
+            title="Refresh reports"
+          >
+            <RefreshCw className={`w-4 h-4 ${loadingDashboard ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push('/new-bill')}
+            className="px-3.5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New request</span>
+          </button>
+        </div>
+      </div>
 
           {/* CONTROLS & FILTERS ROW */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
@@ -11136,26 +11397,6 @@ Clinical Interpretation:
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              {/* Go to Dropdown */}
-              <div className="relative">
-                <button
-                  type="button"
-                  className="h-8 px-3 border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-xs font-medium text-slate-700 flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Go to</span>
-                  <ChevronDown className="w-3 h-3 text-slate-500" />
-                </button>
-              </div>
-
-              {/* Stats Button */}
-              <button
-                type="button"
-                className="h-8 px-3 border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <BarChart2 className="w-3.5 h-3.5 text-blue-600" />
-                <span>Stats</span>
-              </button>
             </div>
 
             {/* Right Controls */}
@@ -11223,21 +11464,6 @@ Clinical Interpretation:
 
               <button
                 type="button"
-                onClick={() => setActiveTabFilter('in_progress')}
-                className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  activeTabFilter === 'in_progress'
-                    ? 'bg-blue-100 text-blue-800 font-bold'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <span>In progress</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  activeTabFilter === 'in_progress' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
-                }`}>{countInProgress}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setActiveTabFilter('final')}
                 className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                   activeTabFilter === 'final'
@@ -11249,21 +11475,6 @@ Clinical Interpretation:
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                   activeTabFilter === 'final' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
                 }`}>{countFinal}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTabFilter('signed_off')}
-                className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  activeTabFilter === 'signed_off'
-                    ? 'bg-blue-100 text-blue-800 font-bold'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <span>Signed off</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  activeTabFilter === 'signed_off' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
-                }`}>{countSignedOff}</span>
               </button>
             </div>
 
@@ -11370,8 +11581,8 @@ Clinical Interpretation:
                         </td>
 
                         {/* ACTIONS */}
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3 font-semibold text-xs text-blue-600">
+                        <td className="py-3 px-4 relative">
+                          <div className="flex items-center gap-2 font-semibold text-xs text-blue-600">
                             {report.statusCategory === 'create_bill' ? (
                               <button
                                 type="button"
@@ -11387,8 +11598,8 @@ Clinical Interpretation:
                                 onClick={() => handleOpenReportPrint(report.rawRequest)}
                                 className="hover:underline flex items-center gap-1 cursor-pointer text-emerald-700 font-bold"
                               >
-                                <Printer className="w-3.5 h-3.5" />
-                                <span>Browse print</span>
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View report</span>
                               </button>
                             ) : (
                               <button
@@ -11400,22 +11611,106 @@ Clinical Interpretation:
                                 <span>Enter results</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => (report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? handleOpenReportPrint(report.rawRequest) : handleOpenReceiptView(report)}
-                              className="hover:underline flex items-center gap-1 cursor-pointer text-slate-700 hover:text-blue-600"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>{(report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? 'View report' : 'View bill'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenReceiptView(report)}
-                              className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                              title="More options"
-                            >
-                              <MoreHorizontal className="w-4 h-4" />
-                            </button>
+
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (openReportActionMenuId === report.id) {
+                                    setOpenReportActionMenuId(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const openUpward = spaceBelow < 190;
+                                  setReportActionMenuPos({
+                                    top: openUpward ? null : rect.bottom + 4,
+                                    bottom: openUpward ? window.innerHeight - rect.top + 4 : null,
+                                    right: Math.max(12, window.innerWidth - rect.right),
+                                  });
+                                  setOpenReportActionMenuId(report.id);
+                                }}
+                                className="text-slate-500 hover:text-slate-800 hover:bg-slate-100 p-1.5 rounded-lg cursor-pointer transition-colors"
+                                title="More actions"
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </button>
+
+                              {openReportActionMenuId === report.id && (
+                                <div
+                                  style={{
+                                    position: 'fixed',
+                                    top: reportActionMenuPos.top !== null ? `${reportActionMenuPos.top}px` : 'auto',
+                                    bottom: reportActionMenuPos.bottom !== null ? `${reportActionMenuPos.bottom}px` : 'auto',
+                                    right: `${reportActionMenuPos.right}px`,
+                                  }}
+                                  className="w-44 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9999] py-1 text-xs font-semibold text-slate-700"
+                                  onMouseLeave={() => setOpenReportActionMenuId(null)}
+                                >
+                                  {(report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenReportActionMenuId(null);
+                                          handleOpenReportPrint(report.rawRequest);
+                                        }}
+                                        className="w-full px-3 py-2 text-left hover:bg-emerald-50 text-emerald-700 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Printer className="w-3.5 h-3.5" />
+                                        <span>Browse print</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenReportActionMenuId(null);
+                                          handleOpenProcessRequest(report.rawRequest);
+                                        }}
+                                        className="w-full px-3 py-2 text-left hover:bg-orange-50 text-orange-600 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                        <span>Edit report</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenReportActionMenuId(null);
+                                          handleOpenReportPrint(report.rawRequest);
+                                        }}
+                                        className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-700 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                        <span>View report</span>
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenReportActionMenuId(null);
+                                        handleOpenProcessRequest(report.rawRequest);
+                                      }}
+                                      className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-700 flex items-center gap-2 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                      <span>Enter results</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenReportActionMenuId(null);
+                                      handleOpenReceiptView(report);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-slate-50 text-slate-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
+                                  >
+                                    <Receipt className="w-3.5 h-3.5" />
+                                    <span>View bill</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -11534,6 +11829,15 @@ Clinical Interpretation:
             )}
           </div>
         </div>
+  );
+
+  // IF TODAY'S REPORTS VIEW IS SELECTED
+  if (isTodaysReportsView) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-4 pb-12 bg-slate-50/50 min-h-screen">
+          {renderReportsTableView()}
+        </div>
         {renderSharedModals()}
       </DashboardLayout>
     );
@@ -11544,17 +11848,19 @@ Clinical Interpretation:
     <DashboardLayout>
       <div className="space-y-5 pb-12 bg-slate-50/50 min-h-screen">
         
-        {/* HEADER TITLE */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Dashboard Overview
-            </h1>
-            <p className="text-sm text-slate-500 font-medium mt-0.5">
-              Welcome back. Here is your daily lab performance and request summary.
-            </p>
+        {/* HEADER TITLE (hidden when unified Lab Request table is active) */}
+        {activeSection !== 'lab-request' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                Dashboard Overview
+              </h1>
+              <p className="text-sm text-slate-500 font-medium mt-0.5">
+                Welcome back. Here is your daily lab performance and request summary.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* TOP DASHBOARD CARDS - MATCHING REFERENCE DESIGN */}
         <div className={`grid grid-cols-1 ${isSingleSection ? '' : 'md:grid-cols-2'} gap-5 pt-1 items-stretch`}>
@@ -11814,173 +12120,8 @@ Clinical Interpretation:
           </div>
           )}
 
-          {/* CARD 4: Lab request (Orders from OPD & IPD modules) - EXPANDED HEIGHT & FULL LIST */}
-          {(!isSingleSection || activeSection === 'lab-request') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-            {/* Header */}
-            {(() => {
-              const opdIpdList = rawReportsList.filter(item => item.isOpdOrIpd);
-              const reqPage = getPaginatedSlice(opdIpdList, overviewPages.labRequest, overviewPageSize);
-              return (
-                <>
-                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Lab request</h2>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
-                          <FlaskConical className="w-3 h-3 text-blue-600" />
-                          <span>{opdIpdList.length} OPD/IPD</span>
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 font-medium mt-0.5">Orders from OPD & IPD modules</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => router.push('/dashboard?view=todays-reports')}
-                        className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer mr-1 hidden sm:inline"
-                      >
-                        View all ({opdIpdList.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => loadDashboardData()}
-                        className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-                        title="Refresh OPD/IPD requests"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loadingDashboard ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => router.push('/new-bill')}
-                        className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>New request</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Recent OPD / IPD Requests Overview with Scrollable List */}
-                  <div className="flex-1 py-3 flex flex-col justify-start">
-                    {opdIpdList.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
-                        <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-500 mb-3">
-                          <FlaskConical className="w-6 h-6" />
-                        </div>
-                        <p className="text-sm font-bold text-slate-700">No OPD / IPD lab orders found</p>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5 mb-3.5">When doctors prescribe tests in OPD consultation or IPD, they will appear here automatically.</p>
-                        <button
-                          type="button"
-                          onClick={() => router.push('/new-bill')}
-                          className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Create Direct Lab Bill</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {reqPage.items.map((item) => (
-                            <div 
-                              key={item.id} 
-                              onClick={() => (item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? handleOpenReportPrint(item.rawRequest) : handleOpenProcessRequest(item.rawRequest)}
-                              className="p-3 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-all space-y-2 cursor-pointer"
-                            >
-                              {/* Top Line: Patient name, source badge, reg no, time */}
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span className="font-extrabold text-slate-900 text-xs truncate">{item.patientName}</span>
-                                  <span className="text-[10px] text-slate-500 font-semibold">{item.ageSex}</span>
-                                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold shrink-0 ${
-                                    item.source === 'IPD' ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-blue-100 text-blue-800 border border-blue-200'
-                                  }`}>
-                                    {item.source || 'OPD'}
-                                  </span>
-                                </div>
-                                <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">{item.regNo}</span>
-                              </div>
-
-                              {/* Middle Line: Tests ordered & Referrer */}
-                              <div className="flex items-center justify-between gap-2 text-[11px]">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <FlaskConical className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                                  <span className="font-bold text-slate-800 truncate">{item.tests}</span>
-                                </div>
-                                <span className="text-[10px] text-slate-400 font-medium shrink-0">
-                                  {formatTimeAgo(item.createdAtDate)}
-                                </span>
-                              </div>
-
-                              {/* Bottom Line: Referred by & Action buttons */}
-                              <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
-                                <div className="text-[10px] text-slate-500 font-medium truncate">
-                                  <span className="text-slate-400">Ref:</span> <strong className="text-slate-700">{item.referredBy}</strong>
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                                  {(item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenReportPrint(item.rawRequest)}
-                                        className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                      >
-                                        <Printer className="w-3.5 h-3.5" />
-                                        <span>View report</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenProcessRequest(item.rawRequest)}
-                                        className="px-2.5 py-1 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                        <span>Edit</span>
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenProcessRequest(item.rawRequest)}
-                                      className="px-3 py-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                      <span>Enter results</span>
-                                    </button>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    onClick={() => (item.statusCategory === 'final' || item.statusCategory === 'signed_off') ? handleOpenReportPrint(item.rawRequest) : handleOpenReceiptView(item)}
-                                    className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-blue-600 hover:bg-slate-200/60 rounded-md cursor-pointer transition-colors"
-                                    title="View details"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <OverviewPagination
-                    totalItems={opdIpdList.length}
-                    currentPage={reqPage.currentPage}
-                    totalPages={reqPage.totalPages}
-                    startNum={reqPage.startNum}
-                    endNum={reqPage.endNum}
-                    pageSize={overviewPageSize}
-                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, labRequest: page }))}
-                    onPageSizeChange={handleOverviewPageSizeChange}
-                  />
-                </>
-              );
-            })()}
-          </div>
-          )}
+          {/* CARD 4: Lab request (Unified Reports Table View) */}
+          {(!isSingleSection || activeSection === 'lab-request') && renderReportsTableView()}
 
           {/* CARD 5: Complete lab report (Completed / Signed off reports) */}
           {(!isSingleSection || activeSection === 'complete-lab-report') && (

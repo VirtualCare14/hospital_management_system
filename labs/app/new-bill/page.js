@@ -148,6 +148,11 @@ function NewBillContent() {
       setErrorMessage('Please enter Patient First Name.');
       return;
     }
+    const cleanMobile = (patientData.mobileNumber || '').trim();
+    if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
+      setErrorMessage('Please enter a valid 10-digit Mobile Number.');
+      return;
+    }
     if (selectedServices.length === 0) {
       setErrorMessage('Please select at least one test / service for the bill.');
       return;

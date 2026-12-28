@@ -35,7 +35,8 @@ import {
   PenTool,
   CalendarPlus,
   FileCheck2,
-  Settings
+  Settings,
+  FilePlus2
 } from 'lucide-react';
 
 export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = true }) {
@@ -76,10 +77,11 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
   const navItems = [
     {
       id: 'create-bill',
-      label: 'Create Report',
-      icon: Plus,
+      label: 'Create Report for IPD',
+      icon: FilePlus2,
       href: '/new-bill',
-      isExpandable: false
+      isExpandable: false,
+      isHighlighted: true
     },
     {
       id: 'dashboard',
@@ -269,6 +271,25 @@ export default function Sidebar({ mobileOpen, closeMobileSidebar, desktopOpen = 
             }
 
             if (!item.isExpandable) {
+              if (item.isHighlighted) {
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    onClick={closeMobileSidebar}
+                    className={`
+                      flex items-center gap-2.5 px-3.5 py-2.5 mb-2 rounded-xl transition-all text-[13.5px] font-bold shadow-sm
+                      ${isActiveDirect
+                        ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white ring-2 ring-orange-300 shadow-orange-500/30'
+                        : 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-orange-500/20'
+                      }
+                    `}
+                  >
+                    <Icon className="w-4.5 h-4.5 text-white shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              }
               return (
                 <Link
                   key={item.id}

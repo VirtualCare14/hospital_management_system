@@ -873,8 +873,8 @@ const getPatients = async (req, res) => {
     const patIds = patients.map(p => p._id);
     const mlcCases = patIds.length > 0
       ? await MlcCase.find({ hospitalId: req.user.hospitalId, patientId: { $in: patIds } })
-          .select('patientId status isSigned mlcNumber')
-          .lean()
+        .select('patientId status isSigned mlcNumber')
+        .lean()
       : [];
     const mlcByPatient = new Map();
     for (const mc of mlcCases) {
@@ -900,7 +900,7 @@ const getPatients = async (req, res) => {
           .sort({ createdAt: -1 });
 
         const Prescription = require('../models/Prescription');
-        const hasPrescription = latestVisit 
+        const hasPrescription = latestVisit
           ? await Prescription.exists(tenantQuery(req, { patientId: pat._id, visitId: latestVisit._id }))
           : false;
 
@@ -1349,7 +1349,7 @@ const getRegistrations = async (req, res) => {
           let foundBill = null;
           if (vBillNo) {
             foundBill = matchedBilling.find(b => b.billNo === vBillNo || b.invoiceNo === vBillNo) ||
-                        matchedLabBills.find(b => b.billNo === vBillNo || b.labId === vBillNo);
+              matchedLabBills.find(b => b.billNo === vBillNo || b.labId === vBillNo);
           }
           if (!foundBill && pIdStr) {
             foundBill = matchedBilling.find(b => {
@@ -1364,7 +1364,7 @@ const getRegistrations = async (req, res) => {
 
             if (!foundBill) {
               foundBill = matchedBilling.find(b => b.patientId?.toString() === pIdStr) ||
-                          matchedLabBills.find(b => b.patientId?.toString() === pIdStr);
+                matchedLabBills.find(b => b.patientId?.toString() === pIdStr);
             }
           }
 
@@ -1423,7 +1423,7 @@ const getRegistrations = async (req, res) => {
                     ...(resolvedBillNo ? { billNumber: resolvedBillNo } : {})
                   }
                 }
-              ).exec().catch(() => {});
+              ).exec().catch(() => { });
             }
           }
         });
@@ -1682,7 +1682,7 @@ const deletePatient = async (req, res) => {
         if (model && typeof model.deleteMany === 'function') {
           await model.deleteMany(query);
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     await safeDelete('../models/Consultation', tenantDeleteQuery);
@@ -1716,7 +1716,7 @@ const deletePatient = async (req, res) => {
           reservedFor: null
         }
       });
-    } catch (e) {}
+    } catch (e) { }
 
     await Visit.deleteMany(tenantQuery(req, { patientId }));
     await Patient.deleteOne(tenantQuery(req, { _id: patientId }));
@@ -1823,32 +1823,48 @@ const updatePatientDiscount = async (req, res) => {
 // @access  Private
 const lookupPatient = async (req, res) => {
   try {
-    const { aadhaar, mobile, search, patientName } = req.query;
+    const { aadhaar, mobile, search, pid, patientName } = req.query;
     const term = (search || '').trim();
-    if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3)) {
-      return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, or Search term is required' });
+    const cleanPid = (pid || '').trim();
+    if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3) && (!cleanPid || cleanPid.length < 2)) {
+      return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, PID, or Search term is required' });
     }
 
+    const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const conditions = [];
-    if (aadhaar && aadhaar.trim().length >= 4) {
-      conditions.push({ aadhaar: aadhaar.trim() });
-    }
-    if (mobile && mobile.trim().length >= 4) {
-      conditions.push({ mobile: mobile.trim() });
-    }
     let matchedAdmission = null;
-    if (term && term.length >= 3) {
-      conditions.push({ uhid: { $regex: term, $options: 'i' } });
-      conditions.push({ patientName: { $regex: term, $options: 'i' } });
-      conditions.push({ mobile: { $regex: term, $options: 'i' } });
-      matchedAdmission = await IpdAdmission.findOne(tenantQuery(req, {
-        $or: [
-          { ipdNumber: { $regex: term, $options: 'i' } },
-          { pidNumber: { $regex: term, $options: 'i' } }
-        ]
-      })).sort({ createdAt: -1 });
-      if (matchedAdmission?.patientId) {
-        conditions.push({ _id: matchedAdmission.patientId });
+
+    if (cleanPid) {
+      // Strictly search admitted patients by PID within the logged-in hospital only (never globally)
+      const pidQuery = tenantQuery(req, {
+        pidNumber: { $regex: escapeRegex(cleanPid), $options: 'i' }
+      });
+      const pidMatches = await IpdAdmission.find(pidQuery).sort({ createdAt: -1 }).limit(10);
+      matchedAdmission = pidMatches.find(a => String(a.pidNumber || '').trim().toLowerCase() === cleanPid.toLowerCase()) || pidMatches[0] || null;
+      if (!matchedAdmission?.patientId) {
+        return res.status(200).json({ message: 'No admitted patient found with this PID in your hospital', found: false });
+      }
+      conditions.push({ _id: matchedAdmission.patientId });
+    } else {
+      if (aadhaar && aadhaar.trim().length >= 4) {
+        conditions.push({ aadhaar: aadhaar.trim() });
+      }
+      if (mobile && mobile.trim().length >= 4) {
+        conditions.push({ mobile: mobile.trim() });
+      }
+      if (term && term.length >= 3) {
+        conditions.push({ uhid: { $regex: term, $options: 'i' } });
+        conditions.push({ patientName: { $regex: term, $options: 'i' } });
+        conditions.push({ mobile: { $regex: term, $options: 'i' } });
+        matchedAdmission = await IpdAdmission.findOne(tenantQuery(req, {
+          $or: [
+            { ipdNumber: { $regex: term, $options: 'i' } },
+            { pidNumber: { $regex: term, $options: 'i' } }
+          ]
+        })).sort({ createdAt: -1 });
+        if (matchedAdmission?.patientId) {
+          conditions.push({ _id: matchedAdmission.patientId });
+        }
       }
     }
 
