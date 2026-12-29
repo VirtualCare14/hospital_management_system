@@ -586,8 +586,14 @@ export default function SharedModals({
                         return true;
                       });
                       const testParams = genderFiltered.length > 0 ? genderFiltered : rawParams;
-                      const testInterpretation = matchedTest?.interpretation || selectedReportForPrint.report?.interpretation || '';
-                      const hasInterpretation = testInterpretation && testInterpretation.trim() !== '' && printInterpretation && selectedReportForPrint.printInterpretation !== false;
+                      const testInterpEntry = selectedReportForPrint.report?.testInterpretations?.[tName];
+                      const testInterpretation = testInterpEntry
+                        ? String(testInterpEntry.text || '').trim()
+                        : (testsForModal.length === 1 ? String(selectedReportForPrint.report?.interpretation || '').trim() : '');
+                      const shouldPrintInterp = testInterpEntry
+                        ? Boolean(testInterpEntry.print)
+                        : Boolean(printInterpretation);
+                      const hasInterpretation = testInterpretation !== '' && shouldPrintInterp && selectedReportForPrint.printInterpretation !== false;
 
                       const lhBannerUrl = activeHospitalSettings?.letterheadImageUrl || '';
                       const customLhRaw = activeHospitalSettings?.customLetterheadUrl || '';
@@ -798,7 +804,10 @@ export default function SharedModals({
 
                             {(() => {
                               const customSecs = Array.isArray(selectedReportForPrint.report?.customSections)
-                                ? selectedReportForPrint.report.customSections.filter(s => String(s?.text || '').trim() !== '')
+                                ? selectedReportForPrint.report.customSections.filter(s =>
+                                    String(s?.text || '').trim() !== '' &&
+                                    (!s.testName || String(s.testName).toLowerCase() === String(tName).toLowerCase())
+                                  )
                                 : [];
                               if (customSecs.length > 0) {
                                 return (

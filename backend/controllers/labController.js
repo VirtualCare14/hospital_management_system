@@ -2117,7 +2117,7 @@ const saveReportDraft = async (req, res) => {
       return res.status(400).json({ message: 'Report is generated and locked. Ask an admin to unlock it.' });
     }
 
-    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId, collectedDate, collectedTime, receivedDate, receivedTime, reportedDate, reportedTime, registeredDate, registeredTime, referredBy, patientUpdates } = req.body;
+    const { notes, remarks, advice, interpretation, testInterpretations, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, printInterpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId, collectedDate, collectedTime, receivedDate, receivedTime, reportedDate, reportedTime, registeredDate, registeredTime, referredBy, patientUpdates } = req.body;
 
     if (patientUpdates && request.patientId) {
       const pSet = {};
@@ -2158,6 +2158,8 @@ const saveReportDraft = async (req, res) => {
       remarks: remarks !== undefined ? remarks : request.report?.remarks,
       advice: advice !== undefined ? advice : request.report?.advice,
       interpretation: interpretation !== undefined ? interpretation : request.report?.interpretation,
+      testInterpretations: testInterpretations !== undefined ? testInterpretations : request.report?.testInterpretations,
+      printInterpretation: printInterpretation !== undefined ? Boolean(printInterpretation) : request.report?.printInterpretation,
       notesLabel: notesLabel !== undefined ? notesLabel : request.report?.notesLabel,
       remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
       adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
@@ -2224,7 +2226,7 @@ const generateReport = async (req, res) => {
       }
     }
 
-    const { notes, remarks, advice, interpretation, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId, collectedDate, collectedTime, receivedDate, receivedTime, reportedDate, reportedTime, registeredDate, registeredTime, referredBy, patientUpdates } = req.body;
+    const { notes, remarks, advice, interpretation, testInterpretations, notesLabel, remarksLabel, adviceLabel, interpretationLabel, customSections, printInterpretation, parameters, signatoryId, technicianId, dynamicFields, dynamicTemplateId, collectedDate, collectedTime, receivedDate, receivedTime, reportedDate, reportedTime, registeredDate, registeredTime, referredBy, patientUpdates } = req.body;
 
     if (patientUpdates && request.patientId) {
       const pId = request.patientId._id || request.patientId;
@@ -2311,6 +2313,8 @@ const generateReport = async (req, res) => {
       remarks: remarks !== undefined ? remarks : request.report?.remarks,
       advice: advice !== undefined ? advice : request.report?.advice,
       interpretation: interpretation !== undefined ? interpretation : request.report?.interpretation,
+      testInterpretations: testInterpretations !== undefined ? testInterpretations : request.report?.testInterpretations,
+      printInterpretation: printInterpretation !== undefined ? Boolean(printInterpretation) : request.report?.printInterpretation,
       notesLabel: notesLabel !== undefined ? notesLabel : request.report?.notesLabel,
       remarksLabel: remarksLabel !== undefined ? remarksLabel : request.report?.remarksLabel,
       adviceLabel: adviceLabel !== undefined ? adviceLabel : request.report?.adviceLabel,
