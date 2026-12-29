@@ -4445,7 +4445,8 @@ Clinical Interpretation:
   const totalDueAmount = dueBills.reduce((acc, b) => acc + (b.dueAmount || 0), 0);
 
   const renderSharedModals = () => (
-    <SharedModals
+    <>
+      <SharedModals
       availableLabTests={availableLabTests}
       datesInfo={datesInfo}
       doctorBillShareModal={doctorBillShareModal}
@@ -4515,6 +4516,132 @@ Clinical Interpretation:
       user={user}
       viewingReceiptData={viewingReceiptData}
     />
+
+    {manageTestsModalRequest && (
+      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[10000] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-indigo-600" />
+                Manage Patient Lab Tests
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                {manageTestsModalRequest.patientId?.patientName || 'Patient'} • {manageTestsModalRequest.labId}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setManageTestsModalRequest(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 overflow-y-auto space-y-4">
+            <div>
+              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+                Selected Lab Tests ({manageTestsList.length})
+              </label>
+              <div className="space-y-1.5">
+                {manageTestsList.map((tName, idx) => (
+                  <div key={`${tName}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-indigo-50/60 border border-indigo-200 rounded-xl text-xs">
+                    <span className="font-bold text-slate-800">{tName}</span>
+                    <button
+                      type="button"
+                      disabled={manageTestsList.length <= 1}
+                      onClick={() => setManageTestsList(prev => prev.filter((_, i) => i !== idx))}
+                      className="p-1 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 cursor-pointer"
+                      title={manageTestsList.length <= 1 ? 'At least one test is required' : 'Remove test'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                Add Lab Test
+              </label>
+              <div className="relative mb-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={manageTestsSearch}
+                  onChange={(e) => setManageTestsSearch(e.target.value)}
+                  placeholder="Search lab tests to add..."
+                  className="w-full h-8 pl-8 pr-3 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+                {availableLabTests
+                  .filter(t => {
+                    const tTitle = String(t.title || t.test || '').trim();
+                    if (!tTitle) return false;
+                    const alreadyAdded = manageTestsList.some(m => m.toLowerCase() === tTitle.toLowerCase());
+                    if (alreadyAdded) return false;
+                    const q = manageTestsSearch.trim().toLowerCase();
+                    return !q || tTitle.toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
+                  })
+                  .slice(0, 30)
+                  .map(t => {
+                    const tTitle = String(t.title || t.test || '').trim();
+                    return (
+                      <div key={t._id || tTitle} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-800">{tTitle}</div>
+                          <div className="text-[10px] text-slate-400 font-semibold">{t.category || 'LAB'} • ₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setManageTestsList(prev => [...prev, tTitle])}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setManageTestsModalRequest(null)}
+              className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingManageTests || manageTestsList.length === 0}
+              onClick={async () => {
+                try {
+                  setSavingManageTests(true);
+                  await api.put(`/lab/requests/${manageTestsModalRequest._id}`, { tests: manageTestsList });
+                  showToast('Patient lab tests updated!', 'success');
+                  setManageTestsModalRequest(null);
+                  loadDashboardData();
+                } catch (err) {
+                  showToast(err?.data?.message || err?.message || 'Failed to update lab tests', 'error');
+                } finally {
+                  setSavingManageTests(false);
+                }
+              }}
+              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              {savingManageTests ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 
   const [showSignOffDropdown, setShowSignOffDropdown] = useState(false);
@@ -7664,131 +7791,6 @@ Clinical Interpretation:
           )}
         </div>
         {renderSharedModals()}
-
-    {manageTestsModalRequest && (
-      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[10000] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-indigo-600" />
-                Manage Patient Lab Tests
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                {manageTestsModalRequest.patientId?.patientName || 'Patient'} • {manageTestsModalRequest.labId}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setManageTestsModalRequest(null)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="p-5 overflow-y-auto space-y-4">
-            <div>
-              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
-                Selected Lab Tests ({manageTestsList.length})
-              </label>
-              <div className="space-y-1.5">
-                {manageTestsList.map((tName, idx) => (
-                  <div key={`${tName}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-indigo-50/60 border border-indigo-200 rounded-xl text-xs">
-                    <span className="font-bold text-slate-800">{tName}</span>
-                    <button
-                      type="button"
-                      disabled={manageTestsList.length <= 1}
-                      onClick={() => setManageTestsList(prev => prev.filter((_, i) => i !== idx))}
-                      className="p-1 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 cursor-pointer"
-                      title={manageTestsList.length <= 1 ? 'At least one test is required' : 'Remove test'}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
-                Add Lab Test
-              </label>
-              <div className="relative mb-2">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={manageTestsSearch}
-                  onChange={(e) => setManageTestsSearch(e.target.value)}
-                  placeholder="Search lab tests to add..."
-                  className="w-full h-8 pl-8 pr-3 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-indigo-500"
-                />
-              </div>
-              <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
-                {availableLabTests
-                  .filter(t => {
-                    const tTitle = String(t.title || t.test || '').trim();
-                    if (!tTitle) return false;
-                    const alreadyAdded = manageTestsList.some(m => m.toLowerCase() === tTitle.toLowerCase());
-                    if (alreadyAdded) return false;
-                    const q = manageTestsSearch.trim().toLowerCase();
-                    return !q || tTitle.toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
-                  })
-                  .slice(0, 30)
-                  .map(t => {
-                    const tTitle = String(t.title || t.test || '').trim();
-                    return (
-                      <div key={t._id || tTitle} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 text-xs">
-                        <div>
-                          <div className="font-bold text-slate-800">{tTitle}</div>
-                          <div className="text-[10px] text-slate-400 font-semibold">{t.category || 'LAB'} • ₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setManageTestsList(prev => [...prev, tTitle])}
-                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" /> Add
-                        </button>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
-          </div>
-
-          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setManageTestsModalRequest(null)}
-              className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={savingManageTests || manageTestsList.length === 0}
-              onClick={async () => {
-                try {
-                  setSavingManageTests(true);
-                  await api.put(`/lab/requests/${manageTestsModalRequest._id}`, { tests: manageTestsList });
-                  showToast('Patient lab tests updated!', 'success');
-                  setManageTestsModalRequest(null);
-                  loadDashboardData();
-                } catch (err) {
-                  showToast(err?.data?.message || err?.message || 'Failed to update lab tests', 'error');
-                } finally {
-                  setSavingManageTests(false);
-                }
-              }}
-              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
-            >
-              {savingManageTests ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
       </DashboardLayout>
     );
   };
