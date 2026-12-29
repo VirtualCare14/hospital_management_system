@@ -64,14 +64,21 @@ const login = async (req, res) => {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    // Single-device login: generate a new unique session ID
-    const sessionId = (crypto && typeof crypto.randomUUID === 'function') ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-    await User.updateOne({ _id: user._id }, { $set: { currentSessionId: sessionId } });
-
     // Sign token with sessionId
     const normalizedRole = user.role?.toLowerCase?.().trim?.();
+    const isLabMultiSession =
+      ['lab', 'lab_admin', 'labadmin', 'pathologist', 'technician', 'lab_technician'].includes(normalizedRole) ||
+      (Array.isArray(user.moduleAccess) && user.moduleAccess.some(m => String(m).toLowerCase().includes('lab'))) ||
+      Boolean(req.body?.allowMultiSession);
+
+    // Single-device login: generate a new unique session ID (preserve existing session for multi-session lab logins)
+    const sessionId = (crypto && typeof crypto.randomUUID === 'function') ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    if (!isLabMultiSession || !user.currentSessionId) {
+      await User.updateOne({ _id: user._id }, { $set: { currentSessionId: sessionId } });
+    }
+
     const token = jwt.sign(
-      { id: user._id, username: user.username, role: normalizedRole, sessionId },
+      { id: user._id, username: user.username, role: normalizedRole, sessionId, ...(isLabMultiSession ? { allowMultiSession: true } : {}) },
       process.env.JWT_SECRET || 'super_secret_hms_jwt_key_2026',
       { expiresIn: '24h' }
     );

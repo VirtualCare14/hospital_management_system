@@ -610,12 +610,14 @@ const addLabTest = async (req, res) => {
     const dateStr = now.toISOString().split('T')[0];
     const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
+    const targetHospitalId = admission.hospitalId || req.user.hospitalId;
+
     // Find doctor in charge for lab request
     const doctorInCharge = admission.doctorInCharge || req.user._id;
 
     // Auto-create Lab Request
     const labRequest = await LabRequest.create({
-      hospitalId: req.user.hospitalId,
+      hospitalId: targetHospitalId,
       patientId: admission.patientId._id,
       doctorId: doctorInCharge,
       tests: [testName],
@@ -632,25 +634,49 @@ const addLabTest = async (req, res) => {
       }]
     });
 
-    // Find lab test for price info
+    // Find lab test for price info (strictly scoped to admission's hospital first, then global)
     let finalPrice = parseFloat(testPrice) || 0;
     let finalCategory = testCategory || '';
     if (!finalPrice || !finalCategory) {
-      const labTestMaster = await LabTest.findOne({
+      const safeNameRegex = `^${String(testName).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+      const nameMatch = {
         $or: [
-          { title: { $regex: `^${testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } },
-          { test: { $regex: `^${testName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }
+          { title: { $regex: safeNameRegex, $options: 'i' } },
+          { test: { $regex: safeNameRegex, $options: 'i' } },
+          { testKey: String(testName).trim().toLowerCase() }
         ]
-      });
+      };
+      const hospitalScope = targetHospitalId
+        ? { $or: [{ hospitalId: targetHospitalId }, { hospitalId: null }, { hospitalId: { $exists: false } }] }
+        : { $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }] };
+
+      let labTestMaster = null;
+      if (testId) {
+        labTestMaster = await LabTest.findOne({ _id: testId, ...hospitalScope });
+      }
+      if (!labTestMaster && targetHospitalId) {
+        labTestMaster = await LabTest.findOne({
+          hospitalId: targetHospitalId,
+          ...(finalCategory ? { category: { $regex: `^${String(finalCategory).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } : {}),
+          ...nameMatch
+        });
+      }
+      if (!labTestMaster) {
+        labTestMaster = await LabTest.findOne({
+          $or: [{ hospitalId: null }, { hospitalId: { $exists: false } }],
+          ...(finalCategory ? { category: { $regex: `^${String(finalCategory).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } : {}),
+          ...nameMatch
+        });
+      }
       if (labTestMaster) {
-        finalPrice = labTestMaster.totalAmount || labTestMaster.basePrice || 0;
-        finalCategory = labTestMaster.category || testCategory || '';
+        finalPrice = finalPrice || labTestMaster.totalAmount || labTestMaster.basePrice || 0;
+        finalCategory = finalCategory || labTestMaster.category || '';
       }
     }
 
     // Create IPD lab test record
     const ipdLabTest = await IpdLabTest.create({
-      hospitalId: req.user.hospitalId,
+      hospitalId: targetHospitalId,
       admissionId,
       patientId: admission.patientId._id,
       labRequestId: labRequest._id,
@@ -740,6 +766,35 @@ const getLabTests = async (req, res) => {
     res.status(200).json(updatedTests);
   } catch (error) {
     console.error('Get Lab Tests Error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// @desc    Update an IPD lab test record (price / name / category)
+// @route   PUT /api/ipd/services/lab-tests/:id
+// @access  Private
+const updateLabTest = async (req, res) => {
+  try {
+    const { testPrice, testName, testCategory } = req.body;
+    const labTest = await IpdLabTest.findOne(tenantFilter(req, { _id: req.params.id }));
+    if (!labTest) return res.status(404).json({ message: 'Lab test record not found' });
+
+    if (testPrice !== undefined && testPrice !== '' && !isNaN(Number(testPrice))) {
+      labTest.testPrice = Math.max(0, Number(testPrice));
+    }
+    if (testName !== undefined && String(testName).trim()) {
+      labTest.testName = String(testName).trim();
+    }
+    if (testCategory !== undefined) {
+      labTest.testCategory = String(testCategory).trim();
+    }
+    await labTest.save();
+
+    const populated = await IpdLabTest.findById(labTest._id)
+      .populate('addedBy', 'username doctorName');
+    res.status(200).json({ message: 'Lab test updated', labTest: populated });
+  } catch (error) {
+    console.error('Update Lab Test Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -1074,6 +1129,7 @@ module.exports = {
   deleteMedicine,
   addLabTest,
   getLabTests,
+  updateLabTest,
   deleteLabTest,
   getTimeline,
   getPatientDashboard,

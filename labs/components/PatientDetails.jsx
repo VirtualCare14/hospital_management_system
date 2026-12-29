@@ -112,11 +112,11 @@ export default function PatientDetails({ patientData, setPatientData }) {
         return res.patient;
       }
 
-      // Never fall back to global/mobile registrations search when searching strictly by PID
+      // Never fall back to global/mobile registrations search when searching strictly by UHID / PID
       if (cleanPid) {
         setLookupStatus({
           type: 'new',
-          text: 'No admitted patient found with this PID in your hospital'
+          text: 'No patient found with this UHID or PID in your hospital'
         });
         return null;
       }
@@ -306,9 +306,9 @@ export default function PatientDetails({ patientData, setPatientData }) {
           </div>
         </div>
 
-        {/* PID Number (Admitted Patients Only) */}
+        {/* UHID / PID Number */}
         <div className="md:col-span-2">
-          <label className="lab-label">PID Number</label>
+          <label className="lab-label">UHID / PID Number</label>
           <div className="relative">
             <input
               type="text"
@@ -317,13 +317,13 @@ export default function PatientDetails({ patientData, setPatientData }) {
               onChange={handleChange}
               onBlur={handleUhidSearch}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleUhidSearch(); } }}
-              placeholder="Enter PID Number"
+              placeholder="Enter UHID or PID"
               className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
             />
             <button
               type="button"
               onClick={handleUhidSearch}
-              title="Search by PID Number"
+              title="Search by UHID or PID Number"
               className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5" />

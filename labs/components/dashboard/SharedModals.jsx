@@ -373,9 +373,11 @@ export default function SharedModals({
           const reqDate = selectedReportForPrint.createdAt ? new Date(selectedReportForPrint.createdAt) : new Date();
           const updDate = selectedReportForPrint.updatedAt ? new Date(selectedReportForPrint.updatedAt) : reqDate;
 
-          const regDateStr = selectedReportForPrint.createdAt
-            ? new Date(selectedReportForPrint.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(selectedReportForPrint.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-            : formatDateTime('', '', reqDate);
+          const regDateStr = selectedReportForPrint.report?.registeredDate
+            ? formatDateTime(selectedReportForPrint.report.registeredDate, selectedReportForPrint.report.registeredTime || '', reqDate)
+            : (selectedReportForPrint.createdAt
+              ? new Date(selectedReportForPrint.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(selectedReportForPrint.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+              : formatDateTime('', '', reqDate));
 
           const collectedDateStr = formatDateTime(
             selectedReportForPrint.report?.collectedDate || selectedReportForPrint.collectedDate || datesInfo.collectedDate,

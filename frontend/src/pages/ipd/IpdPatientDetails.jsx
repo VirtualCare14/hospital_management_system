@@ -207,6 +207,8 @@ const IpdPatientDetails = () => {
   const [labTestsLoading, setLabTestsLoading] = useState(false);
   const [showAddLabTest, setShowAddLabTest] = useState(false);
   const [labTestForm, setLabTestForm] = useState({ testName: '', testCategory: '', testPrice: '' });
+  const [editingLabTestId, setEditingLabTestId] = useState(null);
+  const [editLabTestForm, setEditLabTestForm] = useState({ testName: '', testCategory: '', testPrice: '' });
   const [labTestSearch, setLabTestSearch] = useState('');
   const [availableLabTests, setAvailableLabTests] = useState([]);
   const [labTestCategoryFilter, setLabTestCategoryFilter] = useState('');
@@ -436,14 +438,17 @@ const IpdPatientDetails = () => {
     } catch (err) { console.warn(err); }
   }, []);
 
-  const loadAvailableLabTests = useCallback(async () => {
+  const loadAvailableLabTests = useCallback(async (hospitalIdOverride) => {
     try {
-      const { data } = await client.get('/lab/tests');
-      setAvailableLabTests(data.filter(t => t.status === 'Active'));
-      const cats = [...new Set(data.filter(t => t.status === 'Active').map(t => t.category))];
+      const hid = hospitalIdOverride || admission?.hospitalId;
+      const url = hid ? `/lab/tests?hospitalId=${encodeURIComponent(hid)}` : '/lab/tests';
+      const { data } = await client.get(url);
+      const activeTests = (Array.isArray(data) ? data : []).filter(t => t.status !== 'Inactive');
+      setAvailableLabTests(activeTests);
+      const cats = [...new Set(activeTests.map(t => t.category).filter(Boolean))];
       setLabTestCategories(cats);
     } catch (err) { console.warn('Could not load lab tests:', err); }
-  }, []);
+  }, [admission?.hospitalId]);
 
   useEffect(() => {
     loadAdmission();
@@ -538,16 +543,29 @@ const IpdPatientDetails = () => {
 
   const handleAddLabTest = async (e) => {
     e.preventDefault();
-    const { testName, testCategory, testPrice } = labTestForm;
+    const { testId, testName, testCategory, testPrice } = labTestForm;
     if (!testName) { toast.error('Please select a lab test'); return; }
     try {
-      const payload = { admissionId: id, testName, testCategory, testPrice: parseFloat(testPrice || '0') };
+      const payload = { admissionId: id, testId, testName, testCategory, testPrice: parseFloat(testPrice || '0') };
       const { data } = await client.post('/ipd/services/lab-tests', payload);
       toast.success(data.message);
       setShowAddLabTest(false);
-      setLabTestForm({ testName: '', testCategory: '', testPrice: '' });
+      setLabTestForm({ testId: '', testName: '', testCategory: '', testPrice: '' });
       loadLabTests(); loadBilling(); loadDashboard();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to add lab test'); }
+  };
+
+  const handleUpdateLabTest = async (labTestId) => {
+    try {
+      await client.put(`/ipd/services/lab-tests/${labTestId}`, {
+        testName: editLabTestForm.testName,
+        testCategory: editLabTestForm.testCategory,
+        testPrice: parseFloat(editLabTestForm.testPrice || '0')
+      });
+      toast.success('Lab test updated');
+      setEditingLabTestId(null);
+      loadLabTests(); loadBilling(); loadDashboard();
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed to update lab test'); }
   };
 
   const handleDeleteLabTest = async (labTestId) => {
@@ -559,9 +577,12 @@ const IpdPatientDetails = () => {
     } catch (err) { toast.error('Failed to delete lab test'); }
   };
 
-  const handleLabTestSelect = (testName) => {
-    const test = availableLabTests.find(t => t.title === testName || t.test === testName);
-    setLabTestForm({ testName, testCategory: test?.category || '', testPrice: String(test?.totalAmount || test?.basePrice || '0') });
+  const handleLabTestSelect = (testOrName) => {
+    const test = typeof testOrName === 'object' && testOrName !== null
+      ? testOrName
+      : availableLabTests.find(t => t.title === testOrName || t.test === testOrName);
+    const testName = test ? (test.title || test.test) : String(testOrName || '');
+    setLabTestForm({ testId: test?._id || '', testName, testCategory: test?.category || '', testPrice: String(test?.totalAmount || test?.basePrice || '0') });
   };
 
   const handleReceivedMedicineSelect = (itemName) => {
@@ -1280,15 +1301,20 @@ const IpdPatientDetails = () => {
                       <div className="col-span-2">
                         <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Search & Select Lab Test</label>
                         <div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" /><input type="text" className="input pl-9 py-2 text-xs" placeholder="Search by test name or category..." value={labTestSearch} onChange={(e) => setLabTestSearch(e.target.value)} /></div>
-                        {labTestSearch && categoryFilteredLabTests.length > 0 && (
-                          <div className="mt-1 border border-orange-200 rounded-xl max-h-[200px] overflow-y-auto bg-white shadow-lg divide-y divide-orange-50">
-                            {categoryFilteredLabTests.slice(0, 20).map(t => (
-                              <button key={t._id} type="button" onClick={() => { handleLabTestSelect(t.title || t.test); setLabTestSearch(''); }}
-                                className="w-full text-left p-2.5 hover:bg-orange-50 text-xs flex justify-between items-center">
-                                <div><p className="font-bold text-gray-800">{t.title || t.test}</p><p className="text-gray-400 text-[10px]">{t.category}</p></div>
-                              </button>
-                            ))}
-                          </div>
+                        {(labTestSearch || labTestCategoryFilter) && (
+                          categoryFilteredLabTests.length > 0 ? (
+                            <div className="mt-1 border border-orange-200 rounded-xl max-h-[200px] overflow-y-auto bg-white shadow-lg divide-y divide-orange-50">
+                              {categoryFilteredLabTests.slice(0, 30).map(t => (
+                                <button key={t._id} type="button" onClick={() => { handleLabTestSelect(t); setLabTestSearch(''); }}
+                                  className="w-full text-left p-2.5 hover:bg-orange-50 text-xs flex justify-between items-center">
+                                  <div><p className="font-bold text-gray-800">{t.title || t.test}</p><p className="text-gray-400 text-[10px]">{t.category}</p></div>
+                                  <span className="font-bold text-orange-600">₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="mt-1 border border-orange-100 rounded-xl p-2.5 bg-white text-xs text-gray-400">No matching lab tests found</div>
+                          )
                         )}
                       </div>
                       <div>
@@ -1301,8 +1327,20 @@ const IpdPatientDetails = () => {
                     </div>
                     {labTestForm.testName && (
                       <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           <div><span className="block text-[10px] font-bold uppercase text-blue-600">Selected Test</span><span className="font-bold text-gray-800">{labTestForm.testName}</span>{labTestForm.testCategory && <span className="block text-xs text-gray-500">{labTestForm.testCategory}</span>}</div>
+                          <div className="w-36">
+                            <label className="block text-[10px] font-bold uppercase text-blue-600 mb-1">Price (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={labTestForm.testPrice}
+                              onChange={(e) => setLabTestForm(prev => ({ ...prev, testPrice: e.target.value }))}
+                              placeholder="0"
+                              className="input py-1.5 px-2.5 text-xs font-bold bg-white"
+                            />
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1315,48 +1353,92 @@ const IpdPatientDetails = () => {
               )}
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Test Name</th><th className="p-3">Category</th><th className="p-3">Report Status</th><th className="p-3">Report Date</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
+                  <thead><tr className="bg-gray-50 text-xs font-bold uppercase text-gray-500 border-b border-orange-100"><th className="p-3 pl-4">Date</th><th className="p-3">Time</th><th className="p-3">Test Name</th><th className="p-3">Category</th><th className="p-3">Price</th><th className="p-3">Report Status</th><th className="p-3">Report Date</th><th className="p-3">Added By</th><th className="p-3 pr-4 text-center">Action</th></tr></thead>
                   <tbody className="divide-y divide-orange-50">
                     {labTestsLoading ? (
                       <tr>
-                        <td colSpan="8" className="p-8">
-                          <SkeletonTable rows={4} columns={8} className="w-full" />
+                        <td colSpan="9" className="p-8">
+                          <SkeletonTable rows={4} columns={9} className="w-full" />
                         </td>
                       </tr>
-                    ) : labTests.length === 0 ? <tr><td colSpan="8" className="p-8 text-center text-gray-400"><FlaskConical className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No lab tests ordered yet</p></td></tr>
+                    ) : labTests.length === 0 ? <tr><td colSpan="9" className="p-8 text-center text-gray-400"><FlaskConical className="h-8 w-8 mx-auto mb-2 opacity-50" /><p className="font-bold">No lab tests ordered yet</p></td></tr>
                       : labTests.map(t => (
                         <tr key={t._id} className="hover:bg-orange-50/20">
                           <td className="p-3 pl-4 text-xs">{t.date}</td><td className="p-3 text-xs">{t.time}</td>
-                          <td className="p-3 font-bold text-gray-800">{t.testName}</td><td className="p-3 text-xs">{t.testCategory || '-'}</td>
+                          <td className="p-3 font-bold text-gray-800">
+                            {editingLabTestId === t._id ? (
+                              <input type="text" value={editLabTestForm.testName} onChange={(e) => setEditLabTestForm(prev => ({ ...prev, testName: e.target.value }))} className="input py-1 px-2 text-xs font-bold w-40" />
+                            ) : t.testName}
+                          </td>
+                          <td className="p-3 text-xs">
+                            {editingLabTestId === t._id ? (
+                              <input type="text" value={editLabTestForm.testCategory} onChange={(e) => setEditLabTestForm(prev => ({ ...prev, testCategory: e.target.value }))} className="input py-1 px-2 text-xs w-28" />
+                            ) : (t.testCategory || '-')}
+                          </td>
+                          <td className="p-3 text-xs font-bold text-gray-800">
+                            {editingLabTestId === t._id ? (
+                              <input type="number" min="0" step="any" value={editLabTestForm.testPrice} onChange={(e) => setEditLabTestForm(prev => ({ ...prev, testPrice: e.target.value }))} className="input py-1 px-2 text-xs font-bold w-24" />
+                            ) : `₹${Number(t.testPrice || 0).toLocaleString('en-IN')}`}
+                          </td>
                           <td className="p-3"><span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${reportStatusColors[t.reportStatus] || 'bg-gray-100 text-gray-700'}`}>{t.reportStatus === 'Completed' || t.reportStatus === 'Approved' ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}{t.reportStatus}</span></td>
                           <td className="p-3 text-xs">{t.reportDate || '-'}</td>
                           <td className="p-3 text-xs text-gray-500">{t.addedBy?.doctorName || t.addedBy?.username || 'N/A'}</td>
                           <td className="p-3 pr-4 text-center">
                             <div className="flex justify-center items-center gap-1">
-                              {t.labRequestId && (t.reportStatus === 'Completed' || t.reportStatus === 'Approved' || t.labRequestId?.report?.generatedAt) ? (
+                              {editingLabTestId === t._id ? (
                                 <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory })}
-                                    className="px-2 py-1 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    title="View Lab Report"
-                                  >
-                                    <Eye className="h-3.5 w-3.5" /> View
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory });
-                                      setTimeout(() => handlePrintLabReport(), 250);
-                                    }}
-                                    className="px-2 py-1 text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    title="Print Lab Report"
-                                  >
-                                    <Printer className="h-3.5 w-3.5" /> Print
-                                  </button>
+                                  <button type="button" onClick={() => handleUpdateLabTest(t._id)} className="px-2 py-1 text-white bg-green-600 hover:bg-green-700 rounded-lg text-[11px] font-bold cursor-pointer">Save</button>
+                                  <button type="button" onClick={() => setEditingLabTestId(null)} className="px-2 py-1 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg text-[11px] font-bold cursor-pointer">Cancel</button>
                                 </>
                               ) : (
-                                <span className="text-xs text-gray-400">-</span>
+                                <>
+                                  {t.labRequestId && (t.reportStatus === 'Completed' || t.reportStatus === 'Approved' || t.labRequestId?.report?.generatedAt) && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory })}
+                                        className="px-2 py-1 text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                        title="View Lab Report"
+                                      >
+                                        <Eye className="h-3.5 w-3.5" /> View
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedLabReport({ ...t.labRequestId, testName: t.testName, testCategory: t.testCategory });
+                                          setTimeout(() => handlePrintLabReport(), 250);
+                                        }}
+                                        className="px-2 py-1 text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                        title="Print Lab Report"
+                                      >
+                                        <Printer className="h-3.5 w-3.5" /> Print
+                                      </button>
+                                    </>
+                                  )}
+                                  {admission.status !== 'Discharged' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingLabTestId(t._id);
+                                          setEditLabTestForm({ testName: t.testName || '', testCategory: t.testCategory || '', testPrice: String(t.testPrice ?? 0) });
+                                        }}
+                                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                        title="Edit Lab Test / Price"
+                                      >
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteLabTest(t._id)}
+                                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg cursor-pointer"
+                                        title="Delete Lab Test"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </>
                               )}
                             </div>
                           </td>

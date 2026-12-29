@@ -11,6 +11,7 @@ const {
   deleteMedicine,
   addLabTest,
   getLabTests,
+  updateLabTest,
   deleteLabTest,
   getTimeline,
   getPatientDashboard,
@@ -37,6 +38,7 @@ router.get('/services/received-medicines/:admissionId', authMiddleware, getRecei
 // Lab Tests
 router.post('/services/lab-tests', authMiddleware, addLabTest);
 router.get('/services/lab-tests/:admissionId', authMiddleware, getLabTests);
+router.put('/services/lab-tests/:id', authMiddleware, updateLabTest);
 router.delete('/services/lab-tests/:id', authMiddleware, deleteLabTest);
 
 // Timeline

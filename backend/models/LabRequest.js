@@ -185,8 +185,14 @@ const labRequestSchema = new mongoose.Schema({
     },
     collectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     collectedAt: Date,
-    collectedDate: Date,
-    collectedTime: String
+    collectedDate: mongoose.Schema.Types.Mixed,
+    collectedTime: String,
+    registeredDate: String,
+    registeredTime: String,
+    receivedDate: String,
+    receivedTime: String,
+    reportedDate: String,
+    reportedTime: String
   }
 }, { timestamps: true });
 

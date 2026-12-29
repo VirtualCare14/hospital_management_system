@@ -133,6 +133,7 @@ export function AuthProvider({ children }) {
       const response = await api.post('/auth/login', {
         username,
         password,
+        allowMultiSession: true,
         ...(hospitalId ? { hospitalId } : {})
       });
 
