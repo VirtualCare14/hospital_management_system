@@ -131,6 +131,18 @@ const labRequestSchema = new mongoose.Schema({
     notes: { type: String },
     remarks: { type: String },
     interpretation: { type: String },
+    testInterpretations: { type: mongoose.Schema.Types.Mixed, default: {} },
+    customSections: [{
+      type: { type: String, default: 'notes' },
+      heading: { type: String, default: 'NOTE:' },
+      text: { type: String, default: '' },
+      testName: { type: String, default: '' }
+    }],
+    printInterpretation: { type: Boolean, default: false },
+    notesLabel: String,
+    remarksLabel: String,
+    adviceLabel: String,
+    interpretationLabel: String,
     parameters: [{
       name: String,
       value: String,

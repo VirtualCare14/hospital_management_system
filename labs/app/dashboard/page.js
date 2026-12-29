@@ -475,6 +475,7 @@ function DashboardContent() {
   const [isEditingHeadingInline, setIsEditingHeadingInline] = useState(false);
   const [savingHeadingInline, setSavingHeadingInline] = useState(false);
   const [printInterpretation, setPrintInterpretation] = useState(false);
+  const [testInterpretations, setTestInterpretations] = useState({});
   const [printLetterheadMode, setPrintLetterheadMode] = useState('system'); // 'system' | 'preprinted' | 'photo'
 
   // Payment Collection Modal State
@@ -2161,8 +2162,14 @@ Clinical Interpretation:
         });
       }
 
-      const testInterpretation = String(reportData.report?.interpretation || '').trim();
-      const hasInterpretation = testInterpretation !== '' && Boolean(printInterpretation) && reportData.printInterpretation !== false;
+      const testInterpEntry = reportData.report?.testInterpretations?.[tName];
+      const testInterpretation = testInterpEntry
+        ? String(testInterpEntry.text || '').trim()
+        : (testsToPrint.length === 1 ? String(reportData.report?.interpretation || '').trim() : '');
+      const shouldPrintInterp = testInterpEntry
+        ? Boolean(testInterpEntry.print)
+        : (Boolean(printInterpretation) && reportData.printInterpretation !== false);
+      const hasInterpretation = testInterpretation !== '' && shouldPrintInterp;
       const notesText = String(reportData.report?.notes || '').trim();
       const remarksText = String(reportData.report?.remarks || '').trim();
       const adviceText = String(reportData.report?.advice || '').trim();
@@ -2217,7 +2224,10 @@ Clinical Interpretation:
 
                     ${(() => {
           const customSecs = Array.isArray(reportData.report?.customSections)
-            ? reportData.report.customSections.filter(s => String(s?.text || '').trim() !== '')
+            ? reportData.report.customSections.filter(s =>
+                String(s?.text || '').trim() !== '' &&
+                (!s.testName || String(s.testName).toLowerCase() === String(tName).toLowerCase())
+              )
             : [];
           if (customSecs.length > 0) {
             return customSecs.map(s => {
@@ -3373,12 +3383,18 @@ Clinical Interpretation:
     setReportRemarksLabel(reqItem.report?.remarksLabel || savedHeadings.remarksLabel || 'Remarks');
     setReportAdviceLabel(reqItem.report?.adviceLabel || savedHeadings.adviceLabel || 'Comment');
     setReportInterpretationLabel(reqItem.report?.interpretationLabel || savedHeadings.interpretationLabel || 'Interpretation');
+    setTestInterpretations(
+      reqItem.report?.testInterpretations && typeof reqItem.report.testInterpretations === 'object'
+        ? reqItem.report.testInterpretations
+        : {}
+    );
     if (Array.isArray(reqItem.report?.customSections) && reqItem.report.customSections.length > 0) {
       setReportCustomSections(reqItem.report.customSections.map((s, idx) => ({
-        id: s.id || `sec_${Date.now()}_${idx}`,
+        id: s.id || `sec_${reqItem._id || 'x'}_${idx}`,
         type: s.type || 'notes',
         heading: s.heading || 'NOTE:',
-        text: s.text || ''
+        text: s.text || '',
+        testName: s.testName || ''
       })));
     } else {
       const legacySections = [];
@@ -4204,7 +4220,8 @@ Clinical Interpretation:
         .map(s => ({
           type: s.type || 'notes',
           heading: String(s.heading || 'NOTE:').trim() || 'NOTE:',
-          text: String(s.text || '')
+          text: String(s.text || ''),
+          testName: String(s.testName || '')
         }));
       const combinedNotes = cleanCustomSections.filter(s => s.type === 'notes').map(s => s.text).join('\n') || reportNotes;
       const combinedRemarks = cleanCustomSections.filter(s => s.type === 'remarks').map(s => s.text).join('\n') || reportRemarks;
@@ -4216,6 +4233,7 @@ Clinical Interpretation:
         notes: combinedNotes,
         advice: combinedAdvice,
         interpretation: reportInterpretation,
+        testInterpretations: testInterpretations,
         notesLabel: reportNotesLabel.trim() || 'NOTE:',
         remarksLabel: reportRemarksLabel.trim() || 'Remarks',
         adviceLabel: reportAdviceLabel.trim() || 'Comment',
@@ -4262,9 +4280,15 @@ Clinical Interpretation:
         return;
       }
 
-      // Persist edited department/test heading for future patients of this hospital
+      const isEditingFinalReport = Boolean(
+        ['Completed', 'Signed off', 'Delivered', 'Approved'].includes(selectedRequest.reportStatus) ||
+        selectedRequest.status === 'completed' ||
+        selectedRequest.report?.isLocked
+      );
+
+      // Persist edited department/test heading for future patients of this hospital (only when creating/drafting, never when editing an already-finalized patient report)
       const hasCustomHeading = customDepartmentHeading.trim() !== '' || customTestSubHeading.trim() !== '';
-      if (hasCustomHeading && !String(selectedRequest._id || '').startsWith('req_demo_')) {
+      if (!isEditingFinalReport && hasCustomHeading && !String(selectedRequest._id || '').startsWith('req_demo_')) {
         const reqTestNames = Array.isArray(selectedRequest.tests)
           ? selectedRequest.tests
           : (typeof selectedRequest.tests === 'string'
@@ -4320,7 +4344,7 @@ Clinical Interpretation:
         Object.keys(customParamOptions).length > 0 ||
         Object.keys(customParamGroups).length > 0 ||
         Object.keys(dirtyOrderTestIds).length > 0;
-      if (hasLayoutEdits && !String(selectedRequest._id || '').startsWith('req_demo_')) {
+      if (!isEditingFinalReport && hasLayoutEdits && !String(selectedRequest._id || '').startsWith('req_demo_')) {
         await handleSaveLayoutToHospital(true);
       }
 
@@ -6867,21 +6891,21 @@ Clinical Interpretation:
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'notes', heading: reportNotesLabel || 'NOTE:', text: '' }])}
+                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'notes', heading: reportNotesLabel || 'NOTE:', text: '', testName: selectedReportTestFilter !== 'all' ? selectedReportTestFilter : (testNames.length === 1 ? testNames[0] : '') }])}
                 className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
               >
                 <span>+ {reportNotesLabel.replace(/:$/, '') || 'NOTE'}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'remarks', heading: reportRemarksLabel || 'Remarks', text: '' }])}
+                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'remarks', heading: reportRemarksLabel || 'Remarks', text: '', testName: selectedReportTestFilter !== 'all' ? selectedReportTestFilter : (testNames.length === 1 ? testNames[0] : '') }])}
                 className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
               >
                 <span>+ {reportRemarksLabel.replace(/:$/, '') || 'Remarks'}</span>
               </button>
               <button
                 type="button"
-                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'advice', heading: reportAdviceLabel || 'Comment', text: '' }])}
+                onClick={() => setReportCustomSections(prev => [...prev, { id: `sec_${Date.now()}_${Math.random()}`, type: 'advice', heading: reportAdviceLabel || 'Comment', text: '', testName: selectedReportTestFilter !== 'all' ? selectedReportTestFilter : (testNames.length === 1 ? testNames[0] : '') }])}
                 className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
               >
                 <span>+ {reportAdviceLabel.replace(/:$/, '') || 'Comment'}</span>
@@ -6897,9 +6921,9 @@ Clinical Interpretation:
             </div>
 
             {/* Multiple Note / Remarks / Comment Sections */}
-            {reportCustomSections.length > 0 && (
+            {reportCustomSections.filter(sec => selectedReportTestFilter === 'all' || !sec.testName || String(sec.testName).toLowerCase() === String(selectedReportTestFilter).toLowerCase()).length > 0 && (
               <div className="space-y-3">
-                {reportCustomSections.map((sec) => (
+                {reportCustomSections.filter(sec => selectedReportTestFilter === 'all' || !sec.testName || String(sec.testName).toLowerCase() === String(selectedReportTestFilter).toLowerCase()).map((sec) => (
                   <div key={sec.id} className="space-y-1.5 p-3 border border-slate-200 rounded-xl bg-slate-50/40 animate-in fade-in duration-100">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -6917,6 +6941,11 @@ Clinical Interpretation:
                           placeholder="NOTE:"
                           className="h-7 px-2.5 border border-orange-200 bg-white rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
                         />
+                        {sec.testName && (
+                          <span className="px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-[10px] font-bold text-orange-700">
+                            {sec.testName}
+                          </span>
+                        )}
                       </div>
                       <button
                         type="button"
