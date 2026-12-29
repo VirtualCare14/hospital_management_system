@@ -65,7 +65,7 @@ import {
 import React, { useState, useEffect, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
-import api from '../../lib/api';
+import api, { getStoredToken } from '../../lib/api';
 import { generateLabReportPdf, triggerPdfDownload } from '../../lib/labReportPdf';
 import { generateDoctorBillPdf } from '../../lib/doctorBillPdf';
 import { useToast } from '../../context/ToastContext';
@@ -449,8 +449,26 @@ function DashboardContent() {
   const [customParamRefRanges, setCustomParamRefRanges] = useState({});
   const [customParamFieldTypes, setCustomParamFieldTypes] = useState({});
   const [customParamOptions, setCustomParamOptions] = useState({});
+  const [customParamFormulas, setCustomParamFormulas] = useState({});
+  const [activeFormulaEditorKey, setActiveFormulaEditorKey] = useState(null);
+  const [formulaEditorValue, setFormulaEditorValue] = useState('');
+  const [savingFormulaToTest, setSavingFormulaToTest] = useState(false);
+  const [isEditingPatientInfo, setIsEditingPatientInfo] = useState(false);
+  const [savingPatientInfo, setSavingPatientInfo] = useState(false);
+  const [patientEditForm, setPatientEditForm] = useState({
+    patientName: '',
+    age: '',
+    gender: 'Male',
+    referredBy: '',
+    registeredDate: '',
+    registeredTime: ''
+  });
   const [dirtyOrderTestIds, setDirtyOrderTestIds] = useState({});
   const [savingLayoutToHospital, setSavingLayoutToHospital] = useState(false);
+  const [manageTestsModalRequest, setManageTestsModalRequest] = useState(null);
+  const [manageTestsList, setManageTestsList] = useState([]);
+  const [manageTestsSearch, setManageTestsSearch] = useState('');
+  const [savingManageTests, setSavingManageTests] = useState(false);
   const [activeGroupEditorKey, setActiveGroupEditorKey] = useState(null);
   const [groupEditorTitle, setGroupEditorTitle] = useState('');
   const [groupEditorCount, setGroupEditorCount] = useState(1);
@@ -976,12 +994,15 @@ function DashboardContent() {
   };
 
   const loadSignatories = async () => {
+    if (!getStoredToken()) return;
     setLoadingSignatories(true);
     try {
       const res = await api.get('/lab/signatories');
       setSignatories(Array.isArray(res) ? res : []);
     } catch (e) {
-      console.error(e);
+      if (e?.status !== 401 && e?.status !== 403) {
+        console.warn('Could not load signatories:', e?.message || e);
+      }
     } finally {
       setLoadingSignatories(false);
     }
@@ -1779,9 +1800,11 @@ Clinical Interpretation:
     const reqDate = reportData.createdAt ? new Date(reportData.createdAt) : new Date();
     const updDate = reportData.updatedAt ? new Date(reportData.updatedAt) : reqDate;
 
-    const regDateStr = reportData.createdAt
-      ? new Date(reportData.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(reportData.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : formatDateTime('', '', reqDate);
+    const regDateStr = (reportData.report?.registeredDate)
+      ? formatDateTime(reportData.report.registeredDate, reportData.report.registeredTime || '', reqDate)
+      : (reportData.createdAt
+        ? new Date(reportData.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(reportData.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+        : formatDateTime('', '', reqDate));
 
     const collectedDateStr = formatDateTime(
       reportData.report?.collectedDate || reportData.collectedDate || datesInfo.collectedDate,
@@ -2337,6 +2360,10 @@ Clinical Interpretation:
   };
 
   const loadDashboardData = async () => {
+    if (!getStoredToken()) {
+      setLoadingDashboard(false);
+      return;
+    }
     setLoadingDashboard(true);
     try {
       // Load critical table data first so lab-request renders immediately
@@ -2380,12 +2407,13 @@ Clinical Interpretation:
   };
 
   useEffect(() => {
+    if (!getStoredToken()) return;
     const timer = setTimeout(() => {
       loadDashboardData();
     }, 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?.id]);
 
   // Formats lab request data into Today's Reports row objects
   const rawReportsList = (labRequests.length > 0 ? labRequests : [
@@ -3385,6 +3413,21 @@ Clinical Interpretation:
     setCustomParamRefRanges({});
     setCustomParamFieldTypes({});
     setCustomParamOptions({});
+    setCustomParamFormulas({});
+    setActiveFormulaEditorKey(null);
+    setFormulaEditorValue('');
+    setIsEditingPatientInfo(false);
+    const reqCreated = reqItem.createdAt ? new Date(reqItem.createdAt) : new Date();
+    const defaultRegDate = reqItem.report?.registeredDate || `${reqCreated.getFullYear()}-${String(reqCreated.getMonth() + 1).padStart(2, '0')}-${String(reqCreated.getDate()).padStart(2, '0')}`;
+    const defaultRegTime = reqItem.report?.registeredTime || `${String(reqCreated.getHours()).padStart(2, '0')}:${String(reqCreated.getMinutes()).padStart(2, '0')}`;
+    setPatientEditForm({
+      patientName: reqItem.patientId?.patientName || '',
+      age: String(resolvePatientAge(reqItem.patientId, '')).replace(/\D/g, ''),
+      gender: reqItem.patientId?.gender || 'Male',
+      referredBy: String(reqItem.remarks || '').replace(/^Referred by:\s*/i, '').trim() || 'Self',
+      registeredDate: defaultRegDate,
+      registeredTime: defaultRegTime
+    });
     setDirtyOrderTestIds({});
     setActiveGroupEditorKey(null);
     setCustomDepartmentHeading('');
@@ -3988,6 +4031,75 @@ Clinical Interpretation:
       }
     }
 
+    // Dynamic Custom Formulas defined on report parameters (variables picked from this report's parameters only)
+    const reqTestNames = Array.isArray(selectedRequest?.tests)
+      ? selectedRequest.tests
+      : (typeof selectedRequest?.tests === 'string'
+        ? selectedRequest.tests.split(',').map(t => t.trim()).filter(Boolean)
+        : []);
+    const activeReportParams = [];
+    reqTestNames.forEach((tName) => {
+      const mt = findMatchedTest(tName);
+      if (mt && Array.isArray(mt.parameters)) {
+        mt.parameters.forEach((pm) => activeReportParams.push(pm));
+      }
+    });
+
+    const formulaParams = activeReportParams
+      .map((pm) => {
+        const effectiveFormula = customParamFormulas[pm.name] !== undefined ? customParamFormulas[pm.name] : pm.formula;
+        return { ...pm, formula: effectiveFormula };
+      })
+      .filter(
+        (pm) => pm.formula && typeof pm.formula === 'string' && pm.formula.trim() !== '' && !pm.formula.trim().startsWith('Formula:')
+      );
+
+    if (formulaParams.length > 0 && activeReportParams.length > 0) {
+      const resolveReportParamNum = (varName) => {
+        const vNorm = String(varName || '').trim().toLowerCase();
+        if (!vNorm) return null;
+        const matchedPm = activeReportParams.find(
+          (pm) => String(pm.name || '').trim().toLowerCase() === vNorm || String(pm.displayName || '').trim().toLowerCase() === vNorm
+        );
+        if (!matchedPm) return null;
+        const raw = updated[matchedPm.name];
+        if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+        const num = parseFloat(String(raw).replace(/,/g, ''));
+        return isNaN(num) ? null : num;
+      };
+
+      // Up to 3 passes to support chained formulas within the same report
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        formulaParams.forEach((fp) => {
+          if (fp.name === paramName) return;
+          let expr = fp.formula.trim();
+          let missingVar = false;
+          expr = expr.replace(/\{([^}]+)\}/g, (_, varName) => {
+            const valNum = resolveReportParamNum(varName);
+            if (valNum === null) {
+              missingVar = true;
+              return '0';
+            }
+            return `(${valNum})`;
+          });
+          if (missingVar) return;
+          if (!/^[0-9+\-*/().\s]+$/.test(expr)) return;
+          try {
+            const result = Function(`"use strict"; return (${expr});`)();
+            if (typeof result === 'number' && Number.isFinite(result)) {
+              const formatted = Number.isInteger(result) ? String(result) : String(Number(result.toFixed(2)));
+              if (updated[fp.name] !== formatted) {
+                updated[fp.name] = formatted;
+                changed = true;
+              }
+            }
+          } catch (_) {}
+        });
+        if (!changed) break;
+      }
+    }
+
     setParameterValues(updated);
   };
 
@@ -4124,7 +4236,15 @@ Clinical Interpretation:
         receivedDate: datesInfo.receivedDate,
         receivedTime: datesInfo.receivedTime,
         reportedDate: datesInfo.reportedDate,
-        reportedTime: datesInfo.reportedTime
+        reportedTime: datesInfo.reportedTime,
+        registeredDate: patientEditForm.registeredDate || undefined,
+        registeredTime: patientEditForm.registeredTime || undefined,
+        referredBy: patientEditForm.referredBy || undefined,
+        patientUpdates: patientEditForm.patientName ? {
+          patientName: patientEditForm.patientName,
+          age: patientEditForm.age,
+          gender: patientEditForm.gender
+        } : undefined
       };
 
       if (statusToSet === 'signed_off' || statusToSet === 'completed') {
@@ -4851,7 +4971,9 @@ Clinical Interpretation:
           referenceRange: customParamRefRanges[pm.name] !== undefined ? customParamRefRanges[pm.name] : (pm.referenceRange || ''),
           fieldType: customParamFieldTypes[pm.name] !== undefined ? customParamFieldTypes[pm.name] : (pm.fieldType || 'Text'),
           valueOptions: customParamOptions[pm.name] !== undefined ? customParamOptions[pm.name] : (pm.valueOptions || []),
-          group: customParamGroups[pm.name] !== undefined ? customParamGroups[pm.name] : (pm.group || '')
+          group: customParamGroups[pm.name] !== undefined ? customParamGroups[pm.name] : (pm.group || ''),
+          formula: customParamFormulas[pm.name] !== undefined ? customParamFormulas[pm.name] : (pm.formula || ''),
+          isCalculated: Boolean((customParamFormulas[pm.name] !== undefined ? customParamFormulas[pm.name] : (pm.formula || '')).trim())
         }));
 
         const res = await api.put(`/lab/tests/${matchedTest._id}`, {
@@ -4888,9 +5010,17 @@ Clinical Interpretation:
 
   const renderReportEntryView = () => {
     const matchedBill = labBills.find(b => b.labRequestId === selectedRequest._id || b.labId === selectedRequest.labId);
-    const regDateStr = selectedRequest.createdAt
-      ? new Date(selectedRequest.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(selectedRequest.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-      : '';
+    const regDateStr = (selectedRequest.report?.registeredDate || patientEditForm.registeredDate)
+      ? (() => {
+          const dStr = selectedRequest.report?.registeredDate || patientEditForm.registeredDate;
+          const tStr = selectedRequest.report?.registeredTime || patientEditForm.registeredTime || '';
+          const parts = String(dStr).split('-');
+          const fmtDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dStr;
+          return `${fmtDate}${tStr ? ' ' + tStr : ''}`;
+        })()
+      : (selectedRequest.createdAt
+        ? new Date(selectedRequest.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(selectedRequest.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+        : '');
 
     const testNames = Array.isArray(selectedRequest.tests)
       ? selectedRequest.tests
@@ -5032,25 +5162,176 @@ Clinical Interpretation:
           {/* PATIENT INFO CARD PANEL */}
           <div className="p-5 bg-white border border-slate-200 rounded-xl shadow-xs grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
             {/* Left 5 Cols: Details */}
-            <div className="md:col-span-5 grid grid-cols-2 gap-y-3 gap-x-2 text-xs">
-              <span className="text-slate-500 font-semibold">Patient Name:</span>
-              <span className="font-bold text-slate-800">{selectedRequest.patientId?.patientName || 'Mr. Ravi 2'}</span>
-              <span className="text-slate-500 font-semibold">Age / Sex:</span>
-              <span className="font-bold text-slate-800">{resolvePatientAge(selectedRequest.patientId, '-')} YRS / {selectedRequest.patientId?.gender?.[0] || 'M'}</span>
-              <span className="text-slate-500 font-semibold">Referred By:</span>
-              <span className="font-bold text-slate-800">{selectedRequest.remarks?.replace('Referred by:', '') || 'Self'}</span>
-              <span className="text-slate-500 font-semibold">Reg. no.</span>
-              <span className="font-bold text-slate-800">{selectedRequest.labId}</span>
+            <div className="md:col-span-5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Patient Details</span>
+                {!isEditingPatientInfo ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPatientInfo(true)}
+                    className="px-2 py-0.5 bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 rounded text-[10px] font-bold cursor-pointer"
+                  >
+                    ✏️ Edit Patient
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={savingPatientInfo}
+                      onClick={async () => {
+                        const updatedPatientObj = {
+                          ...(selectedRequest.patientId || {}),
+                          patientName: patientEditForm.patientName.trim() || selectedRequest.patientId?.patientName,
+                          gender: patientEditForm.gender,
+                          ...(patientEditForm.age !== '' && !isNaN(Number(patientEditForm.age))
+                            ? { dob: new Date(new Date().getFullYear() - Number(patientEditForm.age), 0, 1).toISOString() }
+                            : {})
+                        };
+                        const nextRemarks = patientEditForm.referredBy.trim() ? `Referred by: ${patientEditForm.referredBy.trim()}` : '';
+                        setSelectedRequest(prev => ({
+                          ...prev,
+                          patientId: updatedPatientObj,
+                          remarks: nextRemarks,
+                          report: {
+                            ...(prev?.report || {}),
+                            registeredDate: patientEditForm.registeredDate,
+                            registeredTime: patientEditForm.registeredTime,
+                            collectedDate: datesInfo.collectedDate,
+                            collectedTime: datesInfo.collectedTime,
+                            receivedDate: datesInfo.receivedDate,
+                            receivedTime: datesInfo.receivedTime,
+                            reportedDate: datesInfo.reportedDate,
+                            reportedTime: datesInfo.reportedTime
+                          }
+                        }));
+                        if (!String(selectedRequest._id || '').startsWith('req_demo_') && !selectedRequest.report?.isLocked) {
+                          try {
+                            setSavingPatientInfo(true);
+                            await api.post(`/lab/requests/${selectedRequest._id}/report-draft`, {
+                              patientUpdates: {
+                                patientName: patientEditForm.patientName,
+                                age: patientEditForm.age,
+                                gender: patientEditForm.gender
+                              },
+                              referredBy: patientEditForm.referredBy,
+                              registeredDate: patientEditForm.registeredDate,
+                              registeredTime: patientEditForm.registeredTime,
+                              collectedDate: datesInfo.collectedDate,
+                              collectedTime: datesInfo.collectedTime,
+                              receivedDate: datesInfo.receivedDate,
+                              receivedTime: datesInfo.receivedTime,
+                              reportedDate: datesInfo.reportedDate,
+                              reportedTime: datesInfo.reportedTime
+                            });
+                            showToast('Patient details & dates saved!', 'success');
+                          } catch (err) {
+                            showToast(err?.data?.message || 'Applied (will save with report)', 'info');
+                          } finally {
+                            setSavingPatientInfo(false);
+                          }
+                        } else {
+                          showToast('Patient details updated for this report!', 'success');
+                        }
+                        setIsEditingPatientInfo(false);
+                      }}
+                      className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {savingPatientInfo ? 'Saving...' : '💾 Save'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingPatientInfo(false)}
+                      className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-y-2.5 gap-x-2 items-center">
+                <span className="text-slate-500 font-semibold">Patient Name:</span>
+                {isEditingPatientInfo ? (
+                  <input
+                    type="text"
+                    value={patientEditForm.patientName}
+                    onChange={(e) => setPatientEditForm(prev => ({ ...prev, patientName: e.target.value }))}
+                    className="h-7 px-2 border border-blue-300 rounded text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                  />
+                ) : (
+                  <span className="font-bold text-slate-800">{selectedRequest.patientId?.patientName || 'Mr. Ravi 2'}</span>
+                )}
+                <span className="text-slate-500 font-semibold">Age / Sex:</span>
+                {isEditingPatientInfo ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={125}
+                      value={patientEditForm.age}
+                      onChange={(e) => setPatientEditForm(prev => ({ ...prev, age: e.target.value }))}
+                      placeholder="Age"
+                      className="w-16 h-7 px-2 border border-blue-300 rounded text-xs font-bold text-slate-900 outline-none"
+                    />
+                    <select
+                      value={patientEditForm.gender}
+                      onChange={(e) => setPatientEditForm(prev => ({ ...prev, gender: e.target.value }))}
+                      className="h-7 px-1.5 border border-blue-300 rounded text-xs font-bold text-slate-900 outline-none bg-white"
+                    >
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                ) : (
+                  <span className="font-bold text-slate-800">{resolvePatientAge(selectedRequest.patientId, '-')} YRS / {selectedRequest.patientId?.gender?.[0] || 'M'}</span>
+                )}
+                <span className="text-slate-500 font-semibold">Referred By:</span>
+                {isEditingPatientInfo ? (
+                  <input
+                    type="text"
+                    value={patientEditForm.referredBy}
+                    onChange={(e) => setPatientEditForm(prev => ({ ...prev, referredBy: e.target.value }))}
+                    className="h-7 px-2 border border-blue-300 rounded text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                    placeholder="Self / Doctor Name"
+                  />
+                ) : (
+                  <span className="font-bold text-slate-800">{selectedRequest.remarks?.replace('Referred by:', '') || 'Self'}</span>
+                )}
+                <span className="text-slate-500 font-semibold">Reg. no.</span>
+                <span className="font-bold text-slate-800">{selectedRequest.labId}</span>
+              </div>
             </div>
 
             {/* Middle 5 Cols: Registration & Collection Timings */}
             <div className="md:col-span-5 grid grid-cols-1 gap-y-2.5 text-xs font-semibold">
               <div className="flex items-center gap-2">
                 <span className="w-24 text-slate-500">Registered on:</span>
-                <span className="text-slate-800 flex items-center gap-1 font-bold">
-                  <span>✏️</span>
-                  <span>{regDateStr}</span>
-                </span>
+                {isEditingPatientInfo ? (
+                  <>
+                    <input
+                      type="date"
+                      value={patientEditForm.registeredDate}
+                      onChange={(e) => setPatientEditForm(prev => ({ ...prev, registeredDate: e.target.value }))}
+                      className="px-2 py-1 border border-blue-300 rounded text-xs outline-none"
+                    />
+                    <input
+                      type="time"
+                      value={patientEditForm.registeredTime}
+                      onChange={(e) => setPatientEditForm(prev => ({ ...prev, registeredTime: e.target.value }))}
+                      className="px-2 py-1 border border-blue-300 rounded text-xs outline-none"
+                    />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingPatientInfo(true)}
+                    className="text-slate-800 flex items-center gap-1 font-bold hover:text-blue-700 cursor-pointer"
+                    title="Click to edit patient & registration details"
+                  >
+                    <span>✏️</span>
+                    <span>{regDateStr}</span>
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-24 text-slate-500">Collected on:</span>
@@ -5587,7 +5868,8 @@ Clinical Interpretation:
                               const isBad = isOutOfRange(p.name, parameterValues[p.name], p, selectedRequest?.patientId);
                               const isRemarksExpanded = expandedRemarks[p.name];
                               const hasRefRangeOrRules = (p.referenceRange && p.referenceRange.trim().length > 0 && !p.referenceRange.toLowerCase().includes('standards') && !p.referenceRange.toLowerCase().includes('as per')) || (Array.isArray(p.referenceRules) && p.referenceRules.length > 0);
-                              const formulaInfo = getParamFormula(p.name, p);
+                              const effectiveParamFormula = customParamFormulas[p.name] !== undefined ? customParamFormulas[p.name] : p.formula;
+                              const formulaInfo = getParamFormula(p.name, { ...p, formula: effectiveParamFormula });
                               const effectiveGroup = customParamGroups[p.name] !== undefined ? customParamGroups[p.name] : p.group;
                               const prevEffectiveGroup = pIdx > 0
                                 ? (customParamGroups[filteredArr[pIdx - 1]?.name] !== undefined ? customParamGroups[filteredArr[pIdx - 1]?.name] : filteredArr[pIdx - 1]?.group)
@@ -5712,6 +5994,101 @@ Clinical Interpretation:
                                       </td>
                                     </tr>
                                   )}
+                                  {activeFormulaEditorKey === paramEditorKey && (
+                                    <tr className="bg-indigo-50/70 border-t border-indigo-200">
+                                      <td colSpan="4" className="py-2.5 px-5 pl-8">
+                                        <div className="space-y-2">
+                                          <div className="flex flex-wrap items-end gap-2.5">
+                                            <div className="flex-1 min-w-[260px]">
+                                              <label className="block text-[10px] font-bold text-indigo-800 uppercase mb-0.5">
+                                                Formula for &ldquo;{p.name}&rdquo; (Auto-Calculate &amp; Save for Future)
+                                              </label>
+                                              <input
+                                                type="text"
+                                                value={formulaEditorValue}
+                                                onChange={(e) => setFormulaEditorValue(e.target.value)}
+                                                placeholder="e.g. ({Total Cholesterol} / {HDL Cholesterol})"
+                                                className="w-full h-8 px-2.5 border border-indigo-300 bg-white rounded-lg text-xs font-mono font-bold text-indigo-950 outline-none focus:border-indigo-500"
+                                              />
+                                            </div>
+                                            <button
+                                              type="button"
+                                              disabled={savingFormulaToTest}
+                                              onClick={async () => {
+                                                const formulaVal = formulaEditorValue.trim();
+                                                setCustomParamFormulas(prev => ({ ...prev, [p.name]: formulaVal }));
+                                                if (matchedTest && matchedTest._id) {
+                                                  try {
+                                                    setSavingFormulaToTest(true);
+                                                    const updatedParams = (matchedTest.parameters || []).map(pm =>
+                                                      pm.name === p.name
+                                                        ? { ...pm, formula: formulaVal, isCalculated: Boolean(formulaVal) }
+                                                        : pm
+                                                    );
+                                                    const res = await api.put(`/lab/tests/${matchedTest._id}`, {
+                                                      category: matchedTest.category || 'LAB',
+                                                      title: matchedTest.title || matchedTest.test,
+                                                      test: matchedTest.test || matchedTest.title,
+                                                      department: matchedTest.department || '',
+                                                      reportTitle: matchedTest.reportTitle || '',
+                                                      basePrice: matchedTest.basePrice,
+                                                      taxPercentage: matchedTest.taxPercentage,
+                                                      totalAmount: matchedTest.totalAmount,
+                                                      forGender: matchedTest.forGender || 'Both',
+                                                      interpretation: matchedTest.interpretation || '',
+                                                      parameters: updatedParams
+                                                    });
+                                                    const savedT = res?.data || res;
+                                                    if (savedT && savedT._id) {
+                                                      setAvailableLabTests(prev => prev.map(t => (t._id === matchedTest._id || t._id === savedT._id ? savedT : t)));
+                                                    }
+                                                    showToast(formulaVal ? 'Formula saved for future reports!' : 'Formula cleared!', 'success');
+                                                  } catch (err) {
+                                                    showToast(err?.data?.message || err?.message || 'Applied to current report', 'info');
+                                                  } finally {
+                                                    setSavingFormulaToTest(false);
+                                                  }
+                                                }
+                                                setActiveFormulaEditorKey(null);
+                                              }}
+                                              className="h-8 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+                                            >
+                                              {savingFormulaToTest ? 'Saving...' : 'Apply & Save'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setFormulaEditorValue('')}
+                                              className="h-8 px-2.5 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-bold cursor-pointer"
+                                            >
+                                              Clear
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setActiveFormulaEditorKey(null)}
+                                              className="h-8 px-2.5 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+                                            >
+                                              Cancel
+                                            </button>
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-1">
+                                            <span className="text-[9px] font-bold text-indigo-700 uppercase mr-1">Report Variables:</span>
+                                            {filteredArr
+                                              .filter((op, oIdx) => oIdx !== pIdx && String(op.name || '').trim())
+                                              .map((op) => (
+                                                <button
+                                                  key={op.name}
+                                                  type="button"
+                                                  onClick={() => setFormulaEditorValue(prev => `${prev}${prev ? ' ' : ''}{${op.name}}`)}
+                                                  className="px-1.5 py-0.5 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold cursor-pointer"
+                                                >
+                                                  + {op.name}
+                                                </button>
+                                              ))}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
                                   <tr className={`group/row hover:bg-slate-50/30 transition-colors ${skippedParameters[p.name] ? 'opacity-50 bg-slate-50/50' : ''}`}>
                                     {/* TEST NAME */}
                                     <td className={`py-3 px-5 font-bold text-slate-700 ${effectiveGroup ? 'pl-16 text-slate-600' : 'pl-10'} ${isMorphologyParam ? 'align-top pt-4' : ''}`}>
@@ -5807,6 +6184,21 @@ Clinical Interpretation:
                                             title="Add/Edit section heading before this parameter"
                                           >
                                             + Heading
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (activeFormulaEditorKey === paramEditorKey) {
+                                                setActiveFormulaEditorKey(null);
+                                              } else {
+                                                setActiveFormulaEditorKey(paramEditorKey);
+                                                setFormulaEditorValue(effectiveParamFormula || '');
+                                              }
+                                            }}
+                                            className={`${effectiveParamFormula ? 'opacity-100 bg-indigo-100 text-indigo-700 border-indigo-300' : 'opacity-0 group-hover/row:opacity-100 bg-indigo-50 text-indigo-600 border-indigo-200'} hover:bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold border rounded cursor-pointer transition-opacity`}
+                                            title="Add/Edit auto-calculate formula for this row"
+                                          >
+                                            ƒ Formula
                                           </button>
                                           {skippedParameters[p.name] && (
                                             <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-slate-100 text-slate-500 border border-slate-200">
@@ -7272,6 +7664,131 @@ Clinical Interpretation:
           )}
         </div>
         {renderSharedModals()}
+
+    {manageTestsModalRequest && (
+      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[10000] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-indigo-600" />
+                Manage Patient Lab Tests
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                {manageTestsModalRequest.patientId?.patientName || 'Patient'} • {manageTestsModalRequest.labId}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setManageTestsModalRequest(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 overflow-y-auto space-y-4">
+            <div>
+              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+                Selected Lab Tests ({manageTestsList.length})
+              </label>
+              <div className="space-y-1.5">
+                {manageTestsList.map((tName, idx) => (
+                  <div key={`${tName}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-indigo-50/60 border border-indigo-200 rounded-xl text-xs">
+                    <span className="font-bold text-slate-800">{tName}</span>
+                    <button
+                      type="button"
+                      disabled={manageTestsList.length <= 1}
+                      onClick={() => setManageTestsList(prev => prev.filter((_, i) => i !== idx))}
+                      className="p-1 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 cursor-pointer"
+                      title={manageTestsList.length <= 1 ? 'At least one test is required' : 'Remove test'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                Add Lab Test
+              </label>
+              <div className="relative mb-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={manageTestsSearch}
+                  onChange={(e) => setManageTestsSearch(e.target.value)}
+                  placeholder="Search lab tests to add..."
+                  className="w-full h-8 pl-8 pr-3 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+                {availableLabTests
+                  .filter(t => {
+                    const tTitle = String(t.title || t.test || '').trim();
+                    if (!tTitle) return false;
+                    const alreadyAdded = manageTestsList.some(m => m.toLowerCase() === tTitle.toLowerCase());
+                    if (alreadyAdded) return false;
+                    const q = manageTestsSearch.trim().toLowerCase();
+                    return !q || tTitle.toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
+                  })
+                  .slice(0, 30)
+                  .map(t => {
+                    const tTitle = String(t.title || t.test || '').trim();
+                    return (
+                      <div key={t._id || tTitle} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-800">{tTitle}</div>
+                          <div className="text-[10px] text-slate-400 font-semibold">{t.category || 'LAB'} • ₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setManageTestsList(prev => [...prev, tTitle])}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setManageTestsModalRequest(null)}
+              className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingManageTests || manageTestsList.length === 0}
+              onClick={async () => {
+                try {
+                  setSavingManageTests(true);
+                  await api.put(`/lab/requests/${manageTestsModalRequest._id}`, { tests: manageTestsList });
+                  showToast('Patient lab tests updated!', 'success');
+                  setManageTestsModalRequest(null);
+                  loadDashboardData();
+                } catch (err) {
+                  showToast(err?.data?.message || err?.message || 'Failed to update lab tests', 'error');
+                } finally {
+                  setSavingManageTests(false);
+                }
+              }}
+              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              {savingManageTests ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
       </DashboardLayout>
     );
   };
@@ -7901,6 +8418,25 @@ const renderReportsTableView = () => (
                                 <span>Enter results</span>
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenReportActionMenuId(null);
+                                const rawReq = report.rawRequest;
+                                const initialTests = Array.isArray(rawReq?.tests)
+                                  ? rawReq.tests
+                                  : (typeof rawReq?.tests === 'string'
+                                    ? rawReq.tests.split(',').map(t => t.trim()).filter(Boolean)
+                                    : []);
+                                setManageTestsModalRequest(rawReq);
+                                setManageTestsList(initialTests);
+                                setManageTestsSearch('');
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-indigo-50 text-indigo-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
+                            >
+                              <FlaskConical className="w-3.5 h-3.5" />
+                              <span>Add / Remove Tests</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {

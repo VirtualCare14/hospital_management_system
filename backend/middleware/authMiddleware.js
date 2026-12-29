@@ -40,8 +40,14 @@ const authMiddleware = async (req, res, next) => {
       req.hospital = hospital;
     }
 
-    // Single-device login session validation
-    if (user.currentSessionId !== decoded.sessionId) {
+    // Single-device login session validation (allow concurrent sessions for lab users)
+    const normalizedRole = String(user.role || '').toLowerCase().trim();
+    const isLabMultiSession =
+      ['lab', 'lab_admin', 'labadmin', 'pathologist', 'technician', 'lab_technician'].includes(normalizedRole) ||
+      (Array.isArray(user.moduleAccess) && user.moduleAccess.some(m => String(m).toLowerCase().includes('lab'))) ||
+      Boolean(decoded.allowMultiSession);
+
+    if (!isLabMultiSession && user.currentSessionId !== decoded.sessionId) {
       console.warn(`[AuthMiddleware Warning] Session mismatch on ${req.method} ${req.originalUrl} for user ${user.username}. DB: ${user.currentSessionId}, Token: ${decoded.sessionId}`);
       return res.status(401).json({ message: 'Session expired. Logged in from another device.' });
     }

@@ -767,7 +767,7 @@ Note:
       turnaroundTime: 'Same Day',
       description: '',
       interpretation: '',
-      parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [] }]
+      parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', formula: '', valueOptions: [] }]
     });
   };
 
@@ -811,6 +811,8 @@ Note:
             unit: String(p.unit || '').trim(),
             fieldType: p.fieldType || 'Number',
             gender: p.gender || 'Both',
+            formula: String(p.formula || '').trim(),
+            isCalculated: Boolean(String(p.formula || '').trim()),
             referenceRules: Array.isArray(p.referenceRules) ? p.referenceRules : [],
             valueOptions: opts
           };
@@ -899,12 +901,13 @@ Note:
               unit: p.unit || '',
               fieldType: p.fieldType || 'Number',
               gender: p.gender || 'Both',
+              formula: p.formula || '',
               referenceRules: Array.isArray(p.referenceRules) ? p.referenceRules : [],
               valueOptions: optsArr,
               optionsText: optsText
             };
           })
-        : [{ name: '', displayName: '', group: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', valueOptions: [], optionsText: '' }]
+        : [{ name: '', displayName: '', group: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', formula: '', valueOptions: [], optionsText: '' }]
     });
     setActiveSection('create-report');
   };
@@ -928,7 +931,7 @@ Note:
 
   //Filtered Tests for View Reports Section
   const filteredTests = labTests.filter(test => {
-    const matchesCat = selectedCategoryFilter === 'ALL' || test.category?.toUpperCase() === selectedCategoryFilter;
+    const matchesCat = selectedCategoryFilter === 'ALL' || String(test.category || '').trim().toUpperCase() === String(selectedCategoryFilter || '').trim().toUpperCase();
     const q = searchQuery.toLowerCase();
     const matchesSearch = !q || (
       (test.title || test.test || '').toLowerCase().includes(q) ||
@@ -1174,8 +1177,9 @@ Note:
               <div className="overflow-x-auto pb-2">
                 <div className="flex items-stretch gap-2.5 min-w-max">
                   {categoriesList.map((cat) => {
-                    const testCount = labTests.filter(t => t.category?.toUpperCase() === cat.name).length;
-                    const isSelected = selectedCategoryFilter === cat.name;
+                    const catUpper = String(cat.name || '').trim().toUpperCase();
+                    const testCount = labTests.filter(t => String(t.category || '').trim().toUpperCase() === catUpper).length;
+                    const isSelected = String(selectedCategoryFilter || '').trim().toUpperCase() === catUpper;
 
                     return (
                       <button
@@ -2737,7 +2741,7 @@ Note:
                           })()}
                         </div>
 
-                        {/* Section / Group Heading & Custom Options Row */}
+                        {/* Section / Group Heading, Custom Options & Formula Row */}
                         <div className="sm:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-200/70">
                           <div>
                             <label className="block text-[9px] font-bold text-slate-400 uppercase">Section / Group Heading (Printed above parameter)</label>
@@ -2749,7 +2753,7 @@ Note:
                               className="w-full h-7 px-2.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800 uppercase outline-none focus:border-blue-400"
                             />
                           </div>
-                          {(param.fieldType === 'Radio' || param.fieldType === 'Select' || param.fieldType === 'Dropdown') && (
+                          {(param.fieldType === 'Radio' || param.fieldType === 'Select' || param.fieldType === 'Dropdown') ? (
                             <div>
                               <label className="block text-[9px] font-bold text-slate-400 uppercase">Value Options (Comma Separated)</label>
                               <input
@@ -2760,7 +2764,51 @@ Note:
                                 className="w-full h-7 px-2.5 bg-white border border-blue-200 rounded-lg text-[11px] font-semibold text-slate-800 outline-none focus:border-blue-400"
                               />
                             </div>
+                          ) : (
+                            <div>
+                              <label className="block text-[9px] font-bold text-slate-400 uppercase">
+                                Formula (Auto-Calculate) <span className="font-normal text-slate-400 normal-case">— click parameter below to insert</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={param.formula || ''}
+                                onChange={(e) => handleParameterChange(index, 'formula', e.target.value)}
+                                placeholder="e.g. ({Serum Cholesterol} / {HDL Cholesterol})"
+                                className="w-full h-7 px-2.5 bg-white border border-indigo-200 rounded-lg text-[11px] font-mono font-semibold text-indigo-900 outline-none focus:border-indigo-500"
+                              />
+                            </div>
                           )}
+                          {(param.fieldType !== 'Radio' && param.fieldType !== 'Select' && param.fieldType !== 'Dropdown') && (() => {
+                            const otherParams = reportForm.parameters
+                              .map((op, oIdx) => ({ name: String(op.name || '').trim(), oIdx }))
+                              .filter(op => op.name && op.oIdx !== index);
+                            if (otherParams.length === 0) return null;
+                            return (
+                              <div className="sm:col-span-2 flex flex-wrap items-center gap-1 pt-0.5">
+                                <span className="text-[9px] font-bold text-slate-400 uppercase mr-1">Variables:</span>
+                                {otherParams.map((op) => (
+                                  <button
+                                    key={`${op.oIdx}-${op.name}`}
+                                    type="button"
+                                    onClick={() => handleParameterChange(index, 'formula', `${param.formula || ''}${param.formula ? ' ' : ''}{${op.name}}`)}
+                                    className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[10px] font-bold cursor-pointer transition-colors"
+                                    title={`Insert {${op.name}} into formula`}
+                                  >
+                                    + {op.name}
+                                  </button>
+                                ))}
+                                {param.formula && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleParameterChange(index, 'formula', '')}
+                                    className="px-1.5 py-0.5 bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 rounded text-[10px] font-bold cursor-pointer ml-auto"
+                                  >
+                                    Clear Formula
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Reorder & Remove Actions */}
@@ -3122,14 +3170,15 @@ Note:
                   All ({labTests.length})
                 </button>
                 {categoriesList.map(cat => {
-                  const count = labTests.filter(t => t.category?.toUpperCase() === cat.name).length;
+                  const catUpper = String(cat.name || '').trim().toUpperCase();
+                  const count = labTests.filter(t => String(t.category || '').trim().toUpperCase() === catUpper).length;
                   return (
                     <button
                       key={cat.id}
                       type="button"
                       onClick={() => setSelectedCategoryFilter(cat.name)}
                       className={`px-3 py-1 rounded-lg transition-all cursor-pointer shrink-0 ${
-                        selectedCategoryFilter === cat.name
+                        String(selectedCategoryFilter || '').trim().toUpperCase() === catUpper
                           ? 'bg-blue-600 text-white font-bold'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}

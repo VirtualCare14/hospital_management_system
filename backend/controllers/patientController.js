@@ -1858,16 +1858,24 @@ const lookupPatient = async (req, res) => {
     let matchedAdmission = null;
 
     if (cleanPid) {
-      // Strictly search admitted patients by PID within the logged-in hospital only (never globally)
+      // Search by PID (admitted patients) or UHID within the logged-in hospital only (never globally)
       const pidQuery = tenantQuery(req, {
-        pidNumber: { $regex: escapeRegex(cleanPid), $options: 'i' }
+        $or: [
+          { pidNumber: { $regex: escapeRegex(cleanPid), $options: 'i' } },
+          { ipdNumber: { $regex: escapeRegex(cleanPid), $options: 'i' } }
+        ]
       });
       const pidMatches = await IpdAdmission.find(pidQuery).sort({ createdAt: -1 }).limit(10);
-      matchedAdmission = pidMatches.find(a => String(a.pidNumber || '').trim().toLowerCase() === cleanPid.toLowerCase()) || pidMatches[0] || null;
-      if (!matchedAdmission?.patientId) {
-        return res.status(200).json({ message: 'No admitted patient found with this PID in your hospital', found: false });
+      matchedAdmission = pidMatches.find(a =>
+        String(a.pidNumber || '').trim().toLowerCase() === cleanPid.toLowerCase() ||
+        String(a.ipdNumber || '').trim().toLowerCase() === cleanPid.toLowerCase()
+      ) || pidMatches[0] || null;
+
+      if (matchedAdmission?.patientId) {
+        conditions.push({ _id: matchedAdmission.patientId });
       }
-      conditions.push({ _id: matchedAdmission.patientId });
+      conditions.push({ uhid: { $regex: `^${escapeRegex(cleanPid)}$`, $options: 'i' } });
+      conditions.push({ uhid: { $regex: escapeRegex(cleanPid), $options: 'i' } });
     } else {
       if (aadhaar && aadhaar.trim().length >= 4) {
         conditions.push({ aadhaar: aadhaar.trim() });
