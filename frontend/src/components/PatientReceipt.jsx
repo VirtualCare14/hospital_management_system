@@ -26,14 +26,14 @@ const amountInWords = (num) => {
 
 const formatHospitalPhoneNumbers = (hospital) => {
   if (!hospital) return 'N/A';
-  
+
   if (Array.isArray(hospital.phoneNumbers) && hospital.phoneNumbers.length > 0) {
     const valid = hospital.phoneNumbers.filter(p => p && p.number && String(p.number).trim().length > 0);
     if (valid.length > 0) {
       return valid.map(p => p.name ? `${p.name}: ${p.number}` : p.number).join(' | ');
     }
   }
-  
+
   if (Array.isArray(hospital.mobileNumbers) && hospital.mobileNumbers.length > 0) {
     const valid = hospital.mobileNumbers.filter(n => n && String(n).trim().length > 0);
     if (valid.length > 0) {
@@ -88,8 +88,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     printLabTests: true,
     printSymptomHistory: true,
     printSymptomRemarks: true,
-    printGeneralPastHistory: true,
-    reuseReceptionPaper: false
+    printGeneralPastHistory: true
   };
 
   useEffect(() => {
@@ -102,7 +101,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           if (res.data?.exists && res.data?.data) {
             data = res.data.data;
           }
-        } catch (err) {}
+        } catch (err) { }
       }
       if (data && isMounted) {
         setHospital(data);
@@ -171,9 +170,12 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     documentTitle = 'REFUND VOUCHER';
   } else if (isBillReceiptOnly) {
     documentTitle = 'PAYMENT RECEIPT';
-  } else {
-    // Common paper for patient registration slip and doctor prescription
+  } else if (isPatientSlipOnly) {
+    documentTitle = 'PATIENT SLIP';
+  } else if (isPrescriptionFormat) {
     documentTitle = 'PRESCRIPTION';
+  } else {
+    documentTitle = 'PATIENT SLIP';
   }
 
   const renderBulletLines = (rawText) => {
@@ -198,8 +200,8 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   // Only hide the digital header, PRESCRIPTION heading, patient details box, and vitals table
   // when reuseReceptionPaper is explicitly enabled (true).
   const isReusingPaper = Boolean(
-    isPrescriptionFormat && 
-    !isPatientSlipOnly && 
+    isPrescriptionFormat &&
+    !isPatientSlipOnly &&
     printOptions?.reuseReceptionPaper === true
   );
 
@@ -207,19 +209,19 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const customLhUrl = resolvedCustomLetterhead || hospital?.customLetterheadUrl;
   let isCustomLetterhead = false;
   if (letterheadMode === 'custom') {
-    isCustomLetterhead = true;
+    isCustomLetterhead = Boolean(customLhUrl);
   } else if (letterheadMode === 'system' || letterheadMode === 'image') {
     isCustomLetterhead = false;
   } else {
     // 'auto' mode: check hospital.letterheadType
-    isCustomLetterhead = (hospital?.letterheadType === 'custom');
+    isCustomLetterhead = (hospital?.letterheadType === 'custom') && Boolean(customLhUrl);
   }
 
-  // Margins & header/footer heights for pre-printed letterhead (in mm)
+  // Margins & header/footer heights for custom letterhead (in mm)
   const customHeaderHeight = Number(hospital?.customLetterheadHeaderHeight !== undefined ? hospital.customLetterheadHeaderHeight : 45);
-  const customFooterHeight = Number(hospital?.customLetterheadFooterHeight !== undefined ? hospital.customLetterheadFooterHeight : 15);
-  const customLeftMargin = Number(hospital?.customLetterheadLeftMargin !== undefined ? hospital.customLetterheadLeftMargin : 8);
-  const customRightMargin = Number(hospital?.customLetterheadRightMargin !== undefined ? hospital.customLetterheadRightMargin : 8);
+  const customFooterHeight = Number(hospital?.customLetterheadFooterHeight !== undefined ? hospital.customLetterheadFooterHeight : 30);
+  const customLeftMargin = Number(hospital?.customLetterheadLeftMargin !== undefined ? hospital.customLetterheadLeftMargin : 12);
+  const customRightMargin = Number(hospital?.customLetterheadRightMargin !== undefined ? hospital.customLetterheadRightMargin : 12);
 
   // Check if uploaded photo letterhead should be shown
   let showUploadedLetterhead = false;
@@ -235,47 +237,38 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     }
   }
 
-  // Footer text resolution: Only show the footer configured in Hospital Settings
-  const customFooterDeclaration = (hospital?.invoiceFooterMessage && String(hospital.invoiceFooterMessage).trim().length > 0)
-    ? String(hospital.invoiceFooterMessage).trim()
-    : null;
-  const footerDeclaration = customFooterDeclaration;
-
   const grossFee = patient.opdFee !== undefined ? patient.opdFee : (patient.doctorId?.opdFees || 0);
   const netFee = patient.netOpdFee !== undefined ? patient.netOpdFee : grossFee;
   const rawDoctorName = patient.doctorName || patient.visitingDoctorName || patient.doctorId?.doctorName || patient.doctorId?.username || (typeof patient.doctorId === 'string' ? patient.doctorId : '-');
   const doctorNameStr = rawDoctorName === '-' ? '-' : (/^dr\.?/i.test(rawDoctorName.trim()) ? rawDoctorName.trim() : `Dr. ${rawDoctorName.trim()}`);
 
   const vitals = patient.demographics || prescription?.vitals || {};
-  const hasVitals = vitals.weight || vitals.height || vitals.bloodPressure || vitals.temperature || vitals.pulseRate || vitals.pulse || vitals.respiratoryRate || vitals.spo2 || vitals.cvs || vitals.perAbdomen || vitals.bilateralChest;
+  const hasVitals = vitals.weight || vitals.height || vitals.bloodPressure || vitals.temperature || vitals.pulseRate || vitals.pulse || vitals.respiratoryRate || vitals.spo2 || vitals.rbs || vitals.cvs || vitals.perAbdomen || vitals.bilateralChest;
   const isVisiting = Boolean(patient.isVisitingDoctor || patient.doctorId?.isVisitingDoctor);
 
   if (isRefundSlip) {
     documentTitle = 'REFUND VOUCHER';
   } else if (isBillReceiptOnly) {
     documentTitle = 'PAYMENT RECEIPT';
+  } else if (isPatientSlipOnly) {
+    documentTitle = 'PATIENT SLIP';
   } else {
-    // Common paper for patient registration slip and doctor prescription
     documentTitle = 'PRESCRIPTION';
   }
 
   if (isRefundSlip) {
-    const refundAmt = patient.refundAmount !== undefined && patient.refundAmount !== null 
-      ? Number(patient.refundAmount) 
+    const refundAmt = patient.refundAmount !== undefined && patient.refundAmount !== null
+      ? Number(patient.refundAmount)
       : (patient.netOpdFee || grossFee || 0);
     const refundNo = patient.refundReceiptNo || ('REF-' + (patient.billNumber ? patient.billNumber.replace(/^[^-]+-/, '') : '000000'));
     const refundDateStr = formatRegDate(patient.refundDate || new Date());
 
     return (
       <div ref={ref} className="a4-receipt" style={{
-        width: '210mm',
+        width: '100%',
         maxWidth: '210mm',
-        minHeight: '148.5mm',
-        height: '148.5mm',
-        padding: showUploadedLetterhead ? '0 8mm 6mm 8mm' : '6mm 8mm 6mm 8mm',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-start',
+        minHeight: 'auto',
+        padding: showUploadedLetterhead ? '0 8mm 8mm 8mm' : '6mm 8mm 8mm 8mm',
         margin: '0 auto',
         backgroundColor: '#ffffff',
         color: '#000000',
@@ -313,22 +306,22 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             justifyContent: 'space-between',
             alignItems: 'center',
             borderBottom: '2.5px solid #000',
-            paddingBottom: '10px',
-            marginBottom: '10px'
+            paddingBottom: '14px',
+            marginBottom: '14px'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flex: 1, paddingRight: '20px' }}>
               {resolvedLogo && (
                 <div style={{ flexShrink: 0 }}>
-                  <img 
-                    src={resolvedLogo} 
-                    crossOrigin="anonymous" 
-                    alt="Logo" 
-                    style={{ maxHeight: '68px', maxWidth: '68px', objectFit: 'contain', display: 'block' }} 
+                  <img
+                    src={resolvedLogo}
+                    crossOrigin="anonymous"
+                    alt="Logo"
+                    style={{ maxHeight: '75px', maxWidth: '75px', objectFit: 'contain', display: 'block' }}
                   />
                 </div>
               )}
               <div>
-                <h1 style={{ fontSize: '20px', fontWeight: '800', margin: '0', textTransform: 'uppercase', letterSpacing: '0.8px', color: '#111827' }}>
+                <h1 style={{ fontSize: '22px', fontWeight: '800', margin: '0', textTransform: 'uppercase', letterSpacing: '0.8px', color: '#111827' }}>
                   {hospital?.hospitalName || 'Hospital Name'}
                 </h1>
                 {hospital?.hospitalHeading && (
@@ -350,14 +343,14 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
                 </svg>
                 <div><strong>Address:</strong> {hospital?.address || 'Hospital Address'}</div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+                  <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" />
                 </svg>
                 <div><strong>Contact No:</strong> {formatHospitalPhoneNumbers(hospital)}</div>
               </div>
@@ -365,7 +358,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {(hospital?.emailAddress || hospital?.email) && (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
+                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
                   </svg>
                   <div><strong>Email ID:</strong> {hospital.emailAddress || hospital.email}</div>
                 </div>
@@ -374,7 +367,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {hospital?.website && (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
                   </svg>
                   <div><strong>Website:</strong> {hospital.website}</div>
                 </div>
@@ -489,7 +482,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
         </div>
 
         {/* Footer */}
-        <div style={{ 
+        <div style={{
           position: 'relative',
           marginTop: '20px',
           textAlign: 'center',
@@ -499,7 +492,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           paddingTop: '6px',
           pageBreakInside: 'avoid'
         }}>
-          <p style={{ margin: '0', whiteSpace: 'pre-line' }}>{customFooterDeclaration || 'This is an official hospital refund slip. Please retain this receipt for records.'}</p>
+          <p style={{ margin: '0' }}>This is an official hospital refund slip. Please retain this receipt for records.</p>
           <p style={{ margin: '2px 0 0 0' }}>Printed on: {documentDateTime}</p>
         </div>
       </div>
@@ -509,14 +502,10 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   if (isBillReceiptOnly) {
     return (
       <div ref={ref} className="a4-receipt" style={{
-        width: '210mm',
+        width: '100%',
         maxWidth: '210mm',
-        minHeight: '148.5mm',
-        height: '148.5mm',
-        padding: showUploadedLetterhead ? '0 8mm 6mm 8mm' : '6mm 8mm 6mm 8mm',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-start',
+        minHeight: 'auto',
+        padding: showUploadedLetterhead ? '0 8mm 8mm 8mm' : '6mm 8mm 8mm 8mm',
         margin: '0 auto',
         backgroundColor: '#ffffff',
         color: '#000000',
@@ -560,16 +549,16 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flex: 1, paddingRight: '20px' }}>
               {resolvedLogo && (
                 <div style={{ flexShrink: 0 }}>
-                  <img 
-                    src={resolvedLogo} 
-                    crossOrigin="anonymous" 
-                    alt="Logo" 
-                    style={{ maxHeight: '68px', maxWidth: '68px', objectFit: 'contain', display: 'block' }} 
+                  <img
+                    src={resolvedLogo}
+                    crossOrigin="anonymous"
+                    alt="Logo"
+                    style={{ maxHeight: '75px', maxWidth: '75px', objectFit: 'contain', display: 'block' }}
                   />
                 </div>
               )}
               <div>
-                <h1 style={{ fontSize: '20px', fontWeight: '800', margin: '0', textTransform: 'uppercase', letterSpacing: '0.8px', color: '#111827' }}>
+                <h1 style={{ fontSize: '22px', fontWeight: '800', margin: '0', textTransform: 'uppercase', letterSpacing: '0.8px', color: '#111827' }}>
                   {hospital?.hospitalName || 'Hospital Name'}
                 </h1>
                 {hospital?.hospitalHeading && (
@@ -591,14 +580,14 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
                 </svg>
                 <div><strong>Address:</strong> {hospital?.address || 'Hospital Address'}</div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                 <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+                  <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" />
                 </svg>
                 <div><strong>Contact No:</strong> {formatHospitalPhoneNumbers(hospital)}</div>
               </div>
@@ -606,7 +595,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {(hospital?.emailAddress || hospital?.email) && (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
+                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
                   </svg>
                   <div><strong>Email ID:</strong> {hospital.emailAddress || hospital.email}</div>
                 </div>
@@ -615,7 +604,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               {hospital?.website && (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
                   </svg>
                   <div><strong>Website:</strong> {hospital.website}</div>
                 </div>
@@ -676,26 +665,14 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                   {patient.discountType === 'percent'
                     ? `${patient.discountValue || 0}% (₹${(patient.discountAmount || 0).toFixed(2)})`
                     : (patient.discountType === 'amount' && (patient.discountAmount || 0) > 0
-                        ? `₹${(patient.discountAmount || 0).toFixed(2)}`
-                        : '₹0.00')}
+                      ? `₹${(patient.discountAmount || 0).toFixed(2)}`
+                      : '₹0.00')}
                 </td>
                 <td style={{ padding: '4px 6px', border: '1px solid #000', textAlign: 'right', fontWeight: 'bold' }}>
                   ₹{netFee.toFixed(2)}
                 </td>
                 <td style={{ padding: '4px 6px', border: '1px solid #000', textAlign: 'center' }}>
-                  {(patient.paymentMode === 'Split' || patient.paymentMode === 'Split Payment') && (patient.splitPayments || (patient.mixedPayments && patient.mixedPayments.length > 0)) ? (
-                    <span>
-                      Split ({
-                        patient.mixedPayments && patient.mixedPayments.length > 0
-                          ? patient.mixedPayments.map(p => `${p.method}: ₹${p.amount}`).join(', ')
-                          : (patient.splitPayments?.mode1 && patient.splitPayments?.mode2
-                              ? `${patient.splitPayments.mode1}: ₹${patient.splitPayments.amount1 || 0}, ${patient.splitPayments.mode2}: ₹${patient.splitPayments.amount2 || 0}`
-                              : `Cash: ₹${patient.splitPayments.cash || 0}, UPI: ₹${patient.splitPayments.upi || 0}`)
-                      })
-                    </span>
-                  ) : (
-                    patient.paymentMode || 'Cash'
-                  )}
+                  {patient.paymentMode || 'Cash'}
                 </td>
               </tr>
             </tbody>
@@ -704,6 +681,20 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
 
         <div style={{ marginBottom: '8px', padding: '4px 6px', backgroundColor: '#f9f9f9', border: '1px solid #ccc', fontSize: '10.5px' }}>
           <strong>Amount in Words:</strong> {amountInWords(netFee)}
+        </div>
+
+        <div style={{
+          position: 'relative',
+          marginTop: '20px',
+          textAlign: 'center',
+          fontSize: '9px',
+          color: '#666',
+          borderTop: '1px solid #ccc',
+          paddingTop: '8px',
+          pageBreakInside: 'avoid'
+        }}>
+          <p style={{ margin: '0' }}>This is a computer-generated receipt. Thank you.</p>
+          <p style={{ margin: '2px 0 0 0' }}>Printed on: {documentDateTime}</p>
         </div>
       </div>
     );
@@ -715,8 +706,8 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const rawPulse = vitals.pulseRate ?? vitals.pulse ?? vitals.pr ?? vitals.pulse_rate;
   const pulseDisplay = isValidVitalVal(rawPulse)
     ? (String(rawPulse).toLowerCase().includes('beat') || String(rawPulse).toLowerCase().includes('bpm')
-        ? String(rawPulse).trim()
-        : `${String(rawPulse).trim()} beats/min`)
+      ? String(rawPulse).trim()
+      : `${String(rawPulse).trim()} beats/min`)
     : '-';
 
   const rawBp = vitals.bloodPressure ?? vitals.bp ?? vitals.blood_pressure;
@@ -725,22 +716,29 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const rawTemp = vitals.temperature ?? vitals.temp;
   const tempDisplay = isValidVitalVal(rawTemp)
     ? (String(rawTemp).includes('°') || String(rawTemp).toLowerCase().includes('f') || String(rawTemp).toLowerCase().includes('c')
-        ? String(rawTemp).trim()
-        : `${String(rawTemp).trim()} °F`)
+      ? String(rawTemp).trim()
+      : `${String(rawTemp).trim()} °F`)
     : '-';
 
   const rawRr = vitals.respiratoryRate ?? vitals.rr ?? vitals.respiratory_rate;
   const rrDisplay = isValidVitalVal(rawRr)
     ? (String(rawRr).toLowerCase().includes('breath')
-        ? String(rawRr).trim()
-        : `${String(rawRr).trim()} breaths/min`)
+      ? String(rawRr).trim()
+      : `${String(rawRr).trim()} breaths/min`)
     : '-';
 
   const rawSpo2 = vitals.spo2 ?? vitals.spO2 ?? vitals.oxygen;
   const spo2Display = isValidVitalVal(rawSpo2)
     ? (String(rawSpo2).includes('%')
-        ? String(rawSpo2).trim()
-        : `${String(rawSpo2).trim()}%`)
+      ? String(rawSpo2).trim()
+      : `${String(rawSpo2).trim()}%`)
+    : '-';
+
+  const rawRbs = vitals.rbs;
+  const rbsDisplay = isValidVitalVal(rawRbs)
+    ? (String(rawRbs).toLowerCase().includes('mg/dl')
+      ? String(rawRbs).trim()
+      : `${String(rawRbs).trim()} mg/dL`)
     : '-';
 
   const rawWt = vitals.weight ?? vitals.wt;
@@ -776,6 +774,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     { label: 'TEMP', value: tempDisplay },
     { label: 'RR', value: rrDisplay },
     { label: 'SPO2', value: spo2Display },
+    { label: 'RBS', value: rbsDisplay },
     { label: 'WT/HT', value: wtHtDisplay },
     { label: 'PALLOR', value: pallorDisplay },
     { label: 'EDEMA', value: edemaDisplay },
@@ -863,7 +862,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const validMedicines = (prescription?.medicines || []).filter(m => m && (m.medicine || m.medicineName));
   const isMultiPageCustomLetterhead = Boolean(isCustomLetterhead && isPrescriptionFormat && validMedicines.length > 6);
 
-  {/* ===================== MULTI-PAGE CUSTOM LETTERHEAD PRESCRIPTION ===================== */}
+  {/* ===================== MULTI-PAGE CUSTOM LETTERHEAD PRESCRIPTION ===================== */ }
   if (isMultiPageCustomLetterhead) {
     const page1Meds = validMedicines.slice(0, 6);
     const page2Meds = validMedicines.slice(6);
@@ -887,25 +886,42 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           pageBreakAfter: 'always',
           breakAfter: 'page'
         }}>
-          {/* Pre-printed stationery paper: No digital letterhead background */}
+          {/* Custom Letterhead Background - Page 1 */}
+          <div className="custom-letterhead-bg" style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+            zIndex: 0,
+            pointerEvents: 'none',
+            overflow: 'hidden'
+          }}>
+            <img
+              src={customLhUrl}
+              crossOrigin="anonymous"
+              alt="Hospital Custom Letterhead Page 1"
+              style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+            />
+          </div>
 
           {/* Writable Content Area - Page 1 */}
           <div className="custom-letterhead-content" style={{
             position: 'relative',
             zIndex: 1,
             width: '100%',
-            minHeight: '297mm',
+            minHeight: `calc(297mm - ${customHeaderHeight}mm - ${customFooterHeight}mm)`,
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
             boxSizing: 'border-box',
             paddingTop: `${customHeaderHeight}mm`,
-            paddingBottom: '8mm',
+            paddingBottom: `${customFooterHeight}mm`,
             paddingLeft: `${customLeftMargin}mm`,
             paddingRight: `${customRightMargin}mm`
           }}>
-            <div style={{ flex: '1 0 auto', width: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-              <div style={{ textAlign: 'center', marginBottom: '8px', borderBottom: '2.5px solid #000', paddingBottom: '4px', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
+            <div style={{ flex: '1 0 auto', width: '100%', boxSizing: 'border-box' }}>
+              <div style={{ textAlign: 'center', marginBottom: '8px', borderBottom: '2.5px solid #000', paddingBottom: '4px' }}>
                 <h2 style={{ fontSize: '15px', fontWeight: '900', margin: '0', textTransform: 'uppercase', letterSpacing: '1.5px', color: '#000' }}>
                   PRESCRIPTION
                 </h2>
@@ -959,13 +975,6 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr}
                         </p>
                       </div>
-                      {patient.rmoDoctorName && (
-                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
-                          </p>
-                        </div>
-                      )}
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
@@ -1055,10 +1064,10 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           ].join(' - ');
                           const medName = item.medicine || item.medicineName || '';
                           const dosageForm = item.dosageForm || item.dosage || 'Tablet';
-                          const durationStr = item.duration 
+                          const durationStr = item.duration
                             ? (typeof item.duration === 'number' || /^\d+$/.test(String(item.duration).trim())
-                                ? `${translateClinicalText(item.duration, activeLang)} days`
-                                : translateClinicalText(item.duration, activeLang))
+                              ? `${translateClinicalText(item.duration, activeLang)} days`
+                              : translateClinicalText(item.duration, activeLang))
                             : '-';
                           const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
@@ -1114,24 +1123,41 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
           position: 'relative',
           boxSizing: 'border-box'
         }}>
-          {/* Pre-printed stationery paper: No digital letterhead background */}
+          {/* Custom Letterhead Background - Page 2 */}
+          <div className="custom-letterhead-bg" style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+            zIndex: 0,
+            pointerEvents: 'none',
+            overflow: 'hidden'
+          }}>
+            <img
+              src={customLhUrl}
+              crossOrigin="anonymous"
+              alt="Hospital Custom Letterhead Page 2"
+              style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+            />
+          </div>
 
           {/* Writable Content Area - Page 2 */}
           <div className="custom-letterhead-content" style={{
             position: 'relative',
             zIndex: 1,
             width: '100%',
-            minHeight: '297mm',
+            minHeight: `calc(297mm - ${customHeaderHeight}mm - ${customFooterHeight}mm)`,
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
             boxSizing: 'border-box',
             paddingTop: `${customHeaderHeight}mm`,
-            paddingBottom: '8mm',
+            paddingBottom: `${customFooterHeight}mm`,
             paddingLeft: `${customLeftMargin}mm`,
             paddingRight: `${customRightMargin}mm`
           }}>
-            <div style={{ flex: '1 0 auto', width: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ flex: '1 0 auto', width: '100%', boxSizing: 'border-box' }}>
               {/* Continuation Banner */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #000', paddingBottom: '4px', marginBottom: '10px', fontSize: '10.5px' }}>
                 <span style={{ fontWeight: '900', textTransform: 'uppercase', letterSpacing: '1px' }}>
@@ -1175,10 +1201,10 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       ].join(' - ');
                       const medName = item.medicine || item.medicineName || '';
                       const dosageForm = item.dosageForm || item.dosage || 'Tablet';
-                      const durationStr = item.duration 
+                      const durationStr = item.duration
                         ? (typeof item.duration === 'number' || /^\d+$/.test(String(item.duration).trim())
-                            ? `${translateClinicalText(item.duration, activeLang)} days`
-                            : translateClinicalText(item.duration, activeLang))
+                          ? `${translateClinicalText(item.duration, activeLang)} days`
+                          : translateClinicalText(item.duration, activeLang))
                         : '-';
                       const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
@@ -1249,7 +1275,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               </div>
             </div>
 
-            {/* Footer at bottom of Page 2 */}
+            {/* Generated Document Information at bottom of Page 2 */}
             <div style={{
               marginTop: 'auto',
               paddingTop: '6px',
@@ -1271,7 +1297,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     );
   }
 
-  {/* ===================== STANDARD SINGLE-PAGE PRINT CONTAINER ===================== */}
+  {/* ===================== STANDARD SINGLE-PAGE PRINT CONTAINER ===================== */ }
   return (
     <div ref={ref} className={`a4-receipt ${isCustomLetterhead ? 'custom-letterhead-page' : ''}`} style={{
       width: '100%',
@@ -1288,27 +1314,49 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
       position: 'relative',
       boxSizing: 'border-box'
     }}>
-      {/* Pre-printed stationery paper: No digital letterhead background */}
+      {/* Custom Full-Page Hospital Letterhead Background */}
+      {isCustomLetterhead && (
+        <div className="custom-letterhead-bg" style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          zIndex: 0,
+          pointerEvents: 'none',
+          overflow: 'hidden'
+        }}>
+          <img
+            src={customLhUrl}
+            crossOrigin="anonymous"
+            alt="Hospital Custom Letterhead"
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'fill',
+              display: 'block'
+            }}
+          />
+        </div>
+      )}
 
       {/* Writable Content Area */}
       <div className="custom-letterhead-content" style={{
         position: 'relative',
         zIndex: 1,
         width: '100%',
-        minHeight: isCustomLetterhead ? '297mm' : (isPatientSlipOnly || isPrescriptionFormat ? '280mm' : 'auto'),
+        minHeight: isCustomLetterhead ? `calc(297mm - ${customHeaderHeight}mm - ${customFooterHeight}mm)` : (isPatientSlipOnly ? '265mm' : 'auto'),
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'flex-start',
+        justifyContent: 'space-between',
         boxSizing: 'border-box',
         paddingTop: isCustomLetterhead ? `${customHeaderHeight}mm` : 0,
-        paddingBottom: isCustomLetterhead ? '8mm' : 0,
+        paddingBottom: isCustomLetterhead ? `${customFooterHeight}mm` : 0,
         paddingLeft: isCustomLetterhead ? `${customLeftMargin}mm` : 0,
         paddingRight: isCustomLetterhead ? `${customRightMargin}mm` : 0
       }}>
         <div style={{ flex: '1 0 auto', width: '100%', boxSizing: 'border-box' }}>
-          {!isCustomLetterhead && (
-          <div style={{ visibility: isReusingPaper ? 'hidden' : 'visible' }}>
-            {showUploadedLetterhead ? (
+          {!isCustomLetterhead && (showUploadedLetterhead ? (
             <div style={{
               width: 'calc(100% + 20mm)',
               marginLeft: '-10mm',
@@ -1376,14 +1424,14 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
                   </svg>
                   <div><strong>Address:</strong> {hospital?.address || 'Hospital Address'}</div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                   <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+                    <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" />
                   </svg>
                   <div><strong>Contact No:</strong> {formatHospitalPhoneNumbers(hospital)}</div>
                 </div>
@@ -1391,7 +1439,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 {(hospital?.emailAddress || hospital?.email) && (
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                     <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/>
+                      <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
                     </svg>
                     <div><strong>Email ID:</strong> {hospital.emailAddress || hospital.email}</div>
                   </div>
@@ -1400,19 +1448,17 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 {hospital?.website && (
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                     <svg style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px', color: '#ea580c' }} viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
                     </svg>
                     <div><strong>Website:</strong> {hospital.website}</div>
                   </div>
                 )}
               </div>
             </div>
-          )}
-          </div>
-        )}
+          ))}
 
           {/* Document Title Header */}
-          <div style={{ textAlign: 'center', marginBottom: '8px', borderBottom: '2.5px solid #000', paddingBottom: '4px', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
+          <div style={{ textAlign: 'center', marginBottom: '8px', borderBottom: '2.5px solid #000', paddingBottom: '4px' }}>
             <h2 style={{ fontSize: '15px', fontWeight: '900', margin: '0', textTransform: 'uppercase', letterSpacing: '1.5px', color: '#000' }}>
               {documentTitle}
             </h2>
@@ -1423,7 +1469,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             <>
               {/* TWO-COLUMN PRESCRIPTION ARCHITECTURE: Patient Info, Clinical Details & Vitals */}
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
-                {/* LEFT COLUMN: Patient Info & Clinical Details */}
+                {/* LEFT COLUMN: Clinical Content & Medicines */}
                 <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
                   {/* 1. Patient Information & Appointment Details */}
                   <div style={{
@@ -1470,13 +1516,6 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                           <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
                         </p>
                       </div>
-                      {patient.rmoDoctorName && (
-                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
-                          </p>
-                        </div>
-                      )}
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
                           <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
@@ -1516,7 +1555,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                     </div>
                   )}
 
-                  {/* 3. Advice for the Patient */}
+                  {/* 4. Advice for the Patient */}
                   {prescription?.patientAdvice && printOptions.printPatientAdvice !== false && (
                     <div style={{ marginBottom: '6px' }}>
                       <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Advice for the Patient:</p>
@@ -1524,7 +1563,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                     </div>
                   )}
 
-                  {/* 4. Lab Investigations & Reports */}
+                  {/* 5. Lab Investigations & Reports */}
                   {prescription?.tests && prescription.tests.length > 0 && printOptions.printLabTests !== false && (
                     <div style={{ marginBottom: '6px' }}>
                       <p style={{ fontWeight: 'bold', margin: '0 0 2px 0', fontSize: '10.5px', color: '#000' }}>Lab Investigations & Reports:</p>
@@ -1533,26 +1572,16 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       </p>
                     </div>
                   )}
-                </div>
 
-                {/* RIGHT COLUMN: Vitals Section Aligned with Clinical Content */}
-                {printOptions.printVitals !== false && (
-                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box', visibility: isReusingPaper ? 'hidden' : 'visible' }}>
-                    {renderVitalsTable(true)}
-                  </div>
-                )}
-              </div>
-
-              {/* FULL-WIDTH MEDICINES & ADDITIONAL CLINICAL SECTIONS */}
-                  {/* 5. Medicines Table */}
+                  {/* 6. Medicines Table */}
                   {prescription?.medicines && prescription.medicines.filter(m => m && (m.medicine || m.medicineName)).length > 0 && (
                     <div style={{ marginBottom: '10px', width: '100%', boxSizing: 'border-box' }}>
                       <p style={{ fontWeight: 'bold', margin: '0 0 6px 0', fontSize: '10.5px', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', color: '#000' }}>
                         {t(activeLang, 'medicines')}:
                       </p>
                       <table style={{
-                width: '100%',
-                tableLayout: 'fixed',
+                        width: '100%',
+                        tableLayout: 'fixed',
                         borderCollapse: 'collapse',
                         fontSize: '10px',
                         lineHeight: '1.45',
@@ -1587,10 +1616,10 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                             ].join(' - ');
                             const medName = item.medicine || item.medicineName || '';
                             const dosageForm = item.dosageForm || item.dosage || 'Tablet';
-                            const durationStr = item.duration 
+                            const durationStr = item.duration
                               ? (typeof item.duration === 'number' || /^\d+$/.test(String(item.duration).trim())
-                                  ? `${translateClinicalText(item.duration, activeLang)} days`
-                                  : translateClinicalText(item.duration, activeLang))
+                                ? `${translateClinicalText(item.duration, activeLang)} days`
+                                : translateClinicalText(item.duration, activeLang))
                               : '-';
                             const remarksStr = translateClinicalText(item.remarks || item.instruction || '-', activeLang);
 
@@ -1615,7 +1644,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                     </div>
                   )}
 
-                  
+
                   {/* 6. Symptoms */}
                   {prescription?.symptoms && prescription.symptoms.length > 0 && (
                     <div style={{ marginBottom: '6px', width: '100%', boxSizing: 'border-box' }}>
@@ -1659,199 +1688,189 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                     </div>
                   )}
 
-              {/* Doctor's Signature - Anchored on Right Bottom */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto', marginBottom: '14px', paddingRight: '12px', boxSizing: 'border-box' }}>
-                <div style={{ textAlign: 'center', minWidth: '170px', borderTop: '1.5px solid #000', paddingTop: '4px' }}>
-                  <strong style={{ fontSize: '11px', color: '#000' }}>Doctor's Signature</strong>
+                  {/* Doctor's Signature - Anchored on Right Bottom */}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto', marginBottom: '14px', paddingRight: '12px', boxSizing: 'border-box' }}>
+                    <div style={{ textAlign: 'center', minWidth: '170px', borderTop: '1.5px solid #000', paddingTop: '4px' }}>
+                      <strong style={{ fontSize: '11px', color: '#000' }}>Doctor's Signature</strong>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              {/* Keep comment for test compatibility */}
-              {/* FULL-WIDTH MEDICINES SECTION */}
-            </>
-          ) : (
-            /* NON-PRESCRIPTION LAYOUT (e.g. Patient Slip / Bill Receipt) */
-            <>
-              {/* TWO-COLUMN ARCHITECTURE FOR PATIENT SLIP */}
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
-                <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
-                  <div style={{ marginBottom: '8px', padding: '6px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
-                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', textDecoration: 'underline' }}>
-                      {t(activeLang, 'patientInfo')} & Appointment Details
-                    </p>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
-                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Patient Name:</strong> {patient.patientName}
-                        </p>
+                    {/* RIGHT COLUMN: Vitals Section Aligned with Clinical Content */}
+                    {printOptions.printVitals !== false && (
+                      <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
+                        {renderVitalsTable(true)}
                       </div>
-                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>UHID:</strong> {patient.uhid}
+                    )}
+                  </div>
+
+                  {/* Keep comment for test compatibility */}
+                  {/* FULL-WIDTH MEDICINES SECTION */}
+                </>
+                ) : (
+                /* NON-PRESCRIPTION LAYOUT (e.g. Patient Slip / Bill Receipt) */
+                <>
+                  {/* TWO-COLUMN ARCHITECTURE FOR PATIENT SLIP */}
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
+                    <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
+                      <div style={{ marginBottom: '8px', padding: '6px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
+                        <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', textDecoration: 'underline' }}>
+                          {t(activeLang, 'patientInfo')} & Appointment Details
                         </p>
-                      </div>
-                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
-                        </p>
-                      </div>
-                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Mobile Number:</strong> {patient.mobile}
-                        </p>
-                      </div>
-                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
-                        </p>
-                      </div>
-                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
-                        </p>
-                      </div>
-                      {patient.rmoDoctorName && (
-                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>RMO Doctor:</strong> {/^dr\.?/i.test(patient.rmoDoctorName.trim()) ? patient.rmoDoctorName.trim() : `Dr. ${patient.rmoDoctorName.trim()}`}
-                          </p>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Patient Name:</strong> {patient.patientName}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>UHID:</strong> {patient.uhid}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Mobile Number:</strong> {patient.mobile}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
+                            </p>
+                          </div>
+                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                              <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
+                              {patient.appointmentNumber ? ` | Token #${patient.appointmentNumber}` : ''}
+                            </p>
+                          </div>
+                          {isPatientSlipOnly && (
+                            <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                                <strong>Consultation Fee:</strong> ₹{Number(netFee).toFixed(2)} ({patient.paymentStatus || 'Paid'})
+                              </p>
+                            </div>
+                          )}
+                          {isPatientSlipOnly && patient.billNumber && (
+                            <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                                <strong>Receipt No:</strong> {patient.billNumber}
+                              </p>
+                            </div>
+                          )}
+                          {patient.address && (
+                            <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
+                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                                <strong>Address:</strong> {patient.address}
+                              </p>
+                            </div>
+                          )}
                         </div>
-                      )}
-                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
-                        </p>
                       </div>
-                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
-                          {patient.appointmentNumber ? ` | Token #${patient.appointmentNumber}` : ''}
-                        </p>
-                      </div>
-                      {isPatientSlipOnly && (
-                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>Consultation Fee:</strong> ₹{Number(netFee).toFixed(2)} ({patient.paymentStatus || 'Paid'})
-                          </p>
-                        </div>
-                      )}
-                      {isPatientSlipOnly && patient.billNumber && (
-                        <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>Receipt No:</strong> {patient.billNumber}
-                          </p>
-                        </div>
-                      )}
-                      {patient.address && (
-                        <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
-                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                            <strong>Address:</strong> {patient.address}
-                          </p>
+
+                      {!prescription && !isPatientSlipOnly && (
+                        <div style={{ marginBottom: '18px', padding: '10px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                            <p style={{ fontWeight: 'bold', margin: '0', fontSize: '12px', textDecoration: 'underline' }}>
+                              OPD Fee & Payment Summary
+                            </p>
+                            {patient.billNumber && (
+                              <p style={{ margin: '0', fontSize: '11px', fontWeight: 'bold' }}>
+                                Receipt No: {patient.billNumber}
+                              </p>
+                            )}
+                          </div>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', border: '1px solid #000' }}>
+                            <thead>
+                              <tr style={{ backgroundColor: '#f0f0f0' }}>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'left' }}>Description</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Gross Fee</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Discount</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Net Amount</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Payment Mode</th>
+                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000' }}>
+                                  OPD Consultation Fee - {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
+                                </td>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
+                                  ₹{grossFee.toFixed(2)}
+                                </td>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
+                                  {patient.discountType === 'percent'
+                                    ? `${patient.discountValue || 0}% (₹${(patient.discountAmount || 0).toFixed(2)})`
+                                    : (patient.discountType === 'amount' && (patient.discountAmount || 0) > 0
+                                      ? `₹${(patient.discountAmount || 0).toFixed(2)}`
+                                      : '₹0.00')}
+                                </td>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right', fontWeight: 'bold' }}>
+                                  ₹{netFee.toFixed(2)}
+                                </td>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>
+                                  {patient.paymentMode || 'Cash'}
+                                </td>
+                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: patient.paymentStatus === 'Not Paid' ? '#dc2626' : '#16a34a' }}>
+                                  {patient.paymentStatus || 'Paid'}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
                         </div>
                       )}
                     </div>
-                  </div>
 
-                  {!prescription && !isPatientSlipOnly && (
-                    <div style={{ marginBottom: '18px', padding: '10px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <p style={{ fontWeight: 'bold', margin: '0', fontSize: '12px', textDecoration: 'underline' }}>
-                          OPD Fee & Payment Summary
-                        </p>
-                        {patient.billNumber && (
-                          <p style={{ margin: '0', fontSize: '11px', fontWeight: 'bold' }}>
-                            Receipt No: {patient.billNumber}
-                          </p>
-                        )}
+                    {/* Right: Vitals table for OPD Patient Slip */}
+                    {printOptions.printVitals !== false && (
+                      <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
+                        {renderVitalsTable(true)}
                       </div>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', border: '1px solid #000' }}>
-                        <thead>
-                          <tr style={{ backgroundColor: '#f0f0f0' }}>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'left' }}>Description</th>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Gross Fee</th>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Discount</th>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Net Amount</th>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Payment Mode</th>
-                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000' }}>
-                              OPD Consultation Fee - {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
-                            </td>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
-                              ₹{grossFee.toFixed(2)}
-                            </td>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
-                              {patient.discountType === 'percent'
-                                ? `${patient.discountValue || 0}% (₹${(patient.discountAmount || 0).toFixed(2)})`
-                                : (patient.discountType === 'amount' && (patient.discountAmount || 0) > 0
-                                    ? `₹${(patient.discountAmount || 0).toFixed(2)}`
-                                    : '₹0.00')}
-                            </td>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right', fontWeight: 'bold' }}>
-                              ₹{netFee.toFixed(2)}
-                            </td>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>
-                              {(patient.paymentMode === 'Split' || patient.paymentMode === 'Split Payment') && (patient.splitPayments || (patient.mixedPayments && patient.mixedPayments.length > 0)) ? (
-                                <span>
-                                  Split ({
-                                    patient.mixedPayments && patient.mixedPayments.length > 0
-                                      ? patient.mixedPayments.map(p => `${p.method}: ₹${p.amount}`).join(', ')
-                                      : (patient.splitPayments?.mode1 && patient.splitPayments?.mode2
-                                          ? `${patient.splitPayments.mode1}: ₹${patient.splitPayments.amount1 || 0}, ${patient.splitPayments.mode2}: ₹${patient.splitPayments.amount2 || 0}`
-                                          : `Cash: ₹${patient.splitPayments.cash || 0}, UPI: ₹${patient.splitPayments.upi || 0}`)
-                                  })
-                                </span>
-                              ) : (
-                                patient.paymentMode || 'Cash'
-                              )}
-                            </td>
-                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: patient.paymentStatus === 'Not Paid' ? '#dc2626' : '#16a34a' }}>
-                              {patient.paymentStatus || 'Paid'}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right: Vitals table for OPD Patient Slip */}
-                {printOptions.printVitals !== false && (
-                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
-                    {renderVitalsTable(true)}
+                    )}
                   </div>
-                )}
-              </div>
-            </>
+                </>
           )}
-        </div>
+              </div>
 
-        {/* Hospital Settings Footer - Only on Reception Slip (not Doctor Prescription) */}
-        {footerDeclaration && isPatientSlipOnly && (
-          <div style={{
-            marginTop: 'auto',
-            paddingTop: '6px',
-            borderTop: '1px solid #000',
-            textAlign: 'center',
-            fontSize: '9.5px',
-            fontWeight: 'bold',
-            color: '#000000',
-            lineHeight: '1.35',
-            pageBreakInside: 'avoid',
-            width: '100%',
-            boxSizing: 'border-box'
-          }}>
-            <p style={{ margin: '0', whiteSpace: 'pre-line', fontWeight: 'bold', color: '#000000' }}>{footerDeclaration}</p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+              {/* Hospital Settings Footer - Only on Reception Slip (not Doctor Prescription) */}
+              {footerDeclaration && isPatientSlipOnly && (
+                <div style={{
+                  marginTop: 'auto',
+                  paddingTop: '6px',
+                  borderTop: '1px solid #000',
+                  textAlign: 'center',
+                  fontSize: '9.5px',
+                  fontWeight: 'bold',
+                  color: '#000000',
+                  lineHeight: '1.35',
+                  pageBreakInside: 'avoid',
+                  width: '100%',
+                  boxSizing: 'border-box'
+                }}>
+                  <p style={{ margin: '0', whiteSpace: 'pre-line', fontWeight: 'bold', color: '#000000' }}>{footerDeclaration}</p>
+                </div>
+              )}
+            </div>
+        </div>
+        );
 });
 
-PatientReceipt.displayName = 'PatientReceipt';
+        PatientReceipt.displayName = 'PatientReceipt';
 
-export default PatientReceipt;
+        export default PatientReceipt;

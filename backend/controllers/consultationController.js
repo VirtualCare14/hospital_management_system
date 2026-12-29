@@ -70,7 +70,8 @@ const sanitizeVitals = (vitals) => {
     pulse: parseNumber(vitals.pulseRate ?? vitals.pulse ?? vitals.pr),
     perAbdomen: vitals.perAbdomen !== undefined && vitals.perAbdomen !== null ? String(vitals.perAbdomen).trim() : (vitals.pa !== undefined && vitals.pa !== null ? String(vitals.pa).trim() : undefined),
     bilateralChest: vitals.bilateralChest !== undefined && vitals.bilateralChest !== null ? String(vitals.bilateralChest).trim() : undefined,
-    spo2: parseNumber(vitals.spo2)
+    spo2: parseNumber(vitals.spo2),
+    rbs: parseNumber(vitals.rbs)
   };
 };
 

@@ -333,6 +333,7 @@ const ConsultationPage = () => {
             perAbdomen: primaryVitals.perAbdomen || primaryVitals.pa || fallbackVitals.perAbdomen || fallbackVitals.pa || '',
             bilateralChest: primaryVitals.bilateralChest || fallbackVitals.bilateralChest || '',
             spo2: primaryVitals.spo2 ?? fallbackVitals.spo2 ?? '',
+            rbs: primaryVitals.rbs ?? fallbackVitals.rbs ?? '',
             sendToLab: !isEditingPrescription
           });
         }
@@ -648,7 +649,8 @@ const ConsultationPage = () => {
       pulseRate: formVitals.pulseRate ?? patient?.demographics?.pulseRate ?? patient?.demographics?.pulse ?? patient?.demographics?.pr ?? previousConsultation?.vitals?.pulseRate ?? previousConsultation?.vitals?.pulse,
       perAbdomen: formVitals.perAbdomen || patient?.demographics?.perAbdomen || patient?.demographics?.pa || previousConsultation?.vitals?.perAbdomen,
       bilateralChest: formVitals.bilateralChest || patient?.demographics?.bilateralChest || previousConsultation?.vitals?.bilateralChest,
-      spo2: formVitals.spo2 ?? patient?.demographics?.spo2 ?? previousConsultation?.vitals?.spo2
+      spo2: formVitals.spo2 ?? patient?.demographics?.spo2 ?? previousConsultation?.vitals?.spo2,
+      rbs: formVitals.rbs ?? patient?.demographics?.rbs ?? previousConsultation?.vitals?.rbs
     };
 
     const mergedSymptoms = [
@@ -710,7 +712,8 @@ const ConsultationPage = () => {
       pulseRate: formVitals.pulseRate ?? patient?.demographics?.pulseRate ?? patient?.demographics?.pulse ?? patient?.demographics?.pr ?? previousConsultation?.vitals?.pulseRate ?? previousConsultation?.vitals?.pulse,
       perAbdomen: formVitals.perAbdomen || patient?.demographics?.perAbdomen || patient?.demographics?.pa || previousConsultation?.vitals?.perAbdomen,
       bilateralChest: formVitals.bilateralChest || patient?.demographics?.bilateralChest || previousConsultation?.vitals?.bilateralChest,
-      spo2: formVitals.spo2 ?? patient?.demographics?.spo2 ?? previousConsultation?.vitals?.spo2
+      spo2: formVitals.spo2 ?? patient?.demographics?.spo2 ?? previousConsultation?.vitals?.spo2,
+      rbs: formVitals.rbs ?? patient?.demographics?.rbs ?? previousConsultation?.vitals?.rbs
     };
 
     return {
@@ -945,7 +948,8 @@ const ConsultationPage = () => {
         pulse: data.pulseRate ?? previousConsultation?.vitals?.pulseRate ?? previousConsultation?.vitals?.pulse,
         perAbdomen: data.perAbdomen || previousConsultation?.vitals?.perAbdomen,
         bilateralChest: data.bilateralChest || previousConsultation?.vitals?.bilateralChest,
-        spo2: data.spo2 ?? previousConsultation?.vitals?.spo2
+        spo2: data.spo2 ?? previousConsultation?.vitals?.spo2,
+        rbs: data.rbs ?? previousConsultation?.vitals?.rbs
       };
 
       const mergedTests = [
@@ -1086,7 +1090,8 @@ const ConsultationPage = () => {
         pulse: formValues.pulseRate ?? previousConsultation?.vitals?.pulseRate ?? previousConsultation?.vitals?.pulse,
         perAbdomen: formValues.perAbdomen || previousConsultation?.vitals?.perAbdomen,
         bilateralChest: formValues.bilateralChest || previousConsultation?.vitals?.bilateralChest,
-        spo2: formValues.spo2 ?? previousConsultation?.vitals?.spo2
+        spo2: formValues.spo2 ?? previousConsultation?.vitals?.spo2,
+        rbs: formValues.rbs ?? previousConsultation?.vitals?.rbs
       };
 
       const mergedTests = [
@@ -2340,6 +2345,15 @@ const ConsultationPage = () => {
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-gray-50 pb-1">
+                  <span className="text-gray-600">RBS:</span>
+                  <span className="text-sm sm:text-base font-black text-gray-950">
+                    {(() => {
+                      const val = watch('rbs') ?? patient?.demographics?.rbs ?? previousConsultation?.vitals?.rbs;
+                      return (val !== undefined && val !== null && val !== '') ? `${val} mg/dL` : '-';
+                    })()}
+                  </span>
+                </div>
+                <div className="flex justify-between border-b border-gray-50 pb-1">
                   <span className="text-gray-600">BMI:</span>
                   <span className="text-sm sm:text-base font-black text-gray-950">{watch('bmi') || patient?.demographics?.bmi || previousConsultation?.vitals?.bmi || '-'}</span>
                 </div>
@@ -2666,6 +2680,17 @@ const ConsultationPage = () => {
                   onKeyDown={handleNumericIntegerKeyDown}
                 />
                 {errors.spo2 && <p className="text-[11px] font-bold text-red-600 mt-0.5">{errors.spo2.message}</p>}
+              </div>
+              <div>
+                <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">RBS (mg/dL)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  className="input w-full text-sm font-bold text-gray-900 border-gray-300"
+                  placeholder="e.g. 110"
+                  {...register('rbs')}
+                />
               </div>
               <div>
                 <label className="text-xs sm:text-sm font-extrabold text-gray-800 block mb-1">BMI</label>

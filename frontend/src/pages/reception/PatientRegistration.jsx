@@ -2250,6 +2250,21 @@ const PatientRegistration = () => {
                   </span>
                 </Field>
 
+                <Field label="RBS (mg/dL)" icon={Activity}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="input h-11 pl-11 pr-16 text-base font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                    placeholder="110"
+                    autoComplete="off"
+                    {...register('rbs')}
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none select-none">
+                    mg/dL
+                  </span>
+                </Field>
+
                 <Field label="CVS" icon={Stethoscope}>
                   <input
                     type="text"
