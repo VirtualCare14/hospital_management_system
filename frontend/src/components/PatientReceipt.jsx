@@ -237,6 +237,11 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
     }
   }
 
+  const customFooterDeclaration = (hospital?.invoiceFooterMessage && String(hospital.invoiceFooterMessage).trim().length > 0)
+    ? String(hospital.invoiceFooterMessage).trim()
+    : null;
+  const footerDeclaration = customFooterDeclaration;
+
   const grossFee = patient.opdFee !== undefined ? patient.opdFee : (patient.doctorId?.opdFees || 0);
   const netFee = patient.netOpdFee !== undefined ? patient.netOpdFee : grossFee;
   const rawDoctorName = patient.doctorName || patient.visitingDoctorName || patient.doctorId?.doctorName || patient.doctorId?.username || (typeof patient.doctorId === 'string' ? patient.doctorId : '-');
@@ -1696,181 +1701,181 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                   </div>
                 </div>
 
-                    {/* RIGHT COLUMN: Vitals Section Aligned with Clinical Content */}
-                    {printOptions.printVitals !== false && (
-                      <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
-                        {renderVitalsTable(true)}
-                      </div>
-                    )}
+                {/* RIGHT COLUMN: Vitals Section Aligned with Clinical Content */}
+                {printOptions.printVitals !== false && (
+                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
+                    {renderVitalsTable(true)}
                   </div>
+                )}
+              </div>
 
-                  {/* Keep comment for test compatibility */}
-                  {/* FULL-WIDTH MEDICINES SECTION */}
-                </>
-                ) : (
-                /* NON-PRESCRIPTION LAYOUT (e.g. Patient Slip / Bill Receipt) */
-                <>
-                  {/* TWO-COLUMN ARCHITECTURE FOR PATIENT SLIP */}
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
-                    <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
-                      <div style={{ marginBottom: '8px', padding: '6px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
-                        <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', textDecoration: 'underline' }}>
-                          {t(activeLang, 'patientInfo')} & Appointment Details
+              {/* Keep comment for test compatibility */}
+              {/* FULL-WIDTH MEDICINES SECTION */}
+            </>
+          ) : (
+            /* NON-PRESCRIPTION LAYOUT (e.g. Patient Slip / Bill Receipt) */
+            <>
+              {/* TWO-COLUMN ARCHITECTURE FOR PATIENT SLIP */}
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', width: '100%', marginBottom: '8px', boxSizing: 'border-box' }}>
+                <div style={{ flex: '1 1 0%', minWidth: 0, boxSizing: 'border-box' }}>
+                  <div style={{ marginBottom: '8px', padding: '6px 8px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
+                    <p style={{ fontWeight: 'bold', margin: '0 0 4px 0', fontSize: '11px', textDecoration: 'underline' }}>
+                      {t(activeLang, 'patientInfo')} & Appointment Details
+                    </p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Patient Name:</strong> {patient.patientName}
                         </p>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: '2px' }}>
-                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Patient Name:</strong> {patient.patientName}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>UHID:</strong> {patient.uhid}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Mobile Number:</strong> {patient.mobile}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
-                            </p>
-                          </div>
-                          <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                            <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                              <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
-                              {patient.appointmentNumber ? ` | Token #${patient.appointmentNumber}` : ''}
-                            </p>
-                          </div>
-                          {isPatientSlipOnly && (
-                            <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
-                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                                <strong>Consultation Fee:</strong> ₹{Number(netFee).toFixed(2)} ({patient.paymentStatus || 'Paid'})
-                              </p>
-                            </div>
-                          )}
-                          {isPatientSlipOnly && patient.billNumber && (
-                            <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
-                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                                <strong>Receipt No:</strong> {patient.billNumber}
-                              </p>
-                            </div>
-                          )}
-                          {patient.address && (
-                            <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
-                              <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                                <strong>Address:</strong> {patient.address}
-                              </p>
-                            </div>
-                          )}
-                        </div>
                       </div>
-
-                      {!prescription && !isPatientSlipOnly && (
-                        <div style={{ marginBottom: '18px', padding: '10px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                            <p style={{ fontWeight: 'bold', margin: '0', fontSize: '12px', textDecoration: 'underline' }}>
-                              OPD Fee & Payment Summary
-                            </p>
-                            {patient.billNumber && (
-                              <p style={{ margin: '0', fontSize: '11px', fontWeight: 'bold' }}>
-                                Receipt No: {patient.billNumber}
-                              </p>
-                            )}
-                          </div>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', border: '1px solid #000' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#f0f0f0' }}>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'left' }}>Description</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Gross Fee</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Discount</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Net Amount</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Payment Mode</th>
-                                <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Status</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000' }}>
-                                  OPD Consultation Fee - {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
-                                </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
-                                  ₹{grossFee.toFixed(2)}
-                                </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
-                                  {patient.discountType === 'percent'
-                                    ? `${patient.discountValue || 0}% (₹${(patient.discountAmount || 0).toFixed(2)})`
-                                    : (patient.discountType === 'amount' && (patient.discountAmount || 0) > 0
-                                      ? `₹${(patient.discountAmount || 0).toFixed(2)}`
-                                      : '₹0.00')}
-                                </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right', fontWeight: 'bold' }}>
-                                  ₹{netFee.toFixed(2)}
-                                </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>
-                                  {patient.paymentMode || 'Cash'}
-                                </td>
-                                <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: patient.paymentStatus === 'Not Paid' ? '#dc2626' : '#16a34a' }}>
-                                  {patient.paymentStatus || 'Paid'}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>UHID:</strong> {patient.uhid}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Mobile Number:</strong> {patient.mobile}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Department / Speciality:</strong> {patient.department || '-'}{patient.speciality && !patient.department?.toLowerCase().includes(patient.speciality.toLowerCase()) ? ` - ${patient.speciality}` : ''}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>{isVisiting ? 'Visiting Specialist:' : 'Doctor Name:'}</strong> {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Appointment Date & Time:</strong> {formatDate(patient.appointmentDate)} {patient.slot ? `(${patient.slot})` : ''}
+                        </p>
+                      </div>
+                      <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                        <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                          <strong>Registration Number:</strong> {patient.registrationNumber || '-'}
+                          {patient.appointmentNumber ? ` | Token #${patient.appointmentNumber}` : ''}
+                        </p>
+                      </div>
+                      {isPatientSlipOnly && (
+                        <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>Consultation Fee:</strong> ₹{Number(netFee).toFixed(2)} ({patient.paymentStatus || 'Paid'})
+                          </p>
+                        </div>
+                      )}
+                      {isPatientSlipOnly && patient.billNumber && (
+                        <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>Receipt No:</strong> {patient.billNumber}
+                          </p>
+                        </div>
+                      )}
+                      {patient.address && (
+                        <div style={{ width: '100%', padding: '1.5px 0 1.5px 0', boxSizing: 'border-box' }}>
+                          <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
+                            <strong>Address:</strong> {patient.address}
+                          </p>
                         </div>
                       )}
                     </div>
-
-                    {/* Right: Vitals table for OPD Patient Slip */}
-                    {printOptions.printVitals !== false && (
-                      <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
-                        {renderVitalsTable(true)}
-                      </div>
-                    )}
                   </div>
-                </>
-          )}
-              </div>
 
-              {/* Hospital Settings Footer - Only on Reception Slip (not Doctor Prescription) */}
-              {footerDeclaration && isPatientSlipOnly && (
-                <div style={{
-                  marginTop: 'auto',
-                  paddingTop: '6px',
-                  borderTop: '1px solid #000',
-                  textAlign: 'center',
-                  fontSize: '9.5px',
-                  fontWeight: 'bold',
-                  color: '#000000',
-                  lineHeight: '1.35',
-                  pageBreakInside: 'avoid',
-                  width: '100%',
-                  boxSizing: 'border-box'
-                }}>
-                  <p style={{ margin: '0', whiteSpace: 'pre-line', fontWeight: 'bold', color: '#000000' }}>{footerDeclaration}</p>
+                  {!prescription && !isPatientSlipOnly && (
+                    <div style={{ marginBottom: '18px', padding: '10px', border: '1px solid #000', borderRadius: '2px', backgroundColor: '#fff' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <p style={{ fontWeight: 'bold', margin: '0', fontSize: '12px', textDecoration: 'underline' }}>
+                          OPD Fee & Payment Summary
+                        </p>
+                        {patient.billNumber && (
+                          <p style={{ margin: '0', fontSize: '11px', fontWeight: 'bold' }}>
+                            Receipt No: {patient.billNumber}
+                          </p>
+                        )}
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', border: '1px solid #000' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f0f0f0' }}>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'left' }}>Description</th>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Gross Fee</th>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Discount</th>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>Net Amount</th>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Payment Mode</th>
+                            <th style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000' }}>
+                              OPD Consultation Fee - {doctorNameStr} {isVisiting ? '(Visiting Specialist)' : ''}
+                            </td>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
+                              ₹{grossFee.toFixed(2)}
+                            </td>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right' }}>
+                              {patient.discountType === 'percent'
+                                ? `${patient.discountValue || 0}% (₹${(patient.discountAmount || 0).toFixed(2)})`
+                                : (patient.discountType === 'amount' && (patient.discountAmount || 0) > 0
+                                  ? `₹${(patient.discountAmount || 0).toFixed(2)}`
+                                  : '₹0.00')}
+                            </td>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'right', fontWeight: 'bold' }}>
+                              ₹{netFee.toFixed(2)}
+                            </td>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center' }}>
+                              {patient.paymentMode || 'Cash'}
+                            </td>
+                            <td style={{ padding: '6px 8px', border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', color: patient.paymentStatus === 'Not Paid' ? '#dc2626' : '#16a34a' }}>
+                              {patient.paymentStatus || 'Paid'}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {/* Right: Vitals table for OPD Patient Slip */}
+                {printOptions.printVitals !== false && (
+                  <div style={{ width: '190px', flexShrink: 0, boxSizing: 'border-box' }}>
+                    {renderVitalsTable(true)}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
-        );
+
+        {/* Hospital Settings Footer - Only on Reception Slip (not Doctor Prescription) */}
+        {footerDeclaration && isPatientSlipOnly && (
+          <div style={{
+            marginTop: 'auto',
+            paddingTop: '6px',
+            borderTop: '1px solid #000',
+            textAlign: 'center',
+            fontSize: '9.5px',
+            fontWeight: 'bold',
+            color: '#000000',
+            lineHeight: '1.35',
+            pageBreakInside: 'avoid',
+            width: '100%',
+            boxSizing: 'border-box'
+          }}>
+            <p style={{ margin: '0', whiteSpace: 'pre-line', fontWeight: 'bold', color: '#000000' }}>{footerDeclaration}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 });
 
-        PatientReceipt.displayName = 'PatientReceipt';
+PatientReceipt.displayName = 'PatientReceipt';
 
-        export default PatientReceipt;
+export default PatientReceipt;

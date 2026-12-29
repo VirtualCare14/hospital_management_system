@@ -244,9 +244,16 @@ const getPatientByAadhaar = async (req, res) => {
       visitQuery.$or = [{ createdBy: req.user._id }, { doctorId: req.user._id }];
     }
 
-    const latestVisit = await Visit.findOne(visitQuery)
-      .populate('doctorId', 'doctorName username department')
-      .sort({ createdAt: -1 });
+    const [latestVisit, firstVisit, totalVisits] = await Promise.all([
+      Visit.findOne(visitQuery)
+        .populate('doctorId', 'doctorName username department')
+        .sort({ createdAt: -1 }),
+      Visit.findOne(visitQuery)
+        .select('registrationDate registrationNumber department doctorName')
+        .sort({ registrationDate: 1, createdAt: 1 })
+        .lean(),
+      Visit.countDocuments(visitQuery)
+    ]);
 
     res.status(200).json({ found: true, patient, latestVisit });
   } catch (error) {
@@ -1306,6 +1313,17 @@ const getRegistrations = async (req, res) => {
     const patientIds = visits.map(v => v.patientId?._id).filter(Boolean);
     const uhids = visits.map(v => v.uhid).filter(Boolean);
 
+    const firstVisitDateMap = {};
+    if (patientIds.length > 0) {
+      const firstVisits = await Visit.aggregate([
+        { $match: tenantQuery(req, { patientId: { $in: patientIds } }) },
+        { $group: { _id: '$patientId', firstVisitDate: { $min: '$registrationDate' } } }
+      ]);
+      firstVisits.forEach(fv => {
+        if (fv._id) firstVisitDateMap[fv._id.toString()] = fv.firstVisitDate;
+      });
+    }
+
     const patientDueMap = {};
     if (patientIds.length > 0 || uhids.length > 0) {
       const dues = await Billing.aggregate([
@@ -1483,13 +1501,18 @@ const getRegistrations = async (req, res) => {
       const labInfo = isLab ? labBillLookup[v._id.toString()] : null;
 
       const pDoc = v.doctorId;
-      let grossFee = v.opdFee !== undefined && v.opdFee !== null && v.opdFee > 0
-        ? v.opdFee
-        : (pDoc?.opdFees !== undefined && pDoc?.opdFees !== null ? pDoc.opdFees : 0);
-      const discountAmount = v.discountAmount !== undefined && v.discountAmount !== null ? v.discountAmount : 0;
-      let netFee = v.netOpdFee !== undefined && v.netOpdFee !== null && v.netOpdFee > 0
-        ? v.netOpdFee
-        : (grossFee > 0 ? Math.max(0, grossFee - discountAmount) : (v.netOpdFee || 0));
+      const isFreeRev = v.revisitType === 'Free Revisit';
+      let grossFee = isFreeRev
+        ? 0
+        : (v.opdFee !== undefined && v.opdFee !== null && v.opdFee > 0
+            ? v.opdFee
+            : (pDoc?.opdFees !== undefined && pDoc?.opdFees !== null ? pDoc.opdFees : 0));
+      const discountAmount = isFreeRev ? 0 : (v.discountAmount !== undefined && v.discountAmount !== null ? v.discountAmount : 0);
+      let netFee = isFreeRev
+        ? 0
+        : (v.netOpdFee !== undefined && v.netOpdFee !== null && v.netOpdFee > 0
+            ? v.netOpdFee
+            : (grossFee > 0 ? Math.max(0, grossFee - discountAmount) : (v.netOpdFee || 0)));
 
       if (isLab && netFee <= 0 && labInfo && labInfo.netFee > 0) {
         netFee = labInfo.netFee;
@@ -1558,6 +1581,8 @@ const getRegistrations = async (req, res) => {
         followUpSource: effectiveFollowUpSource,
         followUpRemarks: effectiveFollowUpRemarks,
         dueAmount: dueAmt,
+        visitNumber: v.visitNumber || 1,
+        firstVisitDate: (pIdStr && firstVisitDateMap[pIdStr]) ? firstVisitDateMap[pIdStr] : v.registrationDate,
         isRevisit: Boolean(v.isRevisit),
         revisitType: v.revisitType || 'None',
         daysSinceLastPaidVisit: v.daysSinceLastPaidVisit ?? null,
@@ -1927,9 +1952,16 @@ const lookupPatient = async (req, res) => {
       visitQuery.$or = [{ createdBy: req.user._id }, { doctorId: req.user._id }];
     }
 
-    const latestVisit = await Visit.findOne(visitQuery)
-      .populate('doctorId', 'doctorName username department')
-      .sort({ createdAt: -1 });
+    const [latestVisit, firstVisit, totalVisits] = await Promise.all([
+      Visit.findOne(visitQuery)
+        .populate('doctorId', 'doctorName username department')
+        .sort({ createdAt: -1 }),
+      Visit.findOne(visitQuery)
+        .select('registrationDate registrationNumber department doctorName')
+        .sort({ registrationDate: 1, createdAt: 1 })
+        .lean(),
+      Visit.countDocuments(visitQuery)
+    ]);
 
     const slipValidity = await computeSlipValidityStatus(req.user?.hospitalId || patient.hospitalId, patient._id, patient.uhid);
 
@@ -1944,7 +1976,7 @@ const lookupPatient = async (req, res) => {
       patientObj.isAdmitted = activeAdmission.status !== 'Discharged';
     }
 
-    res.status(200).json({ found: true, patient: patientObj, patients, latestVisit, slipValidity });
+    res.status(200).json({ found: true, patient: patientObj, patients, latestVisit, firstVisit, totalVisits, slipValidity });
   } catch (error) {
     console.error('Lookup Patient Error:', error);
     res.status(500).json({ message: 'Server error' });
