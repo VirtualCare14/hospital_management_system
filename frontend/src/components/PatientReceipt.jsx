@@ -52,10 +52,14 @@ const formatHospitalPhoneNumbers = (hospital) => {
   return 'N/A';
 };
 
+const imageBase64Cache = new Map();
+let cachedHospitalSettings = null;
+
 const convertImgToBase64 = (url) => {
   return new Promise((resolve) => {
     if (!url) return resolve('');
     if (url.startsWith('data:image/')) return resolve(url);
+    if (imageBase64Cache.has(url)) return resolve(imageBase64Cache.get(url));
     const img = new Image();
     img.crossOrigin = 'Anonymous';
     img.onload = () => {
@@ -66,6 +70,7 @@ const convertImgToBase64 = (url) => {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0);
         const dataURL = canvas.toDataURL('image/png');
+        imageBase64Cache.set(url, dataURL);
         resolve(dataURL);
       } catch (err) {
         resolve(url);
@@ -94,41 +99,36 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   useEffect(() => {
     let isMounted = true;
     const loadSettings = async () => {
-      let data = hospitalSettings;
+      let data = hospitalSettings || cachedHospitalSettings;
       if (!data) {
         try {
           const res = await client.get('/admin/hospital-settings');
           if (res.data?.exists && res.data?.data) {
             data = res.data.data;
+            cachedHospitalSettings = data;
           }
         } catch (err) { }
+      } else if (hospitalSettings) {
+        cachedHospitalSettings = hospitalSettings;
       }
       if (data && isMounted) {
         setHospital(data);
         const rawLogo = data.logoUrl || data.logo || '';
-        if (rawLogo) {
-          setResolvedLogo(rawLogo);
-          const base64 = await convertImgToBase64(rawLogo);
-          if (isMounted && base64) {
-            setResolvedLogo(base64);
-          }
-        }
         const rawLetterhead = data.letterheadImageUrl || '';
-        if (rawLetterhead) {
-          setResolvedLetterhead(rawLetterhead);
-          const base64Lh = await convertImgToBase64(rawLetterhead);
-          if (isMounted && base64Lh) {
-            setResolvedLetterhead(base64Lh);
-          }
-        }
         const rawCustomLh = data.customLetterheadUrl || '';
-        if (rawCustomLh) {
-          setResolvedCustomLetterhead(rawCustomLh);
-          const base64Custom = await convertImgToBase64(rawCustomLh);
-          if (isMounted && base64Custom) {
-            setResolvedCustomLetterhead(base64Custom);
-          }
-        }
+        if (rawLogo) setResolvedLogo(imageBase64Cache.get(rawLogo) || rawLogo);
+        if (rawLetterhead) setResolvedLetterhead(imageBase64Cache.get(rawLetterhead) || rawLetterhead);
+        if (rawCustomLh) setResolvedCustomLetterhead(imageBase64Cache.get(rawCustomLh) || rawCustomLh);
+
+        const [base64Logo, base64Lh, base64Custom] = await Promise.all([
+          rawLogo ? convertImgToBase64(rawLogo) : Promise.resolve(''),
+          rawLetterhead ? convertImgToBase64(rawLetterhead) : Promise.resolve(''),
+          rawCustomLh ? convertImgToBase64(rawCustomLh) : Promise.resolve('')
+        ]);
+        if (!isMounted) return;
+        if (base64Logo) setResolvedLogo(base64Logo);
+        if (base64Lh) setResolvedLetterhead(base64Lh);
+        if (base64Custom) setResolvedCustomLetterhead(base64Custom);
       }
     };
     loadSettings();
@@ -209,7 +209,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const customLhUrl = resolvedCustomLetterhead || hospital?.customLetterheadUrl;
   let isCustomLetterhead = false;
   if (letterheadMode === 'custom') {
-    isCustomLetterhead = Boolean(customLhUrl);
+    isCustomLetterhead = true;
   } else if (letterheadMode === 'system' || letterheadMode === 'image') {
     isCustomLetterhead = false;
   } else {
@@ -224,10 +224,11 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
   const customRightMargin = Number(hospital?.customLetterheadRightMargin !== undefined ? hospital.customLetterheadRightMargin : 12);
 
   // Check if uploaded photo letterhead should be shown
+  const photoLetterheadUrl = resolvedLetterhead || hospital?.letterheadImageUrl || customLhUrl || '';
   let showUploadedLetterhead = false;
   if (!isCustomLetterhead) {
     if (letterheadMode === 'image') {
-      showUploadedLetterhead = Boolean(resolvedLetterhead || hospital?.letterheadImageUrl);
+      showUploadedLetterhead = Boolean(photoLetterheadUrl);
     } else if (letterheadMode === 'system') {
       showUploadedLetterhead = false;
     } else {
@@ -299,7 +300,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             justifyContent: 'center'
           }}>
             <img
-              src={resolvedLetterhead || hospital?.letterheadImageUrl}
+              src={photoLetterheadUrl}
               crossOrigin="anonymous"
               alt="Hospital Letterhead"
               style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block', border: 'none', outline: 'none' }}
@@ -536,7 +537,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
             justifyContent: 'center'
           }}>
             <img
-              src={resolvedLetterhead || hospital?.letterheadImageUrl}
+              src={photoLetterheadUrl}
               crossOrigin="anonymous"
               alt="Hospital Letterhead"
               style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block', border: 'none', outline: 'none' }}
@@ -1320,7 +1321,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
       boxSizing: 'border-box'
     }}>
       {/* Custom Full-Page Hospital Letterhead Background */}
-      {isCustomLetterhead && (
+      {isCustomLetterhead && customLhUrl && (
         <div className="custom-letterhead-bg" style={{
           position: 'absolute',
           top: 0,
@@ -1377,7 +1378,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
               justifyContent: 'center'
             }}>
               <img
-                src={resolvedLetterhead || hospital?.letterheadImageUrl}
+                src={photoLetterheadUrl}
                 crossOrigin="anonymous"
                 alt="Hospital Letterhead"
                 style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block', border: 'none', outline: 'none' }}
