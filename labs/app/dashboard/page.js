@@ -476,6 +476,7 @@ function DashboardContent() {
   const [savingHeadingInline, setSavingHeadingInline] = useState(false);
   const [printInterpretation, setPrintInterpretation] = useState(false);
   const [testInterpretations, setTestInterpretations] = useState({});
+  const [testHeadingPrintMap, setTestHeadingPrintMap] = useState({});
   const [printLetterheadMode, setPrintLetterheadMode] = useState('system'); // 'system' | 'preprinted' | 'photo'
 
   // Payment Collection Modal State
@@ -2196,9 +2197,7 @@ Clinical Interpretation:
                       <h3 style="font-size: 13px; font-weight: 900; letter-spacing: 1px; color: #0f172a; margin: 0; text-transform: uppercase;">
                         ${matchedTest?.department || reportData.category || 'DEPARTMENT OF PATHOLOGY'}
                       </h3>
-                      <div style="font-size: 11px; font-weight: 800; color: #ea580c; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.5px;">
-                        ${matchedTest?.reportTitle || tName}
-                      </div>
+                      ${(reportData.report?.testHeadingPrintMap?.[tName] ?? testHeadingPrintMap[tName]) !== false ? `<div style="font-size: 11px; font-weight: 800; color: #ea580c; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.5px;">${matchedTest?.reportTitle || tName}</div>` : ''}
                     </div>
                   </th>
                 </tr>
@@ -3388,6 +3387,11 @@ Clinical Interpretation:
         ? reqItem.report.testInterpretations
         : {}
     );
+    setTestHeadingPrintMap(
+      reqItem.report?.testHeadingPrintMap && typeof reqItem.report.testHeadingPrintMap === 'object'
+        ? reqItem.report.testHeadingPrintMap
+        : {}
+    );
     if (Array.isArray(reqItem.report?.customSections) && reqItem.report.customSections.length > 0) {
       setReportCustomSections(reqItem.report.customSections.map((s, idx) => ({
         id: s.id || `sec_${reqItem._id || 'x'}_${idx}`,
@@ -4234,6 +4238,7 @@ Clinical Interpretation:
         advice: combinedAdvice,
         interpretation: reportInterpretation,
         testInterpretations: testInterpretations,
+        testHeadingPrintMap: testHeadingPrintMap,
         notesLabel: reportNotesLabel.trim() || 'NOTE:',
         remarksLabel: reportRemarksLabel.trim() || 'Remarks',
         adviceLabel: reportAdviceLabel.trim() || 'Comment',
@@ -5756,7 +5761,12 @@ Clinical Interpretation:
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <label className="flex items-center gap-2 cursor-pointer">
-                                  <input type="checkbox" defaultChecked className="rounded text-orange-500 cursor-pointer" />
+                                  <input
+                                    type="checkbox"
+                                    checked={testHeadingPrintMap[tName] !== false}
+                                    onChange={(e) => setTestHeadingPrintMap(prev => ({ ...prev, [tName]: e.target.checked }))}
+                                    className="rounded text-orange-500 cursor-pointer"
+                                  />
                                   <span className="font-extrabold text-orange-950 uppercase">{tName}</span>
                                 </label>
                                 {!String(tName || '').toLowerCase().includes('widal') && params.length > 0 && (
