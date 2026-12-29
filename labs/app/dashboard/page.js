@@ -110,9 +110,6 @@ function DashboardContent() {
     : 'lab-request';
   const isSingleSection = true;
 
-  useEffect(() => {
-    setShowReportEntryView(false);
-  }, [searchParams]);
   const [overviewPages, setOverviewPages] = useState({
     due: 1,
     transactions: 1,
@@ -267,11 +264,7 @@ function DashboardContent() {
   const [searchInPage, setSearchInPage] = useState('');
   const [activeTabFilter, setActiveTabFilter] = useState('new'); // 'all' | 'new' | 'create_bill' | 'in_progress' | 'final' | 'signed_off'
   const [sortOrder, setSortOrder] = useState('oldest');
-  const [selectedDate, setSelectedDate] = useState('');
-
-  useEffect(() => {
-    setSelectedDate(new Date().toLocaleDateString('en-GB'));
-  }, []);
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString('en-GB'));
   const [dueSearchQuery, setDueSearchQuery] = useState('');
   const [reportsCurrentPage, setReportsCurrentPage] = useState(1);
   const [reportsPageSize, setReportsPageSize] = useState(10);
@@ -314,6 +307,10 @@ function DashboardContent() {
 
   // New Full Page Report Entry View States
   const [showReportEntryView, setShowReportEntryView] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShowReportEntryView(false), 0);
+    return () => clearTimeout(timer);
+  }, [searchParams]);
   const [reportNotes, setReportNotes] = useState('');
   const [reportAdvice, setReportAdvice] = useState('');
   const [reportInterpretation, setReportInterpretation] = useState('');
@@ -477,7 +474,7 @@ function DashboardContent() {
   const [customTestSubHeading, setCustomTestSubHeading] = useState('');
   const [isEditingHeadingInline, setIsEditingHeadingInline] = useState(false);
   const [savingHeadingInline, setSavingHeadingInline] = useState(false);
-  const [printInterpretation, setPrintInterpretation] = useState(true);
+  const [printInterpretation, setPrintInterpretation] = useState(false);
   const [printLetterheadMode, setPrintLetterheadMode] = useState('system'); // 'system' | 'preprinted' | 'photo'
 
   // Payment Collection Modal State
@@ -2164,10 +2161,8 @@ Clinical Interpretation:
         });
       }
 
-      const testInterpretation = reportData.report?.interpretation !== undefined
-        ? String(reportData.report.interpretation || '').trim()
-        : String(matchedTest?.interpretation || '').trim();
-      const hasInterpretation = testInterpretation !== '' && printInterpretation && reportData.printInterpretation !== false;
+      const testInterpretation = String(reportData.report?.interpretation || '').trim();
+      const hasInterpretation = testInterpretation !== '' && Boolean(printInterpretation) && reportData.printInterpretation !== false;
       const notesText = String(reportData.report?.notes || '').trim();
       const remarksText = String(reportData.report?.remarks || '').trim();
       const adviceText = String(reportData.report?.advice || '').trim();
@@ -2560,13 +2555,11 @@ Clinical Interpretation:
   const countSignedOff = reportsForSelectedDate.filter(r => r.statusCategory === 'signed_off').length;
 
   // Sorted and Paginated Today's Reports
-  const sortedReports = React.useMemo(() => {
-    return [...filteredReports].sort((a, b) => {
-      const timeA = a.createdAtDate ? a.createdAtDate.getTime() : 0;
-      const timeB = b.createdAtDate ? b.createdAtDate.getTime() : 0;
-      return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
-    });
-  }, [filteredReports, sortOrder]);
+  const sortedReports = [...filteredReports].sort((a, b) => {
+    const timeA = a.createdAtDate ? a.createdAtDate.getTime() : 0;
+    const timeB = b.createdAtDate ? b.createdAtDate.getTime() : 0;
+    return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
+  });
 
   const totalReportPages = Math.max(1, Math.ceil(sortedReports.length / reportsPageSize));
   const safeReportPage = Math.min(Math.max(reportsCurrentPage, 1), totalReportPages);
@@ -3389,9 +3382,9 @@ Clinical Interpretation:
       })));
     } else {
       const legacySections = [];
-      if (reqItem.report?.notes) legacySections.push({ id: `sec_notes_${Date.now()}`, type: 'notes', heading: reqItem.report?.notesLabel || savedHeadings.notesLabel || 'NOTE:', text: reqItem.report.notes });
-      if (reqItem.report?.remarks) legacySections.push({ id: `sec_rem_${Date.now()}`, type: 'remarks', heading: reqItem.report?.remarksLabel || savedHeadings.remarksLabel || 'Remarks', text: reqItem.report.remarks });
-      if (reqItem.report?.advice) legacySections.push({ id: `sec_adv_${Date.now()}`, type: 'advice', heading: reqItem.report?.adviceLabel || savedHeadings.adviceLabel || 'Comment', text: reqItem.report.advice });
+      if (reqItem.report?.notes) legacySections.push({ id: `sec_notes_${reqItem._id || '1'}`, type: 'notes', heading: reqItem.report?.notesLabel || savedHeadings.notesLabel || 'NOTE:', text: reqItem.report.notes });
+      if (reqItem.report?.remarks) legacySections.push({ id: `sec_rem_${reqItem._id || '2'}`, type: 'remarks', heading: reqItem.report?.remarksLabel || savedHeadings.remarksLabel || 'Remarks', text: reqItem.report.remarks });
+      if (reqItem.report?.advice) legacySections.push({ id: `sec_adv_${reqItem._id || '3'}`, type: 'advice', heading: reqItem.report?.adviceLabel || savedHeadings.adviceLabel || 'Comment', text: reqItem.report.advice });
       setReportCustomSections(legacySections);
     }
     setShowInterpretationEditor(false);
@@ -3433,7 +3426,7 @@ Clinical Interpretation:
     setCustomDepartmentHeading('');
     setCustomTestSubHeading('');
     setIsEditingHeadingInline(false);
-    setPrintInterpretation(reqItem.report?.printInterpretation !== false);
+    setPrintInterpretation(reqItem.report?.printInterpretation === true);
 
     const initialParams = {};
     const initialRemarks = {};
@@ -3477,7 +3470,7 @@ Clinical Interpretation:
       }
     });
 
-    setReportInterpretation(reqItem.report?.interpretation || defaultInterpretation || '');
+    setReportInterpretation(reqItem.report?.interpretation || '');
     if ((!reqItem.report?.customSections || reqItem.report.customSections.length === 0) && !reqItem.report?.notes && !reqItem.report?.remarks && !reqItem.report?.advice && defaultCustomSections.length > 0) {
       setReportCustomSections(defaultCustomSections);
     }
@@ -4094,7 +4087,7 @@ Clinical Interpretation:
                 changed = true;
               }
             }
-          } catch (_) {}
+          } catch (_) { }
         });
         if (!changed) break;
       }
@@ -4447,200 +4440,200 @@ Clinical Interpretation:
   const renderSharedModals = () => (
     <>
       <SharedModals
-      availableLabTests={availableLabTests}
-      datesInfo={datesInfo}
-      doctorBillShareModal={doctorBillShareModal}
-      doctorBillWhatsAppInput={doctorBillWhatsAppInput}
-      doctorSignatories={doctorSignatories}
-      findMatchedTest={findMatchedTest}
-      getDoctorBillData={getDoctorBillData}
-      getWidalDefaultGrid={getWidalDefaultGrid}
-      handleConfirmDoctorBillWhatsApp={handleConfirmDoctorBillWhatsApp}
-      handleConfirmShareReport={handleConfirmShareReport}
-      handleOpenReportPrint={handleOpenReportPrint}
-      handleParamValueChange={handleParamValueChange}
-      handlePrintReport={handlePrintReport}
-      handleReceivePaymentSubmit={handleReceivePaymentSubmit}
-      handleSaveReport={handleSaveReport}
-      hospitalSettings={hospitalSettings}
-      isAdminUser={isAdminUser}
-      isOutOfRange={isOutOfRange}
-      labBills={labBills}
-      openShareReportModal={openShareReportModal}
-      parameterValues={parameterValues}
-      paymentAmount={paymentAmount}
-      paymentMode={paymentMode}
-      paymentRef={paymentRef}
-      printInterpretation={printInterpretation}
-      printLetterheadMode={printLetterheadMode}
-      printModalTestFilter={printModalTestFilter}
-      reportRemarks={reportRemarks}
-      router={router}
-      savedReportRequest={savedReportRequest}
-      savingReport={savingReport}
-      selectedBillForPayment={selectedBillForPayment}
-      selectedReportForPrint={selectedReportForPrint}
-      selectedRequest={selectedRequest}
-      selectedSignatoryId={selectedSignatoryId}
-      selectedTechnicianId={selectedTechnicianId}
-      setDoctorBillShareModal={setDoctorBillShareModal}
-      setDoctorBillWhatsAppInput={setDoctorBillWhatsAppInput}
-      setPaymentAmount={setPaymentAmount}
-      setPaymentMode={setPaymentMode}
-      setPaymentRef={setPaymentRef}
-      setPrintInterpretation={setPrintInterpretation}
-      setPrintLetterheadMode={setPrintLetterheadMode}
-      setPrintModalTestFilter={setPrintModalTestFilter}
-      setReportRemarks={setReportRemarks}
-      setSavedReportRequest={setSavedReportRequest}
-      setSelectedReportForPrint={setSelectedReportForPrint}
-      setSelectedTechnicianId={setSelectedTechnicianId}
-      setShareRecipientInput={setShareRecipientInput}
-      setShareReportModal={setShareReportModal}
-      setShowPaymentModal={setShowPaymentModal}
-      setShowProcessModal={setShowProcessModal}
-      setShowReportPrintModal={setShowReportPrintModal}
-      setShowReportSavedModal={setShowReportSavedModal}
-      setUsePatientContact={setUsePatientContact}
-      setViewingReceiptData={setViewingReceiptData}
-      shareRecipientInput={shareRecipientInput}
-      shareReportModal={shareReportModal}
-      showPaymentModal={showPaymentModal}
-      showProcessModal={showProcessModal}
-      showReportPrintModal={showReportPrintModal}
-      showReportSavedModal={showReportSavedModal}
-      signatories={signatories}
-      submittingPayment={submittingPayment}
-      technicianSignatories={technicianSignatories}
-      usePatientContact={usePatientContact}
-      user={user}
-      viewingReceiptData={viewingReceiptData}
-    />
+        availableLabTests={availableLabTests}
+        datesInfo={datesInfo}
+        doctorBillShareModal={doctorBillShareModal}
+        doctorBillWhatsAppInput={doctorBillWhatsAppInput}
+        doctorSignatories={doctorSignatories}
+        findMatchedTest={findMatchedTest}
+        getDoctorBillData={getDoctorBillData}
+        getWidalDefaultGrid={getWidalDefaultGrid}
+        handleConfirmDoctorBillWhatsApp={handleConfirmDoctorBillWhatsApp}
+        handleConfirmShareReport={handleConfirmShareReport}
+        handleOpenReportPrint={handleOpenReportPrint}
+        handleParamValueChange={handleParamValueChange}
+        handlePrintReport={handlePrintReport}
+        handleReceivePaymentSubmit={handleReceivePaymentSubmit}
+        handleSaveReport={handleSaveReport}
+        hospitalSettings={hospitalSettings}
+        isAdminUser={isAdminUser}
+        isOutOfRange={isOutOfRange}
+        labBills={labBills}
+        openShareReportModal={openShareReportModal}
+        parameterValues={parameterValues}
+        paymentAmount={paymentAmount}
+        paymentMode={paymentMode}
+        paymentRef={paymentRef}
+        printInterpretation={printInterpretation}
+        printLetterheadMode={printLetterheadMode}
+        printModalTestFilter={printModalTestFilter}
+        reportRemarks={reportRemarks}
+        router={router}
+        savedReportRequest={savedReportRequest}
+        savingReport={savingReport}
+        selectedBillForPayment={selectedBillForPayment}
+        selectedReportForPrint={selectedReportForPrint}
+        selectedRequest={selectedRequest}
+        selectedSignatoryId={selectedSignatoryId}
+        selectedTechnicianId={selectedTechnicianId}
+        setDoctorBillShareModal={setDoctorBillShareModal}
+        setDoctorBillWhatsAppInput={setDoctorBillWhatsAppInput}
+        setPaymentAmount={setPaymentAmount}
+        setPaymentMode={setPaymentMode}
+        setPaymentRef={setPaymentRef}
+        setPrintInterpretation={setPrintInterpretation}
+        setPrintLetterheadMode={setPrintLetterheadMode}
+        setPrintModalTestFilter={setPrintModalTestFilter}
+        setReportRemarks={setReportRemarks}
+        setSavedReportRequest={setSavedReportRequest}
+        setSelectedReportForPrint={setSelectedReportForPrint}
+        setSelectedTechnicianId={setSelectedTechnicianId}
+        setShareRecipientInput={setShareRecipientInput}
+        setShareReportModal={setShareReportModal}
+        setShowPaymentModal={setShowPaymentModal}
+        setShowProcessModal={setShowProcessModal}
+        setShowReportPrintModal={setShowReportPrintModal}
+        setShowReportSavedModal={setShowReportSavedModal}
+        setUsePatientContact={setUsePatientContact}
+        setViewingReceiptData={setViewingReceiptData}
+        shareRecipientInput={shareRecipientInput}
+        shareReportModal={shareReportModal}
+        showPaymentModal={showPaymentModal}
+        showProcessModal={showProcessModal}
+        showReportPrintModal={showReportPrintModal}
+        showReportSavedModal={showReportSavedModal}
+        signatories={signatories}
+        submittingPayment={submittingPayment}
+        technicianSignatories={technicianSignatories}
+        usePatientContact={usePatientContact}
+        user={user}
+        viewingReceiptData={viewingReceiptData}
+      />
 
-    {manageTestsModalRequest && (
-      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[10000] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-indigo-600" />
-                Manage Patient Lab Tests
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                {manageTestsModalRequest.patientId?.patientName || 'Patient'} • {manageTestsModalRequest.labId}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setManageTestsModalRequest(null)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="p-5 overflow-y-auto space-y-4">
-            <div>
-              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
-                Selected Lab Tests ({manageTestsList.length})
-              </label>
-              <div className="space-y-1.5">
-                {manageTestsList.map((tName, idx) => (
-                  <div key={`${tName}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-indigo-50/60 border border-indigo-200 rounded-xl text-xs">
-                    <span className="font-bold text-slate-800">{tName}</span>
-                    <button
-                      type="button"
-                      disabled={manageTestsList.length <= 1}
-                      onClick={() => setManageTestsList(prev => prev.filter((_, i) => i !== idx))}
-                      className="p-1 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 cursor-pointer"
-                      title={manageTestsList.length <= 1 ? 'At least one test is required' : 'Remove test'}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+      {manageTestsModalRequest && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[10000] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-indigo-600" />
+                  Manage Patient Lab Tests
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                  {manageTestsModalRequest.patientId?.patientName || 'Patient'} • {manageTestsModalRequest.labId}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setManageTestsModalRequest(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
-                Add Lab Test
-              </label>
-              <div className="relative mb-2">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={manageTestsSearch}
-                  onChange={(e) => setManageTestsSearch(e.target.value)}
-                  placeholder="Search lab tests to add..."
-                  className="w-full h-8 pl-8 pr-3 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-indigo-500"
-                />
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div>
+                <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+                  Selected Lab Tests ({manageTestsList.length})
+                </label>
+                <div className="space-y-1.5">
+                  {manageTestsList.map((tName, idx) => (
+                    <div key={`${tName}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-indigo-50/60 border border-indigo-200 rounded-xl text-xs">
+                      <span className="font-bold text-slate-800">{tName}</span>
+                      <button
+                        type="button"
+                        disabled={manageTestsList.length <= 1}
+                        onClick={() => setManageTestsList(prev => prev.filter((_, i) => i !== idx))}
+                        className="p-1 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 cursor-pointer"
+                        title={manageTestsList.length <= 1 ? 'At least one test is required' : 'Remove test'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
-                {availableLabTests
-                  .filter(t => {
-                    const tTitle = String(t.title || t.test || '').trim();
-                    if (!tTitle) return false;
-                    const alreadyAdded = manageTestsList.some(m => m.toLowerCase() === tTitle.toLowerCase());
-                    if (alreadyAdded) return false;
-                    const q = manageTestsSearch.trim().toLowerCase();
-                    return !q || tTitle.toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
-                  })
-                  .slice(0, 30)
-                  .map(t => {
-                    const tTitle = String(t.title || t.test || '').trim();
-                    return (
-                      <div key={t._id || tTitle} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 text-xs">
-                        <div>
-                          <div className="font-bold text-slate-800">{tTitle}</div>
-                          <div className="text-[10px] text-slate-400 font-semibold">{t.category || 'LAB'} • ₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</div>
+
+              <div>
+                <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Add Lab Test
+                </label>
+                <div className="relative mb-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={manageTestsSearch}
+                    onChange={(e) => setManageTestsSearch(e.target.value)}
+                    placeholder="Search lab tests to add..."
+                    className="w-full h-8 pl-8 pr-3 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+                  {availableLabTests
+                    .filter(t => {
+                      const tTitle = String(t.title || t.test || '').trim();
+                      if (!tTitle) return false;
+                      const alreadyAdded = manageTestsList.some(m => m.toLowerCase() === tTitle.toLowerCase());
+                      if (alreadyAdded) return false;
+                      const q = manageTestsSearch.trim().toLowerCase();
+                      return !q || tTitle.toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
+                    })
+                    .slice(0, 30)
+                    .map(t => {
+                      const tTitle = String(t.title || t.test || '').trim();
+                      return (
+                        <div key={t._id || tTitle} className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 text-xs">
+                          <div>
+                            <div className="font-bold text-slate-800">{tTitle}</div>
+                            <div className="text-[10px] text-slate-400 font-semibold">{t.category || 'LAB'} • ₹{Number(t.totalAmount || t.basePrice || 0).toLocaleString('en-IN')}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setManageTestsList(prev => [...prev, tTitle])}
+                            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" /> Add
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setManageTestsList(prev => [...prev, tTitle])}
-                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" /> Add
-                        </button>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setManageTestsModalRequest(null)}
-              className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={savingManageTests || manageTestsList.length === 0}
-              onClick={async () => {
-                try {
-                  setSavingManageTests(true);
-                  await api.put(`/lab/requests/${manageTestsModalRequest._id}`, { tests: manageTestsList });
-                  showToast('Patient lab tests updated!', 'success');
-                  setManageTestsModalRequest(null);
-                  loadDashboardData();
-                } catch (err) {
-                  showToast(err?.data?.message || err?.message || 'Failed to update lab tests', 'error');
-                } finally {
-                  setSavingManageTests(false);
-                }
-              }}
-              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
-            >
-              {savingManageTests ? 'Saving...' : 'Save Changes'}
-            </button>
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setManageTestsModalRequest(null)}
+                className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingManageTests || manageTestsList.length === 0}
+                onClick={async () => {
+                  try {
+                    setSavingManageTests(true);
+                    await api.put(`/lab/requests/${manageTestsModalRequest._id}`, { tests: manageTestsList });
+                    showToast('Patient lab tests updated!', 'success');
+                    setManageTestsModalRequest(null);
+                    loadDashboardData();
+                  } catch (err) {
+                    showToast(err?.data?.message || err?.message || 'Failed to update lab tests', 'error');
+                  } finally {
+                    setSavingManageTests(false);
+                  }
+                }}
+                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {savingManageTests ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    )}
+      )}
     </>
   );
 
@@ -4971,7 +4964,7 @@ Clinical Interpretation:
     } catch (err) {
       alert(err.data?.message || err.message || 'Failed to save default interpretation');
     }
-  
+
   };
   const handleOpenReportPrint = (reqItem, liveData = null) => {
     setPrintLetterheadMode('system');
@@ -4979,6 +4972,7 @@ Clinical Interpretation:
     const initTechId = target?.report?.technicianId?._id || target?.report?.technicianId || '';
     if (!liveData) {
       setSelectedTechnicianId(initTechId);
+      setPrintInterpretation(target?.report?.printInterpretation === true);
     }
     setSelectedReportForPrint(target);
     setShowReportPrintModal(true);
@@ -5139,12 +5133,12 @@ Clinical Interpretation:
     const matchedBill = labBills.find(b => b.labRequestId === selectedRequest._id || b.labId === selectedRequest.labId);
     const regDateStr = (selectedRequest.report?.registeredDate || patientEditForm.registeredDate)
       ? (() => {
-          const dStr = selectedRequest.report?.registeredDate || patientEditForm.registeredDate;
-          const tStr = selectedRequest.report?.registeredTime || patientEditForm.registeredTime || '';
-          const parts = String(dStr).split('-');
-          const fmtDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dStr;
-          return `${fmtDate}${tStr ? ' ' + tStr : ''}`;
-        })()
+        const dStr = selectedRequest.report?.registeredDate || patientEditForm.registeredDate;
+        const tStr = selectedRequest.report?.registeredTime || patientEditForm.registeredTime || '';
+        const parts = String(dStr).split('-');
+        const fmtDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dStr;
+        return `${fmtDate}${tStr ? ' ' + tStr : ''}`;
+      })()
       : (selectedRequest.createdAt
         ? new Date(selectedRequest.createdAt).toLocaleDateString('en-GB') + ' ' + new Date(selectedRequest.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
         : '');
@@ -5245,8 +5239,8 @@ Clinical Interpretation:
                 type="button"
                 onClick={() => setIsEditLayoutMode(!isEditLayoutMode)}
                 className={`h-8 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all flex items-center gap-1.5 shadow-2xs ${isEditLayoutMode
-                    ? 'bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 ring-2 ring-blue-200'
-                    : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300'
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 ring-2 ring-blue-200'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300'
                   }`}
                 title={isEditLayoutMode ? 'Click to finish editing fields' : 'Click to edit field names or skip fields from print'}
               >
@@ -5679,8 +5673,8 @@ Clinical Interpretation:
                   type="button"
                   onClick={() => setSelectedReportTestFilter('all')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${selectedReportTestFilter === 'all'
-                      ? 'bg-orange-500 text-white shadow-2xs'
-                      : 'bg-white text-slate-700 hover:bg-orange-50 border border-orange-200/80'
+                    ? 'bg-orange-500 text-white shadow-2xs'
+                    : 'bg-white text-slate-700 hover:bg-orange-50 border border-orange-200/80'
                     }`}
                 >
                   All Tests ({testNames.length})
@@ -5691,8 +5685,8 @@ Clinical Interpretation:
                     type="button"
                     onClick={() => setSelectedReportTestFilter(tName)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${selectedReportTestFilter === tName
-                        ? 'bg-orange-500 text-white shadow-2xs'
-                        : 'bg-white text-slate-700 hover:bg-orange-50 border border-orange-200/80'
+                      ? 'bg-orange-500 text-white shadow-2xs'
+                      : 'bg-white text-slate-700 hover:bg-orange-50 border border-orange-200/80'
                       }`}
                   >
                     {tName}
@@ -5764,11 +5758,10 @@ Clinical Interpretation:
                                     <button
                                       type="button"
                                       onClick={() => setIsEditLayoutMode(!isEditLayoutMode)}
-                                      className={`px-2 py-0.5 text-[10px] font-bold rounded border cursor-pointer transition-colors ${
-                                        isEditLayoutMode
-                                          ? 'bg-blue-600 text-white border-blue-600'
-                                          : 'text-blue-600 bg-blue-50 hover:bg-blue-100 border-blue-200'
-                                      }`}
+                                      className={`px-2 py-0.5 text-[10px] font-bold rounded border cursor-pointer transition-colors ${isEditLayoutMode
+                                        ? 'bg-blue-600 text-white border-blue-600'
+                                        : 'text-blue-600 bg-blue-50 hover:bg-blue-100 border-blue-200'
+                                        }`}
                                       title="Move parameters up/down, edit names, reference ranges, and value types"
                                     >
                                       {isEditLayoutMode ? '✓ Done Editing' : '✏️ Edit Parameters (↑/↓, Range, Type)'}
@@ -5936,8 +5929,8 @@ Clinical Interpretation:
                                         type="button"
                                         onClick={() => handleWidalCommentUpdate('POSITIVE')}
                                         className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer border transition-colors ${(parameterValues['widal_comment'] || 'POSITIVE') === 'POSITIVE'
-                                            ? 'bg-red-600 text-white border-red-700 shadow-xs'
-                                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                          ? 'bg-red-600 text-white border-red-700 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                                           }`}
                                       >
                                         POSITIVE
@@ -5946,8 +5939,8 @@ Clinical Interpretation:
                                         type="button"
                                         onClick={() => handleWidalCommentUpdate('NEGATIVE')}
                                         className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer border transition-colors ${(parameterValues['widal_comment'] || 'POSITIVE') === 'NEGATIVE'
-                                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
-                                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                                           }`}
                                       >
                                         NEGATIVE
@@ -6530,8 +6523,8 @@ Clinical Interpretation:
                                             if (!status) return null;
                                             return (
                                               <span className={`px-2 py-0.5 rounded text-[10px] font-black tracking-wider animate-in zoom-in-50 duration-150 shrink-0 ${status === 'H'
-                                                  ? 'bg-red-100 text-red-700 border border-red-200'
-                                                  : 'bg-blue-100 text-blue-700 border border-blue-200'
+                                                ? 'bg-red-100 text-red-700 border border-red-200'
+                                                : 'bg-blue-100 text-blue-700 border border-blue-200'
                                                 }`}>
                                                 {status}
                                               </span>
@@ -6560,11 +6553,10 @@ Clinical Interpretation:
                                                       key={`${opt}_${optIdx}`}
                                                       type="button"
                                                       onClick={() => handleParamValueChange(p.name, isSelected ? '' : opt)}
-                                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                                                        isSelected
-                                                          ? (isNegHighlight ? 'bg-red-600 text-white border-red-600 shadow-xs' : 'bg-blue-600 text-white border-blue-600 shadow-xs')
-                                                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                                      }`}
+                                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${isSelected
+                                                        ? (isNegHighlight ? 'bg-red-600 text-white border-red-600 shadow-xs' : 'bg-blue-600 text-white border-blue-600 shadow-xs')
+                                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                                        }`}
                                                     >
                                                       <span className={`w-3 h-3 rounded-full border flex items-center justify-center ${isSelected ? 'border-white' : 'border-slate-400'}`}>
                                                         {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
@@ -6575,71 +6567,71 @@ Clinical Interpretation:
                                                 })}
                                               </div>
                                             ) : (
-                                            <div className="relative">
-                                              <input
-                                                type="text"
-                                                data-lab-param-input="true"
-                                                value={parameterValues[p.name] || ''}
-                                                onChange={(e) => handleParamValueChange(p.name, e.target.value)}
-                                                onFocus={() => {
-                                                  setActiveValueOptionsDropdown('');
-                                                }}
-                                                onClick={() => {
-                                                  setActiveValueOptionsDropdown('');
-                                                }}
-                                                onKeyDown={(e) => {
-                                                  if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                                                    e.preventDefault();
+                                              <div className="relative">
+                                                <input
+                                                  type="text"
+                                                  data-lab-param-input="true"
+                                                  value={parameterValues[p.name] || ''}
+                                                  onChange={(e) => handleParamValueChange(p.name, e.target.value)}
+                                                  onFocus={() => {
                                                     setActiveValueOptionsDropdown('');
-                                                    const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
-                                                    const curIdx = allInputs.indexOf(e.currentTarget);
-                                                    const nextInput = curIdx >= 0 ? allInputs[curIdx + 1] : null;
-                                                    if (nextInput) {
-                                                      nextInput.focus();
-                                                      nextInput.select?.();
-                                                      nextInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                                                    }
-                                                  } else if (e.key === 'ArrowUp') {
-                                                    e.preventDefault();
+                                                  }}
+                                                  onClick={() => {
                                                     setActiveValueOptionsDropdown('');
-                                                    const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
-                                                    const curIdx = allInputs.indexOf(e.currentTarget);
-                                                    const prevInput = curIdx > 0 ? allInputs[curIdx - 1] : null;
-                                                    if (prevInput) {
-                                                      prevInput.focus();
-                                                      prevInput.select?.();
-                                                      prevInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                                  }}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                                      e.preventDefault();
+                                                      setActiveValueOptionsDropdown('');
+                                                      const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
+                                                      const curIdx = allInputs.indexOf(e.currentTarget);
+                                                      const nextInput = curIdx >= 0 ? allInputs[curIdx + 1] : null;
+                                                      if (nextInput) {
+                                                        nextInput.focus();
+                                                        nextInput.select?.();
+                                                        nextInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                                      }
+                                                    } else if (e.key === 'ArrowUp') {
+                                                      e.preventDefault();
+                                                      setActiveValueOptionsDropdown('');
+                                                      const allInputs = Array.from(document.querySelectorAll('input[data-lab-param-input="true"]'));
+                                                      const curIdx = allInputs.indexOf(e.currentTarget);
+                                                      const prevInput = curIdx > 0 ? allInputs[curIdx - 1] : null;
+                                                      if (prevInput) {
+                                                        prevInput.focus();
+                                                        prevInput.select?.();
+                                                        prevInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                                                      }
                                                     }
-                                                  }
-                                                }}
-                                                placeholder="Value..."
-                                                className={`w-full px-3.5 py-1.5 rounded-lg text-xs font-bold focus:outline-none focus:ring-2 focus:ring-orange-500 focus:bg-white border ${isBad
+                                                  }}
+                                                  placeholder="Value..."
+                                                  className={`w-full px-3.5 py-1.5 rounded-lg text-xs font-bold focus:outline-none focus:ring-2 focus:ring-orange-500 focus:bg-white border ${isBad
                                                     ? 'border-red-500 bg-red-50 text-red-600 font-black focus:ring-red-500'
                                                     : formulaInfo
                                                       ? 'border-amber-400 bg-amber-50/20 text-slate-900 focus:border-amber-500'
                                                       : 'border-slate-200 bg-slate-50 text-slate-800'
-                                                  }`}
-                                              />
-                                              {(p.valueOptions || []).length > 0 && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    if (activeValueOptionsDropdown === p.name) {
-                                                      setActiveValueOptionsDropdown('');
-                                                    } else {
-                                                      setActiveValueOptionsDropdown(p.name);
-                                                      setNewValueOptionText('');
-                                                      setNewValueOptionAbnormal(false);
-                                                      setEditingValueOptionIdx(null);
-                                                    }
-                                                  }}
-                                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[10px] cursor-pointer"
-                                                  title="Select from value options"
-                                                >
-                                                  ▼
-                                                </button>
-                                              )}
-                                            </div>
+                                                    }`}
+                                                />
+                                                {(p.valueOptions || []).length > 0 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      if (activeValueOptionsDropdown === p.name) {
+                                                        setActiveValueOptionsDropdown('');
+                                                      } else {
+                                                        setActiveValueOptionsDropdown(p.name);
+                                                        setNewValueOptionText('');
+                                                        setNewValueOptionAbnormal(false);
+                                                        setEditingValueOptionIdx(null);
+                                                      }
+                                                    }}
+                                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-[10px] cursor-pointer"
+                                                    title="Select from value options"
+                                                  >
+                                                    ▼
+                                                  </button>
+                                                )}
+                                              </div>
                                             )}
 
                                             {/* VALUE CHOICE DROPDOWN (only when ▼ is clicked and choices exist) */}
@@ -7934,29 +7926,29 @@ Clinical Interpretation:
       />
     );
   }
-if (isCollectionCentresView) {
-  return (
-    <CollectionCentresView
-      router={router}
-      collectionCentresList={collectionCentresList}
-      filteredCollectionCentres={filteredCollectionCentres}
-      centreSearchQuery={centreSearchQuery}
-      setCentreSearchQuery={setCentreSearchQuery}
-      setEditingCentreId={setEditingCentreId}
-      setCentreForm={setCentreForm}
-      setShowAddCentreModal={setShowAddCentreModal}
-      handleEditCentre={handleEditCentre}
-      handleDeleteCentre={handleDeleteCentre}
-      showAddCentreModal={showAddCentreModal}
-      editingCentreId={editingCentreId}
-      centreForm={centreForm}
-      handleSaveCentre={handleSaveCentre}
-      renderSharedModals={renderSharedModals}
-    />
-  );
-}
+  if (isCollectionCentresView) {
+    return (
+      <CollectionCentresView
+        router={router}
+        collectionCentresList={collectionCentresList}
+        filteredCollectionCentres={filteredCollectionCentres}
+        centreSearchQuery={centreSearchQuery}
+        setCentreSearchQuery={setCentreSearchQuery}
+        setEditingCentreId={setEditingCentreId}
+        setCentreForm={setCentreForm}
+        setShowAddCentreModal={setShowAddCentreModal}
+        handleEditCentre={handleEditCentre}
+        handleDeleteCentre={handleDeleteCentre}
+        showAddCentreModal={showAddCentreModal}
+        editingCentreId={editingCentreId}
+        centreForm={centreForm}
+        handleSaveCentre={handleSaveCentre}
+        renderSharedModals={renderSharedModals}
+      />
+    );
+  }
 
-// IF DAILY BUSINESS VIEW IS SELECTED FROM SIDEBAR OR MAIN DASHBOARD
+  // IF DAILY BUSINESS VIEW IS SELECTED FROM SIDEBAR OR MAIN DASHBOARD
   if (isDailyBusinessView) {
     return (
       <DailyBusinessView
@@ -7992,23 +7984,23 @@ if (isCollectionCentresView) {
       />
     );
   }
-if (isClosingView) {
-  return (
-    <ClosingView
-      router={router}
-      closingPreset={closingPreset}
-      setClosingPreset={setClosingPreset}
-      closingCustomDate={closingCustomDate}
-      setClosingCustomDate={setClosingCustomDate}
-      labRequests={labRequests}
-      labBills={labBills}
-      resolvePatientAge={resolvePatientAge}
-      renderSharedModals={renderSharedModals}
-    />
-  );
-}
+  if (isClosingView) {
+    return (
+      <ClosingView
+        router={router}
+        closingPreset={closingPreset}
+        setClosingPreset={setClosingPreset}
+        closingCustomDate={closingCustomDate}
+        setClosingCustomDate={setClosingCustomDate}
+        labRequests={labRequests}
+        labBills={labBills}
+        resolvePatientAge={resolvePatientAge}
+        renderSharedModals={renderSharedModals}
+      />
+    );
+  }
 
-// IF DUE REPORTS VIEW IS SELECTED FROM SIDEBAR
+  // IF DUE REPORTS VIEW IS SELECTED FROM SIDEBAR
   if (isDueReportsView) {
     return (
       <DueReportsView
@@ -8055,1689 +8047,1689 @@ if (isClosingView) {
       />
     );
   }
-// UNIFIED LAB REPORTS TABLE VIEW (Used by both Dashboard Lab Request & Today's Reports)
-const renderReportsTableView = () => (
-  <div className="space-y-4">
-    {/* TITLE ROW */}
-    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <div className="flex items-center gap-3">
-        <h1 suppressHydrationWarning className="text-xl font-extrabold text-slate-900 tracking-tight">
-          {(!selectedDate || selectedDate === (typeof window !== 'undefined' ? new Date().toLocaleDateString('en-GB') : '')) ? 'Reports for today' : `Reports for ${selectedDate}`}
-        </h1>
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-          {rawReportsList.length} Total
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => loadDashboardData()}
-          className="p-2 text-slate-500 hover:text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer transition-colors"
-          title="Refresh reports"
-        >
-          <RefreshCw className={`w-4 h-4 ${loadingDashboard ? 'animate-spin' : ''}`} />
-        </button>
-        <button
-          type="button"
-          onClick={() => router.push('/new-bill')}
-          className="px-3.5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New request</span>
-        </button>
-      </div>
-    </div>
-
-    {/* CONTROLS & FILTERS ROW */}
-    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
-      {/* Left Controls */}
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Search in page */}
-        <div className="relative w-48 sm:w-56">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchInPage}
-            onChange={(e) => setSearchInPage(e.target.value)}
-            placeholder="Search in page"
-            className="w-full h-8 pl-8 pr-3 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
-          />
+  // UNIFIED LAB REPORTS TABLE VIEW (Used by both Dashboard Lab Request & Today's Reports)
+  const renderReportsTableView = () => (
+    <div className="space-y-4">
+      {/* TITLE ROW */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-3">
+          <h1 suppressHydrationWarning className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {(!selectedDate || selectedDate === (typeof window !== 'undefined' ? new Date().toLocaleDateString('en-GB') : '')) ? 'Reports for today' : `Reports for ${selectedDate}`}
+          </h1>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
+            {rawReportsList.length} Total
+          </span>
         </div>
-
-        {/* Date Navigation */}
-        <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg h-8 px-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handlePreviousDay}
-            className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
-            title="Previous day"
+            onClick={() => loadDashboardData()}
+            className="p-2 text-slate-500 hover:text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer transition-colors"
+            title="Refresh reports"
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-4 h-4 ${loadingDashboard ? 'animate-spin' : ''}`} />
           </button>
-          <div className="flex items-center gap-1.5 px-2 text-xs font-medium text-slate-700">
-            <span className="text-slate-400">📅</span>
-            <span>{selectedDate}</span>
+          <button
+            type="button"
+            onClick={() => router.push('/new-bill')}
+            className="px-3.5 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New request</span>
+          </button>
+        </div>
+      </div>
+
+      {/* CONTROLS & FILTERS ROW */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
+        {/* Left Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search in page */}
+          <div className="relative w-48 sm:w-56">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchInPage}
+              onChange={(e) => setSearchInPage(e.target.value)}
+              placeholder="Search in page"
+              className="w-full h-8 pl-8 pr-3 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+            />
           </div>
+
+          {/* Date Navigation */}
+          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg h-8 px-1">
+            <button
+              type="button"
+              onClick={handlePreviousDay}
+              className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
+              title="Previous day"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="flex items-center gap-1.5 px-2 text-xs font-medium text-slate-700">
+              <span className="text-slate-400">📅</span>
+              <span>{selectedDate}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleNextDay}
+              className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
+              title="Next day"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Right Controls */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
+            <span>Sort by:</span>
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value)}
+              className="h-8 px-2 border border-slate-200 bg-white rounded-lg text-xs font-medium text-slate-800 outline-none cursor-pointer"
+            >
+              <option value="oldest">Oldest first</option>
+              <option value="newest">Newest first</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* STATUS TABS & PRINTED COUNTER ROW */}
+      <div className="flex items-center justify-between border-b border-slate-200/80 pb-1">
+        {/* Status Filter Tabs */}
+        <div className="flex items-center gap-1 text-xs font-semibold">
           <button
             type="button"
-            onClick={handleNextDay}
-            className="p-1 hover:bg-slate-100 rounded text-slate-500 cursor-pointer"
-            title="Next day"
+            onClick={() => setActiveTabFilter('all')}
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'all'
+              ? 'bg-blue-100 text-blue-800 font-bold'
+              : 'text-slate-600 hover:bg-slate-100'
+              }`}
           >
-            <ChevronRight className="w-3.5 h-3.5" />
+            <span>All</span>
+            <span className="px-1.5 py-0.2 bg-slate-200/80 rounded-full text-[10px] font-bold">{countAll}</span>
           </button>
-        </div>
-      </div>
 
-      {/* Right Controls */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-          <span>Sort by:</span>
-          <select
-            value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value)}
-            className="h-8 px-2 border border-slate-200 bg-white rounded-lg text-xs font-medium text-slate-800 outline-none cursor-pointer"
+          <button
+            type="button"
+            onClick={() => setActiveTabFilter('new')}
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'new'
+              ? 'bg-blue-100 text-blue-800 font-bold'
+              : 'text-slate-600 hover:bg-slate-100'
+              }`}
           >
-            <option value="oldest">Oldest first</option>
-            <option value="newest">Newest first</option>
-          </select>
-        </div>
-      </div>
-    </div>
+            <span>New</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'new' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
+              }`}>{countNew}</span>
+          </button>
 
-    {/* STATUS TABS & PRINTED COUNTER ROW */}
-    <div className="flex items-center justify-between border-b border-slate-200/80 pb-1">
-      {/* Status Filter Tabs */}
-      <div className="flex items-center gap-1 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setActiveTabFilter('all')}
-          className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'all'
-              ? 'bg-blue-100 text-blue-800 font-bold'
-              : 'text-slate-600 hover:bg-slate-100'
-            }`}
-        >
-          <span>All</span>
-          <span className="px-1.5 py-0.2 bg-slate-200/80 rounded-full text-[10px] font-bold">{countAll}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTabFilter('new')}
-          className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'new'
-              ? 'bg-blue-100 text-blue-800 font-bold'
-              : 'text-slate-600 hover:bg-slate-100'
-            }`}
-        >
-          <span>New</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'new' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
-            }`}>{countNew}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTabFilter('create_bill')}
-          className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'create_bill'
+          <button
+            type="button"
+            onClick={() => setActiveTabFilter('create_bill')}
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'create_bill'
               ? 'bg-orange-100 text-orange-800 font-bold'
               : 'text-slate-600 hover:bg-slate-100'
-            }`}
-        >
-          <span>Create bill</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'create_bill' ? 'bg-orange-500 text-white' : 'bg-orange-100 text-orange-700'
-            }`}>{countCreateBill}</span>
-        </button>
+              }`}
+          >
+            <span>Create bill</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'create_bill' ? 'bg-orange-500 text-white' : 'bg-orange-100 text-orange-700'
+              }`}>{countCreateBill}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTabFilter('final')}
-          className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'final'
+          <button
+            type="button"
+            onClick={() => setActiveTabFilter('final')}
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${activeTabFilter === 'final'
               ? 'bg-blue-100 text-blue-800 font-bold'
               : 'text-slate-600 hover:bg-slate-100'
-            }`}
-        >
-          <span>Final</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'final' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
-            }`}>{countFinal}</span>
-        </button>
+              }`}
+          >
+            <span>Final</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTabFilter === 'final' ? 'bg-blue-600 text-white' : 'bg-slate-200/80 text-slate-700'
+              }`}>{countFinal}</span>
+          </button>
+        </div>
+
+        {/* Printed Counter on Right */}
+        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
+          <Printer className="w-3.5 h-3.5 text-slate-400" />
+          <span>0/{filteredReports.length} Printed</span>
+        </div>
       </div>
 
-      {/* Printed Counter on Right */}
-      <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-        <Printer className="w-3.5 h-3.5 text-slate-400" />
-        <span>0/{filteredReports.length} Printed</span>
-      </div>
-    </div>
-
-    {/* REPORTS TABLE */}
-    <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-              <th className="py-3 px-4">REG. NO.</th>
-              <th className="py-3 px-4">DATE/TIME</th>
-              <th className="py-3 px-4">PATIENT</th>
-              <th className="py-3 px-4">REFERRED BY</th>
-              <th className="py-3 px-4">TESTS</th>
-              <th className="py-3 px-4">CC</th>
-              <th className="py-3 px-4">STATUS</th>
-              <th className="py-3 px-4">ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 text-slate-800 font-medium">
-            {loadingDashboard ? (
-              <tr>
-                <td colSpan="8" className="py-12 text-center text-slate-400">
-                  <Loader2 className="w-5 h-5 animate-spin mx-auto text-orange-500 mb-1" />
-                  <span>Loading reports...</span>
-                </td>
+      {/* REPORTS TABLE */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <th className="py-3 px-4">REG. NO.</th>
+                <th className="py-3 px-4">DATE/TIME</th>
+                <th className="py-3 px-4">PATIENT</th>
+                <th className="py-3 px-4">REFERRED BY</th>
+                <th className="py-3 px-4">TESTS</th>
+                <th className="py-3 px-4">CC</th>
+                <th className="py-3 px-4">STATUS</th>
+                <th className="py-3 px-4">ACTIONS</th>
               </tr>
-            ) : sortedReports.length === 0 ? (
-              <tr>
-                <td colSpan="8" className="py-12 text-center text-slate-400 font-medium">
-                  No reports match the current filter or date.
-                </td>
-              </tr>
-            ) : (
-              paginatedReports.map((report) => (
-                <tr key={report.id} className="hover:bg-slate-50/80 transition-colors">
-                  {/* REG. NO. */}
-                  <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900">{report.regNo}</div>
-                    <div className="text-[10px] font-semibold text-slate-400 uppercase">{report.modBadge}</div>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-800 font-medium">
+              {loadingDashboard ? (
+                <tr>
+                  <td colSpan="8" className="py-12 text-center text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto text-orange-500 mb-1" />
+                    <span>Loading reports...</span>
                   </td>
-
-                  {/* DATE/TIME */}
-                  <td className="py-3 px-4">
-                    <div className="font-semibold text-slate-800">{report.dateStr}</div>
-                    <div className="text-[11px] text-slate-500 font-medium">{report.time}</div>
+                </tr>
+              ) : sortedReports.length === 0 ? (
+                <tr>
+                  <td colSpan="8" className="py-12 text-center text-slate-400 font-medium">
+                    No reports match the current filter or date.
                   </td>
+                </tr>
+              ) : (
+                paginatedReports.map((report) => (
+                  <tr key={report.id} className="hover:bg-slate-50/80 transition-colors">
+                    {/* REG. NO. */}
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-slate-900">{report.regNo}</div>
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase">{report.modBadge}</div>
+                    </td>
 
-                  {/* PATIENT */}
-                  <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900">{report.patientName}</div>
-                    <div className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
-                      <span>{report.ageSex}</span>
-                      <User className="w-3 h-3 text-slate-400" />
-                      <ChevronDown className="w-2.5 h-2.5 text-slate-400" />
-                    </div>
-                  </td>
+                    {/* DATE/TIME */}
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-800">{report.dateStr}</div>
+                      <div className="text-[11px] text-slate-500 font-medium">{report.time}</div>
+                    </td>
 
-                  {/* REFERRED BY */}
-                  <td className="py-3 px-4 font-semibold text-slate-700">
-                    {report.referredBy}
-                  </td>
+                    {/* PATIENT */}
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-slate-900">{report.patientName}</div>
+                      <div className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
+                        <span>{report.ageSex}</span>
+                        <User className="w-3 h-3 text-slate-400" />
+                        <ChevronDown className="w-2.5 h-2.5 text-slate-400" />
+                      </div>
+                    </td>
 
-                  {/* TESTS */}
-                  <td className="py-3 px-4 font-bold text-slate-900">
-                    {report.tests}
-                  </td>
+                    {/* REFERRED BY */}
+                    <td className="py-3 px-4 font-semibold text-slate-700">
+                      {report.referredBy}
+                    </td>
 
-                  {/* CC */}
-                  <td className="py-3 px-4 font-semibold text-slate-700">
-                    {report.cc}
-                  </td>
+                    {/* TESTS */}
+                    <td className="py-3 px-4 font-bold text-slate-900">
+                      {report.tests}
+                    </td>
 
-                  {/* STATUS */}
-                  <td className="py-3 px-4">
-                    {report.statusCategory === 'create_bill' ? (
-                      <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-orange-100 text-orange-700 border border-orange-200">
-                        Create bill
-                      </span>
-                    ) : report.statusCategory === 'in_progress' ? (
-                      <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                        In progress
-                      </span>
-                    ) : report.statusCategory === 'final' ? (
-                      <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        Final
-                      </span>
-                    ) : report.statusCategory === 'signed_off' ? (
-                      <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                        Signed off
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-600 text-white shadow-2xs">
-                        New
-                      </span>
-                    )}
-                  </td>
+                    {/* CC */}
+                    <td className="py-3 px-4 font-semibold text-slate-700">
+                      {report.cc}
+                    </td>
 
-                  {/* ACTIONS */}
-                  <td className="py-3 px-4 relative">
-                    <div className="flex items-center gap-2 font-semibold text-xs text-blue-600">
+                    {/* STATUS */}
+                    <td className="py-3 px-4">
                       {report.statusCategory === 'create_bill' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleCreateBillFromOpd(report)}
-                          className="hover:underline flex items-center gap-1 cursor-pointer text-orange-600 font-bold"
-                        >
-                          <Receipt className="w-3.5 h-3.5" />
-                          <span>Create bill</span>
-                        </button>
-                      ) : (report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReportPrint(report.rawRequest)}
-                          className="hover:underline flex items-center gap-1 cursor-pointer text-emerald-700 font-bold"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View report</span>
-                        </button>
+                        <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-orange-100 text-orange-700 border border-orange-200">
+                          Create bill
+                        </span>
+                      ) : report.statusCategory === 'in_progress' ? (
+                        <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                          In progress
+                        </span>
+                      ) : report.statusCategory === 'final' ? (
+                        <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          Final
+                        </span>
+                      ) : report.statusCategory === 'signed_off' ? (
+                        <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                          Signed off
+                        </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenProcessRequest(report.rawRequest)}
-                          className="hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Enter results</span>
-                        </button>
+                        <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-600 text-white shadow-2xs">
+                          New
+                        </span>
                       )}
+                    </td>
 
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (openReportActionMenuId === report.id) {
-                              setOpenReportActionMenuId(null);
-                              return;
-                            }
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const spaceBelow = window.innerHeight - rect.bottom;
-                            const openUpward = spaceBelow < 190;
-                            setReportActionMenuPos({
-                              top: openUpward ? null : rect.bottom + 4,
-                              bottom: openUpward ? window.innerHeight - rect.top + 4 : null,
-                              right: Math.max(12, window.innerWidth - rect.right),
-                            });
-                            setOpenReportActionMenuId(report.id);
-                          }}
-                          className="text-slate-500 hover:text-slate-800 hover:bg-slate-100 p-1.5 rounded-lg cursor-pointer transition-colors"
-                          title="More actions"
-                        >
-                          <MoreHorizontal className="w-4 h-4" />
-                        </button>
-
-                        {openReportActionMenuId === report.id && (
-                          <div
-                            style={{
-                              position: 'fixed',
-                              top: reportActionMenuPos.top !== null ? `${reportActionMenuPos.top}px` : 'auto',
-                              bottom: reportActionMenuPos.bottom !== null ? `${reportActionMenuPos.bottom}px` : 'auto',
-                              right: `${reportActionMenuPos.right}px`,
-                            }}
-                            className="w-44 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9999] py-1 text-xs font-semibold text-slate-700"
-                            onMouseLeave={() => setOpenReportActionMenuId(null)}
+                    {/* ACTIONS */}
+                    <td className="py-3 px-4 relative">
+                      <div className="flex items-center gap-2 font-semibold text-xs text-blue-600">
+                        {report.statusCategory === 'create_bill' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleCreateBillFromOpd(report)}
+                            className="hover:underline flex items-center gap-1 cursor-pointer text-orange-600 font-bold"
                           >
-                            {(report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenReportActionMenuId(null);
-                                    handleOpenReportPrint(report.rawRequest);
-                                  }}
-                                  className="w-full px-3 py-2 text-left hover:bg-emerald-50 text-emerald-700 flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  <span>Browse print</span>
-                                </button>
+                            <Receipt className="w-3.5 h-3.5" />
+                            <span>Create bill</span>
+                          </button>
+                        ) : (report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReportPrint(report.rawRequest)}
+                            className="hover:underline flex items-center gap-1 cursor-pointer text-emerald-700 font-bold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View report</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenProcessRequest(report.rawRequest)}
+                            className="hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Enter results</span>
+                          </button>
+                        )}
+
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (openReportActionMenuId === report.id) {
+                                setOpenReportActionMenuId(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const spaceBelow = window.innerHeight - rect.bottom;
+                              const openUpward = spaceBelow < 190;
+                              setReportActionMenuPos({
+                                top: openUpward ? null : rect.bottom + 4,
+                                bottom: openUpward ? window.innerHeight - rect.top + 4 : null,
+                                right: Math.max(12, window.innerWidth - rect.right),
+                              });
+                              setOpenReportActionMenuId(report.id);
+                            }}
+                            className="text-slate-500 hover:text-slate-800 hover:bg-slate-100 p-1.5 rounded-lg cursor-pointer transition-colors"
+                            title="More actions"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+
+                          {openReportActionMenuId === report.id && (
+                            <div
+                              style={{
+                                position: 'fixed',
+                                top: reportActionMenuPos.top !== null ? `${reportActionMenuPos.top}px` : 'auto',
+                                bottom: reportActionMenuPos.bottom !== null ? `${reportActionMenuPos.bottom}px` : 'auto',
+                                right: `${reportActionMenuPos.right}px`,
+                              }}
+                              className="w-44 bg-white border border-slate-200 rounded-xl shadow-2xl z-[9999] py-1 text-xs font-semibold text-slate-700"
+                              onMouseLeave={() => setOpenReportActionMenuId(null)}
+                            >
+                              {(report.statusCategory === 'final' || report.statusCategory === 'signed_off') ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenReportActionMenuId(null);
+                                      handleOpenReportPrint(report.rawRequest);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-emerald-50 text-emerald-700 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>Browse print</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenReportActionMenuId(null);
+                                      handleOpenProcessRequest(report.rawRequest);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-orange-50 text-orange-600 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Edit report</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenReportActionMenuId(null);
+                                      handleOpenReportPrint(report.rawRequest);
+                                    }}
+                                    className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-700 flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>View report</span>
+                                  </button>
+                                </>
+                              ) : (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setOpenReportActionMenuId(null);
                                     handleOpenProcessRequest(report.rawRequest);
                                   }}
-                                  className="w-full px-3 py-2 text-left hover:bg-orange-50 text-orange-600 flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                  <span>Edit report</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenReportActionMenuId(null);
-                                    handleOpenReportPrint(report.rawRequest);
-                                  }}
                                   className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-700 flex items-center gap-2 cursor-pointer"
                                 >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>View report</span>
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Enter results</span>
                                 </button>
-                              </>
-                            ) : (
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOpenReportActionMenuId(null);
-                                  handleOpenProcessRequest(report.rawRequest);
+                                  const rawReq = report.rawRequest;
+                                  const initialTests = Array.isArray(rawReq?.tests)
+                                    ? rawReq.tests
+                                    : (typeof rawReq?.tests === 'string'
+                                      ? rawReq.tests.split(',').map(t => t.trim()).filter(Boolean)
+                                      : []);
+                                  setManageTestsModalRequest(rawReq);
+                                  setManageTestsList(initialTests);
+                                  setManageTestsSearch('');
                                 }}
-                                className="w-full px-3 py-2 text-left hover:bg-blue-50 text-blue-700 flex items-center gap-2 cursor-pointer"
+                                className="w-full px-3 py-2 text-left hover:bg-indigo-50 text-indigo-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
                               >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>Enter results</span>
+                                <FlaskConical className="w-3.5 h-3.5" />
+                                <span>Add / Remove Tests</span>
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenReportActionMenuId(null);
-                                const rawReq = report.rawRequest;
-                                const initialTests = Array.isArray(rawReq?.tests)
-                                  ? rawReq.tests
-                                  : (typeof rawReq?.tests === 'string'
-                                    ? rawReq.tests.split(',').map(t => t.trim()).filter(Boolean)
-                                    : []);
-                                setManageTestsModalRequest(rawReq);
-                                setManageTestsList(initialTests);
-                                setManageTestsSearch('');
-                              }}
-                              className="w-full px-3 py-2 text-left hover:bg-indigo-50 text-indigo-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
-                            >
-                              <FlaskConical className="w-3.5 h-3.5" />
-                              <span>Add / Remove Tests</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenReportActionMenuId(null);
-                                handleOpenReceiptView(report);
-                              }}
-                              className="w-full px-3 py-2 text-left hover:bg-slate-50 text-slate-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
-                            >
-                              <Receipt className="w-3.5 h-3.5" />
-                              <span>View bill</span>
-                            </button>
-                          </div>
-                        )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenReportActionMenuId(null);
+                                  handleOpenReceiptView(report);
+                                }}
+                                className="w-full px-3 py-2 text-left hover:bg-slate-50 text-slate-700 flex items-center gap-2 cursor-pointer border-t border-slate-100"
+                              >
+                                <Receipt className="w-3.5 h-3.5" />
+                                <span>View bill</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* PAGINATION TOOLBAR */}
-      {sortedReports.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50/80 border-t border-slate-200 text-xs font-semibold text-slate-600">
-          {/* Left: Range Info */}
-          <div className="flex items-center gap-3">
-            <span>
-              Showing <strong className="text-slate-900 font-bold">{(safeReportPage - 1) * reportsPageSize + 1}</strong> to <strong className="text-slate-900 font-bold">{Math.min(safeReportPage * reportsPageSize, sortedReports.length)}</strong> of <strong className="text-slate-900 font-bold">{sortedReports.length}</strong> reports
-            </span>
+        {/* PAGINATION TOOLBAR */}
+        {sortedReports.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50/80 border-t border-slate-200 text-xs font-semibold text-slate-600">
+            {/* Left: Range Info */}
+            <div className="flex items-center gap-3">
+              <span>
+                Showing <strong className="text-slate-900 font-bold">{(safeReportPage - 1) * reportsPageSize + 1}</strong> to <strong className="text-slate-900 font-bold">{Math.min(safeReportPage * reportsPageSize, sortedReports.length)}</strong> of <strong className="text-slate-900 font-bold">{sortedReports.length}</strong> reports
+              </span>
 
-            {/* Rows per page selector */}
-            <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
-              <span className="text-[11px] text-slate-500">Per page:</span>
-              <select
-                value={reportsPageSize}
-                onChange={(e) => {
-                  setReportsPageSize(Number(e.target.value));
-                  setReportsCurrentPage(1);
-                }}
-                className="h-7 px-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
-              >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
+              {/* Rows per page selector */}
+              <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
+                <span className="text-[11px] text-slate-500">Per page:</span>
+                <select
+                  value={reportsPageSize}
+                  onChange={(e) => {
+                    setReportsPageSize(Number(e.target.value));
+                    setReportsCurrentPage(1);
+                  }}
+                  className="h-7 px-2 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-800 outline-none focus:border-blue-500 cursor-pointer shadow-2xs"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
             </div>
-          </div>
 
-          {/* Right: Page Navigation Controls */}
-          <div className="flex items-center gap-1">
-            {/* First Page */}
-            <button
-              type="button"
-              disabled={safeReportPage <= 1}
-              onClick={() => setReportsCurrentPage(1)}
-              className="h-7 px-2 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
-              title="First page"
-            >
-              «
-            </button>
+            {/* Right: Page Navigation Controls */}
+            <div className="flex items-center gap-1">
+              {/* First Page */}
+              <button
+                type="button"
+                disabled={safeReportPage <= 1}
+                onClick={() => setReportsCurrentPage(1)}
+                className="h-7 px-2 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
+                title="First page"
+              >
+                «
+              </button>
 
-            {/* Prev Page */}
-            <button
-              type="button"
-              disabled={safeReportPage <= 1}
-              onClick={() => setReportsCurrentPage(prev => Math.max(1, prev - 1))}
-              className="h-7 px-2.5 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
-              title="Previous page"
-            >
-              ‹ Prev
-            </button>
+              {/* Prev Page */}
+              <button
+                type="button"
+                disabled={safeReportPage <= 1}
+                onClick={() => setReportsCurrentPage(prev => Math.max(1, prev - 1))}
+                className="h-7 px-2.5 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
+                title="Previous page"
+              >
+                ‹ Prev
+              </button>
 
-            {/* Numbered Page Buttons */}
-            <div className="flex items-center gap-1 px-1">
-              {(() => {
-                const pages = [];
-                const maxButtons = 5;
-                let startPage = Math.max(1, safeReportPage - Math.floor(maxButtons / 2));
-                let endPage = Math.min(totalReportPages, startPage + maxButtons - 1);
-                if (endPage - startPage + 1 < maxButtons) {
-                  startPage = Math.max(1, endPage - maxButtons + 1);
-                }
-                for (let p = startPage; p <= endPage; p++) {
-                  pages.push(
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setReportsCurrentPage(p)}
-                      className={`h-7 min-w-[28px] px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer shadow-2xs ${safeReportPage === p
+              {/* Numbered Page Buttons */}
+              <div className="flex items-center gap-1 px-1">
+                {(() => {
+                  const pages = [];
+                  const maxButtons = 5;
+                  let startPage = Math.max(1, safeReportPage - Math.floor(maxButtons / 2));
+                  let endPage = Math.min(totalReportPages, startPage + maxButtons - 1);
+                  if (endPage - startPage + 1 < maxButtons) {
+                    startPage = Math.max(1, endPage - maxButtons + 1);
+                  }
+                  for (let p = startPage; p <= endPage; p++) {
+                    pages.push(
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setReportsCurrentPage(p)}
+                        className={`h-7 min-w-[28px] px-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer shadow-2xs ${safeReportPage === p
                           ? 'bg-blue-600 text-white border border-blue-600'
                           : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                    >
-                      {p}
-                    </button>
-                  );
-                }
-                return pages;
-              })()}
+                          }`}
+                      >
+                        {p}
+                      </button>
+                    );
+                  }
+                  return pages;
+                })()}
+              </div>
+
+              {/* Next Page */}
+              <button
+                type="button"
+                disabled={safeReportPage >= totalReportPages}
+                onClick={() => setReportsCurrentPage(prev => Math.min(totalReportPages, prev + 1))}
+                className="h-7 px-2.5 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
+                title="Next page"
+              >
+                Next ›
+              </button>
+
+              {/* Last Page */}
+              <button
+                type="button"
+                disabled={safeReportPage >= totalReportPages}
+                onClick={() => setReportsCurrentPage(totalReportPages)}
+                className="h-7 px-2 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
+                title="Last page"
+              >
+                »
+              </button>
             </div>
-
-            {/* Next Page */}
-            <button
-              type="button"
-              disabled={safeReportPage >= totalReportPages}
-              onClick={() => setReportsCurrentPage(prev => Math.min(totalReportPages, prev + 1))}
-              className="h-7 px-2.5 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
-              title="Next page"
-            >
-              Next ›
-            </button>
-
-            {/* Last Page */}
-            <button
-              type="button"
-              disabled={safeReportPage >= totalReportPages}
-              onClick={() => setReportsCurrentPage(totalReportPages)}
-              className="h-7 px-2 border border-slate-200 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-bold transition-colors cursor-pointer shadow-2xs"
-              title="Last page"
-            >
-              »
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
-  </div>
-);
+  );
 
-if (isTodaysReportsView) {
+  if (isTodaysReportsView) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-4 pb-12 bg-slate-50/50 min-h-screen">
+          {renderReportsTableView()}
+        </div>
+        {renderSharedModals()}
+      </DashboardLayout>
+    );
+  }
+
+  // MAIN DASHBOARD VIEW
   return (
     <DashboardLayout>
-      <div className="space-y-4 pb-12 bg-slate-50/50 min-h-screen">
-        {renderReportsTableView()}
-      </div>
-      {renderSharedModals()}
-    </DashboardLayout>
-  );
-}
+      <div className="space-y-5 pb-12 bg-slate-50/50 min-h-screen">
 
-// MAIN DASHBOARD VIEW
-return (
-  <DashboardLayout>
-    <div className="space-y-5 pb-12 bg-slate-50/50 min-h-screen">
-
-      {/* HEADER TITLE (hidden when unified Lab Request table is active) */}
-      {activeSection !== 'lab-request' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Dashboard Overview
-            </h1>
-            <p className="text-sm text-slate-500 font-medium mt-0.5">
-              Welcome back. Here is your daily lab performance and request summary.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* TOP DASHBOARD CARDS - MATCHING REFERENCE DESIGN */}
-      <div className={`grid grid-cols-1 ${isSingleSection ? '' : 'md:grid-cols-2'} gap-5 pt-1 items-stretch`}>
-
-        {/* CARD 1: Payments due */}
-        {(!isSingleSection || activeSection === 'payments-due') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-            {(() => {
-              const duePage = getPaginatedSlice(filteredDueBills, overviewPages.due, overviewPageSize);
-              return (
-                <>
-                  {/* Header */}
-                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Payments due</h2>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-red-100 text-red-700">
-                          ₹{totalDueAmount.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 font-medium mt-0.5">Pending dues across all patients</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=due-reports')}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
-                    >
-                      View all ({filteredDueBills.length})
-                    </button>
-                  </div>
-
-                  {/* Content / List */}
-                  <div className="flex-1 py-3 flex flex-col justify-start">
-                    {filteredDueBills.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
-                        <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 mb-3">
-                          <Check className="w-6 h-6 stroke-[2.5]" />
-                        </div>
-                        <p className="text-sm font-bold text-slate-700">All dues are cleared</p>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5">There are no outstanding lab dues.</p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-xs text-slate-500 font-semibold pb-1">
-                          <span>Pending: <strong className="text-slate-800">{filteredDueBills.length}</strong> Patient(s)</span>
-                          <span className="font-extrabold text-red-600">Total ₹{totalDueAmount.toLocaleString('en-IN')}</span>
-                        </div>
-                        {duePage.items.map((bill) => (
-                          <div
-                            key={bill._id}
-                            onClick={() => router.push('/dashboard?view=due-reports')}
-                            className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="min-w-0 flex-1 pr-2">
-                              <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
-                              <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
-                                <span className="font-mono font-semibold">Bill #{bill.billNo || bill.labId}</span>
-                                <span>•</span>
-                                <span>{bill.patientId?.mobile || 'No Mobile'}</span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2.5 shrink-0">
-                              <div className="text-right">
-                                <span className="font-extrabold text-red-600 block text-sm">₹{(bill.dueAmount || bill.totalAmount || 0).toLocaleString('en-IN')}</span>
-                                <span className="text-[10px] text-slate-400 font-semibold">{bill.paymentStatus || 'Unpaid'}</span>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <OverviewPagination
-                    totalItems={filteredDueBills.length}
-                    currentPage={duePage.currentPage}
-                    totalPages={duePage.totalPages}
-                    startNum={duePage.startNum}
-                    endNum={duePage.endNum}
-                    pageSize={overviewPageSize}
-                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, due: page }))}
-                    onPageSizeChange={handleOverviewPageSizeChange}
-                  />
-                </>
-              );
-            })()}
+        {/* HEADER TITLE (hidden when unified Lab Request table is active) */}
+        {activeSection !== 'lab-request' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                Dashboard Overview
+              </h1>
+              <p className="text-sm text-slate-500 font-medium mt-0.5">
+                Welcome back. Here is your daily lab performance and request summary.
+              </p>
+            </div>
           </div>
         )}
 
-        {/* CARD 2: Recent transactions */}
-        {(!isSingleSection || activeSection === 'recent-transactions') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-            {(() => {
-              const txPage = getPaginatedSlice(labBills, overviewPages.transactions, overviewPageSize);
-              return (
-                <>
-                  {/* Header */}
-                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent transactions</h2>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
-                          {labBills.length} Total
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 font-medium mt-0.5">Collected lab billing records</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=todays-reports')}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
-                    >
-                      View all ({labBills.length})
-                    </button>
-                  </div>
+        {/* TOP DASHBOARD CARDS - MATCHING REFERENCE DESIGN */}
+        <div className={`grid grid-cols-1 ${isSingleSection ? '' : 'md:grid-cols-2'} gap-5 pt-1 items-stretch`}>
 
-                  {/* Content / List */}
-                  <div className="flex-1 py-3 flex flex-col justify-start">
-                    {labBills.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-                          <Receipt className="w-6 h-6" />
+          {/* CARD 1: Payments due */}
+          {(!isSingleSection || activeSection === 'payments-due') && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+              {(() => {
+                const duePage = getPaginatedSlice(filteredDueBills, overviewPages.due, overviewPageSize);
+                return (
+                  <>
+                    {/* Header */}
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg font-bold text-slate-800 tracking-tight">Payments due</h2>
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-red-100 text-red-700">
+                            ₹{totalDueAmount.toLocaleString('en-IN')}
+                          </span>
                         </div>
-                        <p className="text-sm font-bold text-slate-700">No transactions recorded yet</p>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5 mb-3.5">Get started by creating a new bill.</p>
-                        <button
-                          type="button"
-                          onClick={() => router.push('/new-bill')}
-                          className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Create Report</span>
-                        </button>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">Pending dues across all patients</p>
                       </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {txPage.items.map((bill) => (
-                          <div
-                            key={bill._id}
-                            onClick={() => router.push('/dashboard?view=transactions')}
-                            className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
-                          >
-                            <div className="min-w-0 flex-1 pr-2">
-                              <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
-                              <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
-                                <span className="font-mono font-semibold">#{bill.billNo || bill.labId}</span>
-                                <span>•</span>
-                                <span>{bill.paymentMethod || 'Cash'}</span>
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard?view=due-reports')}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                      >
+                        View all ({filteredDueBills.length})
+                      </button>
+                    </div>
+
+                    {/* Content / List */}
+                    <div className="flex-1 py-3 flex flex-col justify-start">
+                      {filteredDueBills.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center text-center my-auto py-12">
+                          <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 mb-3">
+                            <Check className="w-6 h-6 stroke-[2.5]" />
+                          </div>
+                          <p className="text-sm font-bold text-slate-700">All dues are cleared</p>
+                          <p className="text-xs text-slate-400 font-medium mt-0.5">There are no outstanding lab dues.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold pb-1">
+                            <span>Pending: <strong className="text-slate-800">{filteredDueBills.length}</strong> Patient(s)</span>
+                            <span className="font-extrabold text-red-600">Total ₹{totalDueAmount.toLocaleString('en-IN')}</span>
+                          </div>
+                          {duePage.items.map((bill) => (
+                            <div
+                              key={bill._id}
+                              onClick={() => router.push('/dashboard?view=due-reports')}
+                              className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0 flex-1 pr-2">
+                                <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
+                                  <span className="font-mono font-semibold">Bill #{bill.billNo || bill.labId}</span>
+                                  <span>•</span>
+                                  <span>{bill.patientId?.mobile || 'No Mobile'}</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <div className="text-right">
+                                  <span className="font-extrabold text-red-600 block text-sm">₹{(bill.dueAmount || bill.totalAmount || 0).toLocaleString('en-IN')}</span>
+                                  <span className="text-[10px] text-slate-400 font-semibold">{bill.paymentStatus || 'Unpaid'}</span>
+                                </div>
                               </div>
                             </div>
-                            <div className="text-right shrink-0">
-                              <span className="font-extrabold text-emerald-600 block text-sm">₹{(bill.paidAmount || bill.totalAmount || 0).toLocaleString('en-IN')}</span>
-                              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${bill.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                                }`}>{bill.paymentStatus || 'Paid'}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <OverviewPagination
-                    totalItems={labBills.length}
-                    currentPage={txPage.currentPage}
-                    totalPages={txPage.totalPages}
-                    startNum={txPage.startNum}
-                    endNum={txPage.endNum}
-                    pageSize={overviewPageSize}
-                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, transactions: page }))}
-                    onPageSizeChange={handleOverviewPageSizeChange}
-                  />
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* CARD 3: Recent activities (Tracking of lab module) */}
-        {(!isSingleSection || activeSection === 'recent-activities') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-            {(() => {
-              const actPage = getPaginatedSlice(allLabActivities, overviewPages.activities, overviewPageSize);
-              return (
-                <>
-                  {/* Header */}
-                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent activities</h2>
-                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100/90 text-amber-800 inline-flex items-center gap-1">
-                          <span>★</span>
-                          <span>Lab Audit</span>
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 font-medium mt-0.5">Audit trail of orders, testing & sign-offs</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=activities')}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
-                    >
-                      View all ({allLabActivities.length})
-                    </button>
-                  </div>
-
-                  {/* Lab Module Activity Feed */}
-                  <div className="flex-1 py-3 flex flex-col justify-start">
-                    {allLabActivities.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-                          <Activity className="w-6 h-6 text-slate-400" />
+                          ))}
                         </div>
-                        <p className="text-sm font-bold text-slate-700">No recent lab activities</p>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5">Test orders and updates will appear here.</p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {actPage.items.map((item) => (
-                          <div
-                            key={item.id}
-                            onClick={() => router.push('/dashboard?view=activities')}
-                            className="flex items-center gap-3 p-3 bg-slate-50 hover:bg-blue-50/60 rounded-xl border border-slate-150 transition-colors text-xs cursor-pointer"
-                          >
-                            <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dotColor || 'bg-blue-500'}`} />
-                            <div className="flex-1 min-w-0">
-                              <p className="font-bold text-slate-900 truncate">
-                                {item.patientName} <span className="font-normal text-slate-500">({item.tests || item.title})</span>
-                              </p>
-                              <p className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
-                                <span className="font-mono font-semibold text-slate-700">{item.labId}</span> • <span className="font-bold text-slate-800">{item.action}</span> • {item.performedBy}
-                              </p>
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-semibold shrink-0">{formatTimeAgo(item.timestamp)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <OverviewPagination
-                    totalItems={allLabActivities.length}
-                    currentPage={actPage.currentPage}
-                    totalPages={actPage.totalPages}
-                    startNum={actPage.startNum}
-                    endNum={actPage.endNum}
-                    pageSize={overviewPageSize}
-                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, activities: page }))}
-                    onPageSizeChange={handleOverviewPageSizeChange}
-                  />
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* CARD 4: Lab request (Unified Reports Table View) */}
-        {(!isSingleSection || activeSection === 'lab-request') && renderReportsTableView()}
-
-        {/* CARD 5: Complete lab report (Completed / Signed off reports) */}
-        {(!isSingleSection || activeSection === 'complete-lab-report') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-            {(() => {
-              const completedList = rawReportsList.filter(
-                item => item.statusCategory === 'final' || item.statusCategory === 'signed_off' || item.reportStatus === 'Completed' || item.reportStatus === 'Signed off'
-              );
-              const compPage = getPaginatedSlice(completedList, overviewPages.completed, overviewPageSize);
-              return (
-                <>
-                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-800 tracking-tight">Complete lab report</h2>
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
-                          {completedList.length} Done
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-400 font-medium mt-0.5">Completed &amp; signed-off lab reports ready to view or print</p>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => router.push('/dashboard?view=todays-reports')}
-                      className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer shrink-0"
-                    >
-                      View all ({completedList.length})
-                    </button>
-                  </div>
 
-                  <div className="flex-1 py-4 flex flex-col justify-start">
-                    {completedList.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center text-center my-auto py-12">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
-                          <FileCheck2 className="w-6 h-6" />
+                    {/* Footer */}
+                    <OverviewPagination
+                      totalItems={filteredDueBills.length}
+                      currentPage={duePage.currentPage}
+                      totalPages={duePage.totalPages}
+                      startNum={duePage.startNum}
+                      endNum={duePage.endNum}
+                      pageSize={overviewPageSize}
+                      onPageChange={(page) => setOverviewPages((p) => ({ ...p, due: page }))}
+                      onPageSizeChange={handleOverviewPageSizeChange}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* CARD 2: Recent transactions */}
+          {(!isSingleSection || activeSection === 'recent-transactions') && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+              {(() => {
+                const txPage = getPaginatedSlice(labBills, overviewPages.transactions, overviewPageSize);
+                return (
+                  <>
+                    {/* Header */}
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent transactions</h2>
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800">
+                            {labBills.length} Total
+                          </span>
                         </div>
-                        <p className="text-sm font-bold text-slate-700">No completed lab reports yet</p>
-                        <p className="text-xs text-slate-400 font-medium mt-0.5">Reports marked Completed or Signed off will appear here.</p>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">Collected lab billing records</p>
                       </div>
-                    ) : (
-                      <div className="space-y-3">
-                        {compPage.items.map((item) => (
-                          <div
-                            key={item.id || item.labId}
-                            onClick={() => handleOpenReportPrint(item.rawRequest)}
-                            className="p-3.5 bg-slate-50 hover:bg-emerald-50/60 rounded-xl border border-slate-150 hover:border-emerald-300 text-sm transition-colors space-y-2 cursor-pointer"
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard?view=todays-reports')}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                      >
+                        View all ({labBills.length})
+                      </button>
+                    </div>
+
+                    {/* Content / List */}
+                    <div className="flex-1 py-3 flex flex-col justify-start">
+                      {labBills.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center text-center my-auto py-12">
+                          <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+                            <Receipt className="w-6 h-6" />
+                          </div>
+                          <p className="text-sm font-bold text-slate-700">No transactions recorded yet</p>
+                          <p className="text-xs text-slate-400 font-medium mt-0.5 mb-3.5">Get started by creating a new bill.</p>
+                          <button
+                            type="button"
+                            onClick={() => router.push('/new-bill')}
+                            className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-bold text-slate-900 truncate">{item.patientName}</span>
-                                <span className="text-xs text-slate-500 font-medium shrink-0">{item.ageSex}</span>
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${item.source === 'IPD'
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Create Report</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {txPage.items.map((bill) => (
+                            <div
+                              key={bill._id}
+                              onClick={() => router.push('/dashboard?view=transactions')}
+                              className="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-orange-50/50 rounded-xl border border-slate-150 hover:border-orange-200 text-xs transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0 flex-1 pr-2">
+                                <span className="font-bold text-slate-900 block truncate">{bill.patientId?.patientName || 'Patient'}</span>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium mt-0.5">
+                                  <span className="font-mono font-semibold">#{bill.billNo || bill.labId}</span>
+                                  <span>•</span>
+                                  <span>{bill.paymentMethod || 'Cash'}</span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className="font-extrabold text-emerald-600 block text-sm">₹{(bill.paidAmount || bill.totalAmount || 0).toLocaleString('en-IN')}</span>
+                                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${bill.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                  }`}>{bill.paymentStatus || 'Paid'}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer */}
+                    <OverviewPagination
+                      totalItems={labBills.length}
+                      currentPage={txPage.currentPage}
+                      totalPages={txPage.totalPages}
+                      startNum={txPage.startNum}
+                      endNum={txPage.endNum}
+                      pageSize={overviewPageSize}
+                      onPageChange={(page) => setOverviewPages((p) => ({ ...p, transactions: page }))}
+                      onPageSizeChange={handleOverviewPageSizeChange}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* CARD 3: Recent activities (Tracking of lab module) */}
+          {(!isSingleSection || activeSection === 'recent-activities') && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+              {(() => {
+                const actPage = getPaginatedSlice(allLabActivities, overviewPages.activities, overviewPageSize);
+                return (
+                  <>
+                    {/* Header */}
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg font-bold text-slate-800 tracking-tight">Recent activities</h2>
+                          <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100/90 text-amber-800 inline-flex items-center gap-1">
+                            <span>★</span>
+                            <span>Lab Audit</span>
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 font-medium mt-0.5">Audit trail of orders, testing & sign-offs</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard?view=activities')}
+                        className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                      >
+                        View all ({allLabActivities.length})
+                      </button>
+                    </div>
+
+                    {/* Lab Module Activity Feed */}
+                    <div className="flex-1 py-3 flex flex-col justify-start">
+                      {allLabActivities.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center text-center my-auto py-12">
+                          <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+                            <Activity className="w-6 h-6 text-slate-400" />
+                          </div>
+                          <p className="text-sm font-bold text-slate-700">No recent lab activities</p>
+                          <p className="text-xs text-slate-400 font-medium mt-0.5">Test orders and updates will appear here.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {actPage.items.map((item) => (
+                            <div
+                              key={item.id}
+                              onClick={() => router.push('/dashboard?view=activities')}
+                              className="flex items-center gap-3 p-3 bg-slate-50 hover:bg-blue-50/60 rounded-xl border border-slate-150 transition-colors text-xs cursor-pointer"
+                            >
+                              <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dotColor || 'bg-blue-500'}`} />
+                              <div className="flex-1 min-w-0">
+                                <p className="font-bold text-slate-900 truncate">
+                                  {item.patientName} <span className="font-normal text-slate-500">({item.tests || item.title})</span>
+                                </p>
+                                <p className="text-[10px] text-slate-500 font-medium truncate mt-0.5">
+                                  <span className="font-mono font-semibold text-slate-700">{item.labId}</span> • <span className="font-bold text-slate-800">{item.action}</span> • {item.performedBy}
+                                </p>
+                              </div>
+                              <span className="text-[10px] text-slate-400 font-semibold shrink-0">{formatTimeAgo(item.timestamp)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer */}
+                    <OverviewPagination
+                      totalItems={allLabActivities.length}
+                      currentPage={actPage.currentPage}
+                      totalPages={actPage.totalPages}
+                      startNum={actPage.startNum}
+                      endNum={actPage.endNum}
+                      pageSize={overviewPageSize}
+                      onPageChange={(page) => setOverviewPages((p) => ({ ...p, activities: page }))}
+                      onPageSizeChange={handleOverviewPageSizeChange}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* CARD 4: Lab request (Unified Reports Table View) */}
+          {(!isSingleSection || activeSection === 'lab-request') && renderReportsTableView()}
+
+          {/* CARD 5: Complete lab report (Completed / Signed off reports) */}
+          {(!isSingleSection || activeSection === 'complete-lab-report') && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+              {(() => {
+                const completedList = rawReportsList.filter(
+                  item => item.statusCategory === 'final' || item.statusCategory === 'signed_off' || item.reportStatus === 'Completed' || item.reportStatus === 'Signed off'
+                );
+                const compPage = getPaginatedSlice(completedList, overviewPages.completed, overviewPageSize);
+                return (
+                  <>
+                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-lg font-bold text-slate-800 tracking-tight">Complete lab report</h2>
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                            {completedList.length} Done
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-400 font-medium mt-0.5">Completed &amp; signed-off lab reports ready to view or print</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard?view=todays-reports')}
+                        className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        View all ({completedList.length})
+                      </button>
+                    </div>
+
+                    <div className="flex-1 py-4 flex flex-col justify-start">
+                      {completedList.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center text-center my-auto py-12">
+                          <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+                            <FileCheck2 className="w-6 h-6" />
+                          </div>
+                          <p className="text-sm font-bold text-slate-700">No completed lab reports yet</p>
+                          <p className="text-xs text-slate-400 font-medium mt-0.5">Reports marked Completed or Signed off will appear here.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {compPage.items.map((item) => (
+                            <div
+                              key={item.id || item.labId}
+                              onClick={() => handleOpenReportPrint(item.rawRequest)}
+                              className="p-3.5 bg-slate-50 hover:bg-emerald-50/60 rounded-xl border border-slate-150 hover:border-emerald-300 text-sm transition-colors space-y-2 cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-bold text-slate-900 truncate">{item.patientName}</span>
+                                  <span className="text-xs text-slate-500 font-medium shrink-0">{item.ageSex}</span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${item.source === 'IPD'
                                     ? 'bg-purple-100 text-purple-700'
                                     : item.source === 'OPD'
                                       ? 'bg-blue-100 text-blue-700'
                                       : 'bg-orange-100 text-orange-700'
-                                  }`}>
-                                  {item.source || 'LAB'}
+                                    }`}>
+                                    {item.source || 'LAB'}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 shrink-0">
+                                    {item.reportStatus || 'Completed'}
+                                  </span>
+                                </div>
+                                <span className="font-mono font-bold text-[10px] text-slate-500 shrink-0">
+                                  #LAB{item.labId}
                                 </span>
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 shrink-0">
-                                  {item.reportStatus || 'Completed'}
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-[11px] text-slate-700 min-w-0">
+                                  <FlaskConical className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span className="font-bold text-slate-800 truncate">{item.tests}</span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-medium shrink-0">
+                                  {formatTimeAgo(item.createdAtDate)}
                                 </span>
                               </div>
-                              <span className="font-mono font-bold text-[10px] text-slate-500 shrink-0">
-                                #LAB{item.labId}
-                              </span>
-                            </div>
 
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 text-[11px] text-slate-700 min-w-0">
-                                <FlaskConical className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-slate-800 truncate">{item.tests}</span>
-                              </div>
-                              <span className="text-[10px] text-slate-400 font-medium shrink-0">
-                                {formatTimeAgo(item.createdAtDate)}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
-                              <div className="text-[10px] text-slate-500 font-medium truncate">
-                                <span className="text-slate-400">Ref:</span> <strong className="text-slate-700">{item.referredBy}</strong>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReportPrint(item.rawRequest)}
-                                  className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  <span>View report</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenProcessRequest(item.rawRequest)}
-                                  className="px-2.5 py-1 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReportPrint(item.rawRequest)}
-                                  className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 hover:bg-slate-200/60 rounded-md cursor-pointer transition-colors"
-                                  title="View details"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                </button>
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                                <div className="text-[10px] text-slate-500 font-medium truncate">
+                                  <span className="text-slate-400">Ref:</span> <strong className="text-slate-700">{item.referredBy}</strong>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReportPrint(item.rawRequest)}
+                                    className="px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>View report</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenProcessRequest(item.rawRequest)}
+                                    className="px-2.5 py-1 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReportPrint(item.rawRequest)}
+                                    className="px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 hover:bg-slate-200/60 rounded-md cursor-pointer transition-colors"
+                                    title="View details"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <OverviewPagination
-                    totalItems={completedList.length}
-                    currentPage={compPage.currentPage}
-                    totalPages={compPage.totalPages}
-                    startNum={compPage.startNum}
-                    endNum={compPage.endNum}
-                    pageSize={overviewPageSize}
-                    onPageChange={(page) => setOverviewPages((p) => ({ ...p, completed: page }))}
-                    onPageSizeChange={handleOverviewPageSizeChange}
-                  />
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* CARD 6: Add Lab Test Manually */}
-        {(!isSingleSection || activeSection === 'add-lab-test') && (
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
-                  <FlaskConical className="w-5 h-5 text-orange-500" />
-                  <span>Add Lab Test Manually</span>
-                </h2>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Create a new lab test with price, parameters, reference ranges, and interpretation — synced across Lab Admin, Create Report, and Reception.
-                </p>
-              </div>
-              <span className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
-                Total Price: ₹{((Number(manualTestForm.basePrice) || 0) + ((Number(manualTestForm.basePrice) || 0) * (Number(manualTestForm.taxPercentage) || 0)) / 100).toFixed(2)}
-              </span>
-            </div>
-
-            <form onSubmit={handleSaveManualLabTest} className="space-y-5">
-              {/* Step 1: Test & Category */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
-                  <label className="lab-label lab-label-required">Category</label>
-                  <select
-                    value={manualTestForm.category}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, category: e.target.value }))}
-                    className="lab-input cursor-pointer"
-                  >
-                    {manualTestCategories.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-2">
-                  <label className="lab-label lab-label-required">Test / Report Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={manualTestForm.title}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, title: e.target.value }))}
-                    placeholder="e.g. Vitamin B12, Serum Calcium, Urine c/s"
-                    className="lab-input"
-                  />
-                </div>
-                <div>
-                  <label className="lab-label">Base Price (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={manualTestForm.basePrice}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, basePrice: e.target.value }))}
-                    className="lab-input"
-                  />
-                </div>
-                <div>
-                  <label className="lab-label">Tax (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={manualTestForm.taxPercentage}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, taxPercentage: e.target.value }))}
-                    className="lab-input"
-                  />
-                </div>
-                <div>
-                  <label className="lab-label">Sample Type</label>
-                  <input
-                    type="text"
-                    value={manualTestForm.sampleType}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, sampleType: e.target.value }))}
-                    placeholder="e.g. Blood, Urine, Serum"
-                    className="lab-input"
-                  />
-                </div>
-                <div>
-                  <label className="lab-label">Turnaround Time</label>
-                  <input
-                    type="text"
-                    value={manualTestForm.turnaroundTime}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, turnaroundTime: e.target.value }))}
-                    placeholder="e.g. Same Day, 24 Hours"
-                    className="lab-input"
-                  />
-                </div>
-                <div>
-                  <label className="lab-label">Short Description</label>
-                  <input
-                    type="text"
-                    value={manualTestForm.description}
-                    onChange={(e) => setManualTestForm(prev => ({ ...prev, description: e.target.value }))}
-                    placeholder="Optional test method or note"
-                    className="lab-input"
-                  />
-                </div>
-              </div>
-
-              {/* Step 2: Parameters */}
-              <div className="space-y-3 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800">
-                      Test Parameters ({manualTestForm.parameters.length})
-                    </h3>
-                    <p className="text-xs text-slate-500">Add result fields, units, and normal reference ranges</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setManualTestForm(prev => ({
-                      ...prev,
-                      parameters: [...prev.parameters, { name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
-                    }))}
-                    className="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Parameter</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {manualTestForm.parameters.map((param, idx) => (
-                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 items-center">
-                      <div className="sm:col-span-3">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Parameter Name</label>
-                        <input
-                          type="text"
-                          value={param.name}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualTestForm(prev => {
-                              const next = [...prev.parameters];
-                              next[idx] = { ...next[idx], name: val };
-                              return { ...prev, parameters: next };
-                            });
-                          }}
-                          placeholder="e.g. Hemoglobin"
-                          className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-orange-500"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Gender</label>
-                        <select
-                          value={param.gender}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualTestForm(prev => {
-                              const next = [...prev.parameters];
-                              next[idx] = { ...next[idx], gender: val };
-                              return { ...prev, parameters: next };
-                            });
-                          }}
-                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
-                        >
-                          <option value="Both">Both</option>
-                          <option value="Male">Male</option>
-                          <option value="Female">Female</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Reference Range</label>
-                        <input
-                          type="text"
-                          value={param.referenceRange}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualTestForm(prev => {
-                              const next = [...prev.parameters];
-                              next[idx] = { ...next[idx], referenceRange: val };
-                              return { ...prev, parameters: next };
-                            });
-                          }}
-                          placeholder="e.g. 13.5 - 17.5"
-                          className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
-                        />
-                      </div>
-                      <div className="sm:col-span-1">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Unit</label>
-                        <input
-                          type="text"
-                          value={param.unit}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualTestForm(prev => {
-                              const next = [...prev.parameters];
-                              next[idx] = { ...next[idx], unit: val };
-                              return { ...prev, parameters: next };
-                            });
-                          }}
-                          placeholder="g/dL"
-                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Type</label>
-                        <select
-                          value={param.fieldType}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setManualTestForm(prev => {
-                              const next = [...prev.parameters];
-                              next[idx] = { ...next[idx], fieldType: val };
-                              return { ...prev, parameters: next };
-                            });
-                          }}
-                          className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
-                        >
-                          <option value="Number">Number</option>
-                          <option value="Text">Text</option>
-                          <option value="Select">Dropdown (Select)</option>
-                          <option value="Multiline">Multiline</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-1 flex items-center justify-center gap-1 pt-4 sm:pt-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setManualTestForm(prev => ({
-                              ...prev,
-                              parameters: prev.parameters.filter((_, i) => i !== idx)
-                            }));
-                          }}
-                          disabled={manualTestForm.parameters.length <= 1}
-                          className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30 rounded-lg hover:bg-red-50 cursor-pointer"
-                          title="Remove parameter"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      {param.fieldType === 'Select' && (
-                        <div className="sm:col-span-12 pt-1 border-t border-slate-200/70">
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                            Dropdown Choices (comma-separated, e.g. Negative, Positive)
-                          </label>
-                          <input
-                            type="text"
-                            value={param.optionsText || ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setManualTestForm(prev => {
-                                const next = [...prev.parameters];
-                                next[idx] = { ...next[idx], optionsText: val };
-                                return { ...prev, parameters: next };
-                              });
-                            }}
-                            placeholder="Negative, Positive, Indeterminate"
-                            className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
-                          />
+                          ))}
                         </div>
                       )}
                     </div>
-                  ))}
-                </div>
-              </div>
 
-              {/* Step 3: Default Interpretation */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                <label className="lab-label">Default Interpretation / Notes (Optional)</label>
-                <textarea
-                  rows={3}
-                  value={manualTestForm.interpretation}
-                  onChange={(e) => setManualTestForm(prev => ({ ...prev, interpretation: e.target.value }))}
-                  placeholder="Optional default interpretation or clinical remarks..."
-                  className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
-                />
-              </div>
+                    <OverviewPagination
+                      totalItems={completedList.length}
+                      currentPage={compPage.currentPage}
+                      totalPages={compPage.totalPages}
+                      startNum={compPage.startNum}
+                      endNum={compPage.endNum}
+                      pageSize={overviewPageSize}
+                      onPageChange={(page) => setOverviewPages((p) => ({ ...p, completed: page }))}
+                      onPageSizeChange={handleOverviewPageSizeChange}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setManualTestForm({
-                    category: 'LAB',
-                    title: '',
-                    basePrice: 0,
-                    taxPercentage: 0,
-                    sampleType: 'Blood',
-                    turnaroundTime: 'Same Day',
-                    description: '',
-                    interpretation: '',
-                    parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
-                  })}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  Reset
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingManualTest}
-                  className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  {savingManualTest ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  <span>Save Lab Test</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* CARD 6B: Edit Report Format (Hospital-Specific) */}
-        {(!isSingleSection || activeSection === 'edit-report-format') && (() => {
-          const formatCategories = ['ALL', ...Array.from(new Set(availableLabTests.map(t => String(t.category || 'LAB').toUpperCase())))];
-          const filteredFormatTests = availableLabTests.filter(t => {
-            const catMatch = formatCategoryFilter === 'ALL' || String(t.category || '').toUpperCase() === formatCategoryFilter;
-            const q = formatSearchQuery.trim().toLowerCase();
-            const qMatch = !q || String(t.title || t.test || '').toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
-            return catMatch && qMatch;
-          });
-
-          return (
+          {/* CARD 6: Add Lab Test Manually */}
+          {(!isSingleSection || activeSection === 'add-lab-test') && (
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
-                    <Edit3 className="w-5 h-5 text-orange-500" />
-                    <span>Edit Lab Report Format</span>
+                    <FlaskConical className="w-5 h-5 text-orange-500" />
+                    <span>Add Lab Test Manually</span>
                   </h2>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Customize top heading, in-between section headings, parameters, units, reference ranges, and interpretation for your hospital only.
+                    Create a new lab test with price, parameters, reference ranges, and interpretation — synced across Lab Admin, Create Report, and Reception.
                   </p>
                 </div>
-                <span className="px-3 py-1 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold">
-                  Hospital: {hospitalSettings?.hospitalName || 'Current Hospital'}
+                <span className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                  Total Price: ₹{((Number(manualTestForm.basePrice) || 0) + ((Number(manualTestForm.basePrice) || 0) * (Number(manualTestForm.taxPercentage) || 0)) / 100).toFixed(2)}
                 </span>
               </div>
 
-              {/* Test Selector */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
-                <div className="md:col-span-3">
-                  <label className="lab-label">Category</label>
-                  <select
-                    value={formatCategoryFilter}
-                    onChange={(e) => setFormatCategoryFilter(e.target.value)}
-                    className="lab-input cursor-pointer"
-                  >
-                    {formatCategories.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-4">
-                  <label className="lab-label">Search Test</label>
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <form onSubmit={handleSaveManualLabTest} className="space-y-5">
+                {/* Step 1: Test & Category */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div>
+                    <label className="lab-label lab-label-required">Category</label>
+                    <select
+                      value={manualTestForm.category}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, category: e.target.value }))}
+                      className="lab-input cursor-pointer"
+                    >
+                      {manualTestCategories.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="lab-label lab-label-required">Test / Report Name</label>
                     <input
                       type="text"
-                      value={formatSearchQuery}
-                      onChange={(e) => setFormatSearchQuery(e.target.value)}
-                      placeholder="Search CBC, LFT, KFT..."
-                      className="lab-input pl-9"
+                      required
+                      value={manualTestForm.title}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, title: e.target.value }))}
+                      placeholder="e.g. Vitamin B12, Serum Calcium, Urine c/s"
+                      className="lab-input"
                     />
                   </div>
-                </div>
-                <div className="md:col-span-5">
-                  <label className="lab-label lab-label-required">Select Lab Test to Edit Format</label>
-                  <select
-                    value={selectedFormatTestId}
-                    onChange={(e) => {
-                      const found = availableLabTests.find(t => t._id === e.target.value);
-                      if (found) handleSelectTestForFormat(found);
-                    }}
-                    className="lab-input cursor-pointer"
-                  >
-                    <option value="">-- Choose a test ({filteredFormatTests.length} available) --</option>
-                    {filteredFormatTests.map(t => (
-                      <option key={t._id} value={t._id}>
-                        {t.title || t.test} ({t.category}) {t.hospitalId ? '★ Custom' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {!formatForm._id ? (
-                <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-                  <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-600">Select a lab test above to customize its print format</p>
-                  <p className="text-xs text-slate-400 mt-1">Changes saved here apply only to your hospital and will not affect other hospitals.</p>
-                </div>
-              ) : (
-                <form onSubmit={handleSaveReportFormat} className="space-y-5">
-                  {/* Top Headings */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 bg-white">
-                    <div>
-                      <label className="lab-label">Top Heading (Department)</label>
-                      <input
-                        type="text"
-                        value={formatForm.department}
-                        onChange={(e) => setFormatForm(prev => ({ ...prev, department: e.target.value }))}
-                        placeholder={`e.g. DEPARTMENT OF PATHOLOGY (default: ${formatForm.category})`}
-                        className="lab-input"
-                      />
-                      <p className="text-[11px] text-slate-400 mt-1">Printed as the main bold heading at the top of the report.</p>
-                    </div>
-                    <div>
-                      <label className="lab-label">Report Test Heading</label>
-                      <input
-                        type="text"
-                        value={formatForm.reportTitle}
-                        onChange={(e) => setFormatForm(prev => ({ ...prev, reportTitle: e.target.value }))}
-                        placeholder={formatForm.title}
-                        className="lab-input"
-                      />
-                      <p className="text-[11px] text-slate-400 mt-1">Printed right below the top heading (defaults to {formatForm.title}).</p>
-                    </div>
-                  </div>
-
-                  {/* Parameters & In-Between Headings */}
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-800">Parameters &amp; In-Between Headings</h3>
-                        <p className="text-[11px] text-slate-500">
-                          Enter an <b>In-Between Heading</b> (e.g. RED CELL INDICES) on a parameter to print a section heading above it. Consecutive rows with the same heading are grouped together.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setFormatForm(prev => ({
-                            ...prev,
-                            parameters: [
-                              ...(prev.parameters || []),
-                              { group: 'NEW SECTION HEADING', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
-                            ]
-                          }))}
-                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>+ Add Heading + Parameter</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFormatForm(prev => ({
-                            ...prev,
-                            parameters: [
-                              ...(prev.parameters || []),
-                              { group: '', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
-                            ]
-                          }))}
-                          className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 text-xs font-bold cursor-pointer flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>+ Add Parameter</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
-                            <th className="py-2.5 px-3 w-14">Order</th>
-                            <th className="py-2.5 px-3 min-w-[160px]">In-Between Heading</th>
-                            <th className="py-2.5 px-3 min-w-[180px]">Parameter Name *</th>
-                            <th className="py-2.5 px-3 min-w-[100px]">Unit</th>
-                            <th className="py-2.5 px-3 min-w-[160px]">Reference Range</th>
-                            <th className="py-2.5 px-3 w-28">Gender</th>
-                            <th className="py-2.5 px-3 w-14 text-center">Del</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {(formatForm.parameters || []).length === 0 ? (
-                            <tr>
-                              <td colSpan="7" className="py-6 text-center text-slate-400">
-                                No parameters yet. Click &ldquo;+ Add Parameter&rdquo; above to add one.
-                              </td>
-                            </tr>
-                          ) : (
-                            (formatForm.parameters || []).map((param, idx) => (
-                              <tr key={idx} className="hover:bg-orange-50/30">
-                                <td className="py-2 px-2">
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      onClick={() => handleMoveFormatParam(idx, -1)}
-                                      className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
-                                      title="Move Up"
-                                    >
-                                      <ArrowUp className="w-3.5 h-3.5 text-slate-600" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === formatForm.parameters.length - 1}
-                                      onClick={() => handleMoveFormatParam(idx, 1)}
-                                      className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
-                                      title="Move Down"
-                                    >
-                                      <ArrowDown className="w-3.5 h-3.5 text-slate-600" />
-                                    </button>
-                                  </div>
-                                </td>
-                                <td className="py-2 px-2">
-                                  <input
-                                    type="text"
-                                    value={param.group || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFormatForm(prev => ({
-                                        ...prev,
-                                        parameters: prev.parameters.map((item, i) => i === idx ? { ...item, group: val } : item)
-                                      }));
-                                    }}
-                                    placeholder="Optional heading..."
-                                    className="lab-input h-8 text-xs"
-                                  />
-                                </td>
-                                <td className="py-2 px-2">
-                                  <input
-                                    type="text"
-                                    required
-                                    value={param.name || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFormatForm(prev => ({
-                                        ...prev,
-                                        parameters: prev.parameters.map((item, i) => i === idx ? { ...item, name: val } : item)
-                                      }));
-                                    }}
-                                    placeholder="Parameter name"
-                                    className="lab-input h-8 text-xs font-semibold"
-                                  />
-                                </td>
-                                <td className="py-2 px-2">
-                                  <input
-                                    type="text"
-                                    value={param.unit || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFormatForm(prev => ({
-                                        ...prev,
-                                        parameters: prev.parameters.map((item, i) => i === idx ? { ...item, unit: val } : item)
-                                      }));
-                                    }}
-                                    placeholder="e.g. g/dL"
-                                    className="lab-input h-8 text-xs"
-                                  />
-                                </td>
-                                <td className="py-2 px-2">
-                                  <input
-                                    type="text"
-                                    value={param.referenceRange || ''}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFormatForm(prev => ({
-                                        ...prev,
-                                        parameters: prev.parameters.map((item, i) => i === idx ? { ...item, referenceRange: val } : item)
-                                      }));
-                                    }}
-                                    placeholder="e.g. 13.0 - 17.0"
-                                    className="lab-input h-8 text-xs"
-                                  />
-                                </td>
-                                <td className="py-2 px-2">
-                                  <select
-                                    value={param.gender || 'Both'}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setFormatForm(prev => ({
-                                        ...prev,
-                                        parameters: prev.parameters.map((item, i) => i === idx ? { ...item, gender: val } : item)
-                                      }));
-                                    }}
-                                    className="lab-input h-8 text-xs cursor-pointer"
-                                  >
-                                    <option value="Both">Both</option>
-                                    <option value="Male">Male</option>
-                                    <option value="Female">Female</option>
-                                  </select>
-                                </td>
-                                <td className="py-2 px-2 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => setFormatForm(prev => ({
-                                      ...prev,
-                                      parameters: prev.parameters.filter((_, i) => i !== idx)
-                                    }))}
-                                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                    title="Remove parameter"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Interpretation */}
                   <div>
-                    <label className="lab-label">Interpretation / Clinical Notes</label>
-                    <textarea
-                      rows={4}
-                      value={formatForm.interpretation}
-                      onChange={(e) => setFormatForm(prev => ({ ...prev, interpretation: e.target.value }))}
-                      placeholder="Enter test interpretation or clinical notes to print at the bottom of the report..."
-                      className="lab-input py-2"
+                    <label className="lab-label">Base Price (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={manualTestForm.basePrice}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, basePrice: e.target.value }))}
+                      className="lab-input"
                     />
                   </div>
-
-                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                    <button
-                      type="submit"
-                      disabled={savingFormat}
-                      className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
-                    >
-                      {savingFormat ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                      <span>Save Format (This Hospital)</span>
-                    </button>
+                  <div>
+                    <label className="lab-label">Tax (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={manualTestForm.taxPercentage}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, taxPercentage: e.target.value }))}
+                      className="lab-input"
+                    />
                   </div>
-                </form>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* CARD 7: Doctor Bill (Doctor-wise Lab Test Billing) */}
-        {(!isSingleSection || activeSection === 'doctor-bill') && (() => {
-          const dbData = getDoctorBillData();
-          return (
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
-                    <Receipt className="w-5 h-5 text-orange-500" />
-                    <span>Doctor Bill — Lab Test Statement</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    Track lab tests added by each doctor with prices, filter by Yesterday / Weekly / Monthly / Custom dates, download PDF, and send via WhatsApp.
-                  </p>
+                  <div>
+                    <label className="lab-label">Sample Type</label>
+                    <input
+                      type="text"
+                      value={manualTestForm.sampleType}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, sampleType: e.target.value }))}
+                      placeholder="e.g. Blood, Urine, Serum"
+                      className="lab-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="lab-label">Turnaround Time</label>
+                    <input
+                      type="text"
+                      value={manualTestForm.turnaroundTime}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, turnaroundTime: e.target.value }))}
+                      placeholder="e.g. Same Day, 24 Hours"
+                      className="lab-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="lab-label">Short Description</label>
+                    <input
+                      type="text"
+                      value={manualTestForm.description}
+                      onChange={(e) => setManualTestForm(prev => ({ ...prev, description: e.target.value }))}
+                      placeholder="Optional test method or note"
+                      className="lab-input"
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDownloadDoctorBillPdf}
-                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Download PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openDoctorBillWhatsAppModal}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>Send via WhatsApp</span>
-                  </button>
-                </div>
-              </div>
 
-              {/* Filters Bar */}
-              <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Date Filter:</span>
-                  {[
-                    { id: 'yesterday', label: 'Yesterday' },
-                    { id: 'today', label: 'Today' },
-                    { id: 'single', label: 'Any Day' },
-                    { id: 'weekly', label: 'Weekly (7 Days)' },
-                    { id: 'monthly', label: 'Monthly' },
-                    { id: 'custom', label: 'Custom Range' },
-                    { id: 'all', label: 'All Time' }
-                  ].map((preset) => (
+                {/* Step 2: Parameters */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-800">
+                        Test Parameters ({manualTestForm.parameters.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">Add result fields, units, and normal reference ranges</p>
+                    </div>
                     <button
-                      key={preset.id}
                       type="button"
-                      onClick={() => setDoctorBillDatePreset(preset.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${doctorBillDatePreset === preset.id
-                          ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300 hover:text-orange-600'
-                        }`}
+                      onClick={() => setManualTestForm(prev => ({
+                        ...prev,
+                        parameters: [...prev.parameters, { name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+                      }))}
+                      className="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
                     >
-                      {preset.label}
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Parameter</span>
                     </button>
-                  ))}
-                </div>
-                {technicianSignatories.length > 0 && (
-                  <select
-                    value={selectedTechnicianId}
-                    onChange={(e) => setSelectedTechnicianId(e.target.value)}
-                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
-                    title="Select Lab Technician (Left Side)"
-                  >
-                    <option value="">No Technician (Left)</option>
-                    {technicianSignatories.map((tech) => (
-                      <option key={tech._id} value={tech._id}>
-                        Tech: {tech.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Doctor</label>
-                    <select
-                      value={doctorBillDoctorFilter}
-                      onChange={(e) => setDoctorBillDoctorFilter(e.target.value)}
-                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
-                    >
-                      <option value="all">All Doctors ({dbData.doctorOptions.length})</option>
-                      {dbData.doctorOptions.map((d) => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
-                      ))}
-                    </select>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Particular Lab Test</label>
-                    <select
-                      value={doctorBillTestFilter}
-                      onChange={(e) => setDoctorBillTestFilter(e.target.value)}
-                      className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
-                    >
-                      <option value="all">All Lab Tests ({dbData.testOptions.length})</option>
-                      {dbData.testOptions.map((tName) => (
-                        <option key={tName} value={tName}>{tName}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {doctorBillDatePreset === 'single' ? (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Select Any Date</label>
-                        <input
-                          type="date"
-                          value={doctorBillSingleDate}
-                          onChange={(e) => setDoctorBillSingleDate(e.target.value)}
-                          className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Quick Search</label>
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <div className="space-y-2.5">
+                    {manualTestForm.parameters.map((param, idx) => (
+                      <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 items-center">
+                        <div className="sm:col-span-3">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Parameter Name</label>
                           <input
                             type="text"
-                            value={doctorBillSearch}
-                            onChange={(e) => setDoctorBillSearch(e.target.value)}
-                            placeholder="Search test, doctor, patient..."
-                            className="w-full h-9 pl-8 pr-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                            value={param.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], name: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            placeholder="e.g. Hemoglobin"
+                            className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Gender</label>
+                          <select
+                            value={param.gender}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], gender: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="Both">Both</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Reference Range</label>
+                          <input
+                            type="text"
+                            value={param.referenceRange}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], referenceRange: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            placeholder="e.g. 13.5 - 17.5"
+                            className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-1">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Unit</label>
+                          <input
+                            type="text"
+                            value={param.unit}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], unit: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            placeholder="g/dL"
+                            className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Type</label>
+                          <select
+                            value={param.fieldType}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setManualTestForm(prev => {
+                                const next = [...prev.parameters];
+                                next[idx] = { ...next[idx], fieldType: val };
+                                return { ...prev, parameters: next };
+                              });
+                            }}
+                            className="w-full h-9 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="Number">Number</option>
+                            <option value="Text">Text</option>
+                            <option value="Select">Dropdown (Select)</option>
+                            <option value="Multiline">Multiline</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-1 flex items-center justify-center gap-1 pt-4 sm:pt-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManualTestForm(prev => ({
+                                ...prev,
+                                parameters: prev.parameters.filter((_, i) => i !== idx)
+                              }));
+                            }}
+                            disabled={manualTestForm.parameters.length <= 1}
+                            className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30 rounded-lg hover:bg-red-50 cursor-pointer"
+                            title="Remove parameter"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {param.fieldType === 'Select' && (
+                          <div className="sm:col-span-12 pt-1 border-t border-slate-200/70">
+                            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                              Dropdown Choices (comma-separated, e.g. Negative, Positive)
+                            </label>
+                            <input
+                              type="text"
+                              value={param.optionsText || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setManualTestForm(prev => {
+                                  const next = [...prev.parameters];
+                                  next[idx] = { ...next[idx], optionsText: val };
+                                  return { ...prev, parameters: next };
+                                });
+                              }}
+                              placeholder="Negative, Positive, Indeterminate"
+                              className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step 3: Default Interpretation */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <label className="lab-label">Default Interpretation / Notes (Optional)</label>
+                  <textarea
+                    rows={3}
+                    value={manualTestForm.interpretation}
+                    onChange={(e) => setManualTestForm(prev => ({ ...prev, interpretation: e.target.value }))}
+                    placeholder="Optional default interpretation or clinical remarks..."
+                    className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setManualTestForm({
+                      category: 'LAB',
+                      title: '',
+                      basePrice: 0,
+                      taxPercentage: 0,
+                      sampleType: 'Blood',
+                      turnaroundTime: 'Same Day',
+                      description: '',
+                      interpretation: '',
+                      parameters: [{ name: '', referenceRange: '', unit: '', fieldType: 'Number', gender: 'Both', optionsText: '' }]
+                    })}
+                    className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingManualTest}
+                    className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    {savingManualTest ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    <span>Save Lab Test</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* CARD 6B: Edit Report Format (Hospital-Specific) */}
+          {(!isSingleSection || activeSection === 'edit-report-format') && (() => {
+            const formatCategories = ['ALL', ...Array.from(new Set(availableLabTests.map(t => String(t.category || 'LAB').toUpperCase())))];
+            const filteredFormatTests = availableLabTests.filter(t => {
+              const catMatch = formatCategoryFilter === 'ALL' || String(t.category || '').toUpperCase() === formatCategoryFilter;
+              const q = formatSearchQuery.trim().toLowerCase();
+              const qMatch = !q || String(t.title || t.test || '').toLowerCase().includes(q) || String(t.category || '').toLowerCase().includes(q);
+              return catMatch && qMatch;
+            });
+
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                      <Edit3 className="w-5 h-5 text-orange-500" />
+                      <span>Edit Lab Report Format</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Customize top heading, in-between section headings, parameters, units, reference ranges, and interpretation for your hospital only.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold">
+                    Hospital: {hospitalSettings?.hospitalName || 'Current Hospital'}
+                  </span>
+                </div>
+
+                {/* Test Selector */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50/80 p-4 rounded-xl border border-slate-200/80">
+                  <div className="md:col-span-3">
+                    <label className="lab-label">Category</label>
+                    <select
+                      value={formatCategoryFilter}
+                      onChange={(e) => setFormatCategoryFilter(e.target.value)}
+                      className="lab-input cursor-pointer"
+                    >
+                      {formatCategories.map(cat => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-4">
+                    <label className="lab-label">Search Test</label>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={formatSearchQuery}
+                        onChange={(e) => setFormatSearchQuery(e.target.value)}
+                        placeholder="Search CBC, LFT, KFT..."
+                        className="lab-input pl-9"
+                      />
+                    </div>
+                  </div>
+                  <div className="md:col-span-5">
+                    <label className="lab-label lab-label-required">Select Lab Test to Edit Format</label>
+                    <select
+                      value={selectedFormatTestId}
+                      onChange={(e) => {
+                        const found = availableLabTests.find(t => t._id === e.target.value);
+                        if (found) handleSelectTestForFormat(found);
+                      }}
+                      className="lab-input cursor-pointer"
+                    >
+                      <option value="">-- Choose a test ({filteredFormatTests.length} available) --</option>
+                      {filteredFormatTests.map(t => (
+                        <option key={t._id} value={t._id}>
+                          {t.title || t.test} ({t.category}) {t.hospitalId ? '★ Custom' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {!formatForm._id ? (
+                  <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+                    <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-bold text-slate-600">Select a lab test above to customize its print format</p>
+                    <p className="text-xs text-slate-400 mt-1">Changes saved here apply only to your hospital and will not affect other hospitals.</p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveReportFormat} className="space-y-5">
+                    {/* Top Headings */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-200 bg-white">
+                      <div>
+                        <label className="lab-label">Top Heading (Department)</label>
+                        <input
+                          type="text"
+                          value={formatForm.department}
+                          onChange={(e) => setFormatForm(prev => ({ ...prev, department: e.target.value }))}
+                          placeholder={`e.g. DEPARTMENT OF PATHOLOGY (default: ${formatForm.category})`}
+                          className="lab-input"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1">Printed as the main bold heading at the top of the report.</p>
+                      </div>
+                      <div>
+                        <label className="lab-label">Report Test Heading</label>
+                        <input
+                          type="text"
+                          value={formatForm.reportTitle}
+                          onChange={(e) => setFormatForm(prev => ({ ...prev, reportTitle: e.target.value }))}
+                          placeholder={formatForm.title}
+                          className="lab-input"
+                        />
+                        <p className="text-[11px] text-slate-400 mt-1">Printed right below the top heading (defaults to {formatForm.title}).</p>
+                      </div>
+                    </div>
+
+                    {/* Parameters & In-Between Headings */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-800">Parameters &amp; In-Between Headings</h3>
+                          <p className="text-[11px] text-slate-500">
+                            Enter an <b>In-Between Heading</b> (e.g. RED CELL INDICES) on a parameter to print a section heading above it. Consecutive rows with the same heading are grouped together.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFormatForm(prev => ({
+                              ...prev,
+                              parameters: [
+                                ...(prev.parameters || []),
+                                { group: 'NEW SECTION HEADING', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
+                              ]
+                            }))}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            <span>+ Add Heading + Parameter</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormatForm(prev => ({
+                              ...prev,
+                              parameters: [
+                                ...(prev.parameters || []),
+                                { group: '', name: '', unit: '', referenceRange: '', gender: 'Both', fieldType: 'Number' }
+                              ]
+                            }))}
+                            className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 text-xs font-bold cursor-pointer flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>+ Add Parameter</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
+                              <th className="py-2.5 px-3 w-14">Order</th>
+                              <th className="py-2.5 px-3 min-w-[160px]">In-Between Heading</th>
+                              <th className="py-2.5 px-3 min-w-[180px]">Parameter Name *</th>
+                              <th className="py-2.5 px-3 min-w-[100px]">Unit</th>
+                              <th className="py-2.5 px-3 min-w-[160px]">Reference Range</th>
+                              <th className="py-2.5 px-3 w-28">Gender</th>
+                              <th className="py-2.5 px-3 w-14 text-center">Del</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(formatForm.parameters || []).length === 0 ? (
+                              <tr>
+                                <td colSpan="7" className="py-6 text-center text-slate-400">
+                                  No parameters yet. Click &ldquo;+ Add Parameter&rdquo; above to add one.
+                                </td>
+                              </tr>
+                            ) : (
+                              (formatForm.parameters || []).map((param, idx) => (
+                                <tr key={idx} className="hover:bg-orange-50/30">
+                                  <td className="py-2 px-2">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={idx === 0}
+                                        onClick={() => handleMoveFormatParam(idx, -1)}
+                                        className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                        title="Move Up"
+                                      >
+                                        <ArrowUp className="w-3.5 h-3.5 text-slate-600" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={idx === formatForm.parameters.length - 1}
+                                        onClick={() => handleMoveFormatParam(idx, 1)}
+                                        className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                                        title="Move Down"
+                                      >
+                                        <ArrowDown className="w-3.5 h-3.5 text-slate-600" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.group || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, group: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="Optional heading..."
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      required
+                                      value={param.name || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, name: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="Parameter name"
+                                      className="lab-input h-8 text-xs font-semibold"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.unit || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, unit: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="e.g. g/dL"
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <input
+                                      type="text"
+                                      value={param.referenceRange || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, referenceRange: val } : item)
+                                        }));
+                                      }}
+                                      placeholder="e.g. 13.0 - 17.0"
+                                      className="lab-input h-8 text-xs"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2">
+                                    <select
+                                      value={param.gender || 'Both'}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setFormatForm(prev => ({
+                                          ...prev,
+                                          parameters: prev.parameters.map((item, i) => i === idx ? { ...item, gender: val } : item)
+                                        }));
+                                      }}
+                                      className="lab-input h-8 text-xs cursor-pointer"
+                                    >
+                                      <option value="Both">Both</option>
+                                      <option value="Male">Male</option>
+                                      <option value="Female">Female</option>
+                                    </select>
+                                  </td>
+                                  <td className="py-2 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => setFormatForm(prev => ({
+                                        ...prev,
+                                        parameters: prev.parameters.filter((_, i) => i !== idx)
+                                      }))}
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                      title="Remove parameter"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Interpretation */}
+                    <div>
+                      <label className="lab-label">Interpretation / Clinical Notes</label>
+                      <textarea
+                        rows={4}
+                        value={formatForm.interpretation}
+                        onChange={(e) => setFormatForm(prev => ({ ...prev, interpretation: e.target.value }))}
+                        placeholder="Enter test interpretation or clinical notes to print at the bottom of the report..."
+                        className="lab-input py-2"
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="submit"
+                        disabled={savingFormat}
+                        className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        {savingFormat ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                        <span>Save Format (This Hospital)</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* CARD 7: Doctor Bill (Doctor-wise Lab Test Billing) */}
+          {(!isSingleSection || activeSection === 'doctor-bill') && (() => {
+            const dbData = getDoctorBillData();
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-800 tracking-tight flex items-center gap-2">
+                      <Receipt className="w-5 h-5 text-orange-500" />
+                      <span>Doctor Bill — Lab Test Statement</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Track lab tests added by each doctor with prices, filter by Yesterday / Weekly / Monthly / Custom dates, download PDF, and send via WhatsApp.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadDoctorBillPdf}
+                      className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Download PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openDoctorBillWhatsAppModal}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Send via WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filters Bar */}
+                <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Date Filter:</span>
+                    {[
+                      { id: 'yesterday', label: 'Yesterday' },
+                      { id: 'today', label: 'Today' },
+                      { id: 'single', label: 'Any Day' },
+                      { id: 'weekly', label: 'Weekly (7 Days)' },
+                      { id: 'monthly', label: 'Monthly' },
+                      { id: 'custom', label: 'Custom Range' },
+                      { id: 'all', label: 'All Time' }
+                    ].map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setDoctorBillDatePreset(preset.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${doctorBillDatePreset === preset.id
+                          ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-orange-300 hover:text-orange-600'
+                          }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  {technicianSignatories.length > 0 && (
+                    <select
+                      value={selectedTechnicianId}
+                      onChange={(e) => setSelectedTechnicianId(e.target.value)}
+                      className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-700 outline-none focus:border-orange-500 cursor-pointer"
+                      title="Select Lab Technician (Left Side)"
+                    >
+                      <option value="">No Technician (Left)</option>
+                      {technicianSignatories.map((tech) => (
+                        <option key={tech._id} value={tech._id}>
+                          Tech: {tech.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Doctor</label>
+                      <select
+                        value={doctorBillDoctorFilter}
+                        onChange={(e) => setDoctorBillDoctorFilter(e.target.value)}
+                        className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                      >
+                        <option value="all">All Doctors ({dbData.doctorOptions.length})</option>
+                        {dbData.doctorOptions.map((d) => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Particular Lab Test</label>
+                      <select
+                        value={doctorBillTestFilter}
+                        onChange={(e) => setDoctorBillTestFilter(e.target.value)}
+                        className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500 cursor-pointer"
+                      >
+                        <option value="all">All Lab Tests ({dbData.testOptions.length})</option>
+                        {dbData.testOptions.map((tName) => (
+                          <option key={tName} value={tName}>{tName}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {doctorBillDatePreset === 'single' ? (
+                    <>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Select Any Date</label>
+                          <input
+                            type="date"
+                            value={doctorBillSingleDate}
+                            onChange={(e) => setDoctorBillSingleDate(e.target.value)}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Quick Search</label>
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              value={doctorBillSearch}
+                              onChange={(e) => setDoctorBillSearch(e.target.value)}
+                              placeholder="Search test, doctor, patient..."
+                              className="w-full h-9 pl-8 pr-3 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
                           />
                         </div>
                       </div>

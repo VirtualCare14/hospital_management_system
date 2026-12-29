@@ -586,8 +586,8 @@ export default function SharedModals({
                         return true;
                       });
                       const testParams = genderFiltered.length > 0 ? genderFiltered : rawParams;
-                      const testInterpretation = matchedTest?.interpretation || selectedReportForPrint.report?.interpretation || '';
-                      const hasInterpretation = testInterpretation && testInterpretation.trim() !== '' && printInterpretation && selectedReportForPrint.printInterpretation !== false;
+                      const testInterpretation = String(selectedReportForPrint.report?.interpretation || '').trim();
+                      const hasInterpretation = testInterpretation !== '' && Boolean(printInterpretation) && selectedReportForPrint.printInterpretation !== false;
 
                       const lhBannerUrl = activeHospitalSettings?.letterheadImageUrl || '';
                       const customLhRaw = activeHospitalSettings?.customLetterheadUrl || '';
