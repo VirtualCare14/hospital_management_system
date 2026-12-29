@@ -705,7 +705,9 @@ export default function SharedModals({
 
                             <div className="py-2 flex flex-col items-center justify-center border-b border-slate-200 text-center">
                               <h3 className="text-xs font-black tracking-widest text-slate-900 border-b-2 border-slate-900 pb-0.5 uppercase">{matchedTest?.department || selectedReportForPrint.category || 'DEPARTMENT OF PATHOLOGY'}</h3>
-                              <div className="text-[11px] font-extrabold text-orange-600 mt-1 uppercase tracking-wide">{tName}</div>
+                              {selectedReportForPrint.report?.testHeadingPrintMap?.[tName] !== false && (
+                                <div className="text-[11px] font-extrabold text-orange-600 mt-1 uppercase tracking-wide">{matchedTest?.reportTitle || tName}</div>
+                              )}
                             </div>
 
                             <div className="border border-slate-300 rounded-lg overflow-hidden">
