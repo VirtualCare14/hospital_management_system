@@ -7228,6 +7228,18 @@ Clinical Interpretation:
                       <span>✏️</span>
                       <span>Edit</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportInterpretation('');
+                        setPrintInterpretation(false);
+                      }}
+                      className="px-2 py-0.5 border border-red-200 hover:bg-red-50 text-red-600 rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Remove interpretation from this report"
+                    >
+                      <span>✕</span>
+                      <span>Remove</span>
+                    </button>
                   </div>
                   <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 select-none bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">
                     <input
