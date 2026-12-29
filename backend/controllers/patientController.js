@@ -290,6 +290,7 @@ const createPatient = async (req, res) => {
       pa,
       bilateralChest,
       spo2,
+      rbs,
       opdFee: reqOpdFee,
       discountType: reqDiscountType,
       discountValue: reqDiscountValue,
@@ -649,7 +650,8 @@ const createPatient = async (req, res) => {
         pulse: (pulseRate !== undefined && pulseRate !== '' && pulseRate !== null) ? Number(pulseRate) : ((pr !== undefined && pr !== '' && pr !== null) ? Number(pr) : ((pulse !== undefined && pulse !== '' && pulse !== null) ? Number(pulse) : undefined)),
         perAbdomen: (perAbdomen && typeof perAbdomen === 'string' && perAbdomen.trim()) ? perAbdomen.trim() : ((pa && typeof pa === 'string' && pa.trim()) ? pa.trim() : undefined),
         bilateralChest: (bilateralChest && typeof bilateralChest === 'string' && bilateralChest.trim()) ? bilateralChest.trim() : undefined,
-        spo2: (spo2 !== undefined && spo2 !== '' && spo2 !== null) ? Number(spo2) : undefined
+        spo2: (spo2 !== undefined && spo2 !== '' && spo2 !== null) ? Number(spo2) : undefined,
+        rbs: (rbs !== undefined && rbs !== '' && rbs !== null) ? Number(rbs) : undefined
       },
       opdFee: parsedGrossFee,
       discountType,
@@ -1988,6 +1990,7 @@ const updatePatient = async (req, res) => {
       pa,
       bilateralChest,
       spo2,
+      rbs,
       vitals,
       demographics
     } = req.body;
@@ -2071,6 +2074,7 @@ const updatePatient = async (req, res) => {
       const newPA = perAbdomen !== undefined ? perAbdomen : (pa !== undefined ? pa : rawVitals.perAbdomen);
       const newChest = bilateralChest !== undefined ? bilateralChest : rawVitals.bilateralChest;
       const newSpO2 = spo2 !== undefined ? spo2 : rawVitals.spo2;
+      const newRbs = rbs !== undefined ? rbs : rawVitals.rbs;
 
       if (!targetVisit.demographics) targetVisit.demographics = {};
       let demographicsChanged = false;
@@ -2117,6 +2121,10 @@ const updatePatient = async (req, res) => {
       }
       if (newSpO2 !== undefined) {
         targetVisit.demographics.spo2 = (newSpO2 !== '' && newSpO2 !== null) ? Number(newSpO2) : undefined;
+        demographicsChanged = true;
+      }
+      if (newRbs !== undefined) {
+        targetVisit.demographics.rbs = (newRbs !== '' && newRbs !== null) ? Number(newRbs) : undefined;
         demographicsChanged = true;
       }
 

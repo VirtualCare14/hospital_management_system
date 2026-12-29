@@ -222,6 +222,7 @@ const PatientList = () => {
     pulseRate: '',
     respiratoryRate: '',
     spo2: '',
+    rbs: '',
     cvs: '',
     bilateralChest: '',
     perAbdomen: ''
@@ -372,6 +373,7 @@ const PatientList = () => {
         pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
         respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
         spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        rbs: vitals.rbs !== undefined && vitals.rbs !== null ? String(vitals.rbs) : '',
         cvs: vitals.cvs || '',
         bilateralChest: vitals.bilateralChest || '',
         perAbdomen: vitals.perAbdomen || vitals.pa || ''
@@ -409,6 +411,7 @@ const PatientList = () => {
         pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
         respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
         spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        rbs: vitals.rbs !== undefined && vitals.rbs !== null ? String(vitals.rbs) : '',
         cvs: vitals.cvs || '',
         bilateralChest: vitals.bilateralChest || '',
         perAbdomen: vitals.perAbdomen || vitals.pa || ''
@@ -469,6 +472,7 @@ const PatientList = () => {
           pulse: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
           respiratoryRate: editForm.respiratoryRate !== '' ? Number(editForm.respiratoryRate) : undefined,
           spo2: editForm.spo2 !== '' ? Number(editForm.spo2) : undefined,
+          rbs: editForm.rbs !== '' ? Number(editForm.rbs) : undefined,
           cvs: editForm.cvs ? editForm.cvs.trim() : undefined,
           bilateralChest: editForm.bilateralChest ? editForm.bilateralChest.trim() : undefined,
           perAbdomen: editForm.perAbdomen ? editForm.perAbdomen.trim() : undefined
@@ -1652,6 +1656,18 @@ const PatientList = () => {
                           value={editForm.spo2}
                           onChange={(e) => setEditForm({ ...editForm, spo2: e.target.value })}
                           placeholder="98"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">RBS (mg/dL)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.rbs}
+                          onChange={(e) => setEditForm({ ...editForm, rbs: e.target.value })}
+                          placeholder="110"
                         />
                       </div>
                       <div>

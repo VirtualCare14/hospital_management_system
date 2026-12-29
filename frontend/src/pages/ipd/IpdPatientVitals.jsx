@@ -31,6 +31,7 @@ const hasAnyVitals = (demographics) => {
     demographics.pulse !== undefined && demographics.pulse !== null && demographics.pulse !== '' ||
     demographics.respiratoryRate !== undefined && demographics.respiratoryRate !== null && demographics.respiratoryRate !== '' ||
     demographics.spo2 !== undefined && demographics.spo2 !== null && demographics.spo2 !== '' ||
+    demographics.rbs !== undefined && demographics.rbs !== null && demographics.rbs !== '' ||
     demographics.cvs ||
     demographics.bilateralChest ||
     demographics.perAbdomen
@@ -45,6 +46,7 @@ const emptyVitalsForm = {
   pulseRate: '',
   respiratoryRate: '',
   spo2: '',
+  rbs: '',
   cvs: '',
   bilateralChest: '',
   perAbdomen: ''
@@ -131,6 +133,7 @@ const IpdPatientVitals = () => {
       pulseRate: (v.pulseRate ?? v.pulse ?? v.pr) !== undefined && (v.pulseRate ?? v.pulse ?? v.pr) !== null ? String(v.pulseRate ?? v.pulse ?? v.pr) : '',
       respiratoryRate: (v.respiratoryRate ?? v.rr) !== undefined && (v.respiratoryRate ?? v.rr) !== null ? String(v.respiratoryRate ?? v.rr) : '',
       spo2: v.spo2 !== undefined && v.spo2 !== null ? String(v.spo2) : '',
+      rbs: v.rbs !== undefined && v.rbs !== null ? String(v.rbs) : '',
       cvs: v.cvs || '',
       bilateralChest: v.bilateralChest || '',
       perAbdomen: v.perAbdomen || v.pa || ''
@@ -152,6 +155,7 @@ const IpdPatientVitals = () => {
         pulse: vitalsForm.pulseRate !== '' ? Number(vitalsForm.pulseRate) : '',
         respiratoryRate: vitalsForm.respiratoryRate !== '' ? Number(vitalsForm.respiratoryRate) : '',
         spo2: vitalsForm.spo2 !== '' ? Number(vitalsForm.spo2) : '',
+        rbs: vitalsForm.rbs !== '' ? Number(vitalsForm.rbs) : '',
         cvs: vitalsForm.cvs ? vitalsForm.cvs.trim() : '',
         bilateralChest: vitalsForm.bilateralChest ? vitalsForm.bilateralChest.trim() : '',
         perAbdomen: vitalsForm.perAbdomen ? vitalsForm.perAbdomen.trim() : ''
@@ -397,6 +401,7 @@ const IpdPatientVitals = () => {
                             {(v.temperature !== undefined && v.temperature !== null && v.temperature !== '') && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">Temp: {v.temperature}°F</span>}
                             {((v.pulseRate ?? v.pulse) !== undefined && (v.pulseRate ?? v.pulse) !== null && (v.pulseRate ?? v.pulse) !== '') && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">PR: {v.pulseRate ?? v.pulse}</span>}
                             {(v.spo2 !== undefined && v.spo2 !== null && v.spo2 !== '') && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">SpO2: {v.spo2}%</span>}
+                            {(v.rbs !== undefined && v.rbs !== null && v.rbs !== '') && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">RBS: {v.rbs} mg/dL</span>}
                             {(v.weight !== undefined && v.weight !== null && v.weight !== '') && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">Wt: {v.weight}kg</span>}
                           </div>
                         ) : (
@@ -536,6 +541,18 @@ const IpdPatientVitals = () => {
                     placeholder="98"
                     value={vitalsForm.spo2}
                     onChange={(e) => setVitalsForm((p) => ({ ...p, spo2: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-gray-500">RBS (mg/dL)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="input text-xs py-2"
+                    placeholder="110"
+                    value={vitalsForm.rbs}
+                    onChange={(e) => setVitalsForm((p) => ({ ...p, rbs: e.target.value }))}
                   />
                 </div>
                 <div>
