@@ -1102,14 +1102,17 @@ const PatientList = () => {
                     <td className="p-3">
                       <div className="font-bold text-gray-800 flex flex-wrap items-center gap-1.5">
                         <span>{reg.patientName}</span>
-                        {reg.revisitType === 'Free Revisit' && (
+                        {reg.revisitType === 'Free Revisit' ? (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase">
-                            Free Revisit
+                            Free Revisit{reg.visitNumber ? ` • Visit #${reg.visitNumber}` : ''}
                           </span>
-                        )}
-                        {reg.revisitType === 'Revisit Billed' && (
+                        ) : reg.revisitType === 'Revisit Billed' ? (
                           <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[9px] font-black uppercase">
-                            Revisit Billed
+                            Revisit Billed{reg.visitNumber ? ` • Visit #${reg.visitNumber}` : ''}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-black uppercase">
+                            First Visit
                           </span>
                         )}
                       </div>
@@ -1139,6 +1142,18 @@ const PatientList = () => {
                       <span className="text-gray-400 text-[10px]">
                         {reg.registrationDate ? new Date(reg.registrationDate).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}
                       </span>
+                      {reg.visitNumber > 1 && reg.firstVisitDate && (() => {
+                        const firstD = new Date(reg.firstVisitDate);
+                        const curD = reg.registrationDate ? new Date(reg.registrationDate) : new Date();
+                        const fDay = new Date(firstD.getFullYear(), firstD.getMonth(), firstD.getDate());
+                        const cDay = new Date(curD.getFullYear(), curD.getMonth(), curD.getDate());
+                        const diffDays = Math.max(0, Math.floor((cDay - fDay) / (1000 * 60 * 60 * 24)));
+                        return (
+                          <div className="text-[10px] font-semibold text-indigo-600 mt-0.5">
+                            First Visit: {firstD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ({diffDays === 0 ? 'Same Day' : `${diffDays} day${diffDays === 1 ? '' : 's'} gap`})
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="p-3 text-xs">
                       {reg.followUpDate ? (
@@ -2005,7 +2020,18 @@ const PatientList = () => {
                 <div className="p-8 text-center text-gray-400">No visits found for this patient.</div>
               ) : (
                 <div className="space-y-3">
-                  {visitHistory.map((visit, idx) => (
+                  {visitHistory.map((visit, idx) => {
+                    const earliestVisit = visitHistory[visitHistory.length - 1];
+                    let daysFromFirstLabel = null;
+                    if (earliestVisit?.registrationDate && visit.registrationDate && visit._id !== earliestVisit._id) {
+                      const fD = new Date(earliestVisit.registrationDate);
+                      const vD = new Date(visit.registrationDate);
+                      const fDay = new Date(fD.getFullYear(), fD.getMonth(), fD.getDate());
+                      const vDay = new Date(vD.getFullYear(), vD.getMonth(), vD.getDate());
+                      const diff = Math.max(0, Math.floor((vDay - fDay) / (1000 * 60 * 60 * 24)));
+                      daysFromFirstLabel = diff === 0 ? 'Same day as 1st visit' : `${diff} day${diff === 1 ? '' : 's'} after 1st visit`;
+                    }
+                    return (
                     <div key={visit._id} className="flex items-start gap-3 p-3 bg-orange-50/30 rounded-xl border border-orange-100">
                       <div className="bg-orange-500 text-white rounded-full w-8 h-8 flex items-center justify-center text-xs font-bold flex-shrink-0">
                         {visit.visitNumber || idx + 1}
@@ -2013,6 +2039,19 @@ const PatientList = () => {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono font-bold text-xs text-blue-700">{visit.registrationNumber}</span>
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            visit.revisitType === 'Free Revisit'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : visit.revisitType === 'Revisit Billed'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-blue-50 text-blue-700 border-blue-200'
+                          }`}>
+                            {visit.revisitType === 'Free Revisit'
+                              ? 'Free Revisit (₹0.00)'
+                              : visit.revisitType === 'Revisit Billed'
+                                ? `Revisit Billed (₹${Number(visit.netOpdFee || 0).toFixed(2)})`
+                                : `First Visit (₹${Number(visit.netOpdFee || 0).toFixed(2)})`}
+                          </span>
                           <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             visit.consultationStatus === 'completed' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
                           }`}>
@@ -2035,6 +2074,7 @@ const PatientList = () => {
                         <p className="text-[10px] text-gray-400 mt-0.5">
                           {visit.registrationDate ? new Date(visit.registrationDate).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-'}
                           {visit.appointmentDate && ` • Appt: ${visit.appointmentDate} ${visit.slot}`}
+                          {daysFromFirstLabel && <span className="ml-1.5 font-bold text-indigo-600">• {daysFromFirstLabel}</span>}
                         </p>
                         {visit.followUpDate && (
                           <div className="mt-2 p-2 bg-white rounded-lg border border-orange-100 text-xs flex flex-col gap-0.5">
@@ -2058,7 +2098,8 @@ const PatientList = () => {
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
