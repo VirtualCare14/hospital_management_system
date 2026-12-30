@@ -93,6 +93,10 @@ const PatientList = () => {
   const [filterDoctorId, setFilterDoctorId] = useState('');
   const [filterPaymentMode, setFilterPaymentMode] = useState('');
   const [filterVisitType, setFilterVisitType] = useState('');
+  const [filterServiceCategory, setFilterServiceCategory] = useState('');
+  const [serviceCategoriesList, setServiceCategoriesList] = useState([
+    'LAB', 'USG', 'DIGITAL XRAY', 'XRAY', 'OUTSOURCE LAB', 'ECG', 'CT SCAN', 'MRI', 'EPS', 'OPG', 'CARDIOLOGY', 'EEG', 'MAMMOGRAPHY', 'DIAGNOSIS', 'INJECTION', 'PROCEDURE', 'PROCEDURE CHARGES'
+  ]);
   const [filterReferralSource, setFilterReferralSource] = useState('');
 
   // Hospital settings (for payment due display permission and letterhead configuration)
@@ -126,6 +130,15 @@ const PatientList = () => {
       .catch((err) => {
         console.error('Error fetching doctors in PatientList:', err);
       });
+
+    client.get('/lab/test-categories')
+      .then(({ data }) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const names = Array.from(new Set(data.map(c => String(c.name || c).trim().toUpperCase()).filter(Boolean)));
+          if (names.length > 0) setServiceCategoriesList(names);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Combine doctors from API and any distinct doctors present in registrations
@@ -200,7 +213,7 @@ const PatientList = () => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const hasActiveFilters = Boolean(
-    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterReferralSource
+    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterServiceCategory || filterReferralSource
   );
 
   // Visit history modal
@@ -276,6 +289,7 @@ const PatientList = () => {
       if (filterDoctorId) params.doctorId = filterDoctorId;
       if (filterPaymentMode) params.paymentMode = filterPaymentMode;
       if (filterVisitType) params.visitType = filterVisitType;
+      if (filterServiceCategory) params.serviceCategory = filterServiceCategory;
       if (filterReferralSource) params.referralSource = filterReferralSource;
       if (creditFilter && creditFilter !== 'all') params.creditFilter = creditFilter;
 
@@ -295,7 +309,7 @@ const PatientList = () => {
   // Reset to page 1 whenever search filters or quickFilter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
+  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterServiceCategory, filterReferralSource, creditFilter]);
 
   // Fetch registrations on filter, page or page size change
   useEffect(() => {
@@ -303,7 +317,7 @@ const PatientList = () => {
       fetchRegistrations();
     }, 300);
     return () => clearTimeout(timeout);
-  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
+  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterServiceCategory, filterReferralSource, creditFilter]);
 
   const clearFilters = () => {
     setFromDate(todayStr);
@@ -312,6 +326,7 @@ const PatientList = () => {
     setFilterDoctorId('');
     setFilterPaymentMode('');
     setFilterVisitType('');
+    setFilterServiceCategory('');
     setFilterReferralSource('');
     setCreditFilter('all');
   };
@@ -1123,6 +1138,21 @@ const PatientList = () => {
               <option value="">All Types</option>
               <option value="OPD">OPD</option>
               <option value="Lab">Lab</option>
+            </select>
+          </div>
+
+          {/* Service Category */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Service Category</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterServiceCategory}
+              onChange={(e) => setFilterServiceCategory(e.target.value)}
+            >
+              <option value="">All Categories</option>
+              {serviceCategoriesList.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
             </select>
           </div>
 
