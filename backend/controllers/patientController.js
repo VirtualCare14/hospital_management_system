@@ -329,7 +329,7 @@ const createPatient = async (req, res) => {
         if (!department || !appointmentDate || !slot) {
           return res.status(400).json({ message: 'Department, Appointment Date, and Slot are required for Super Speciality appointments' });
         }
-      } else if (!department || !doctorId || !appointmentDate || !slot) {
+      } else if (!department || !doctorId || !appointmentDate) {
         return res.status(400).json({ message: 'All required registration fields must be provided for OPD appointments' });
       }
     }

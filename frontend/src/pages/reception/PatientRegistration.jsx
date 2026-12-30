@@ -991,9 +991,7 @@ const PatientRegistration = () => {
           { method: splitMode2, amount: a2Num }
         ] : undefined,
         department: data.department,
-        slot: isVisiting
-          ? (data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }))
-          : data.slot,
+        slot: data.slot || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
         visitType: (data.department && data.department.toLowerCase().trim() === 'same day care')
           ? 'Same Day Treatment'
           : 'OPD',
