@@ -345,13 +345,25 @@ const AdminDashboard = () => {
   const [doctorDetailPreset, setDoctorDetailPreset] = useState('today'); // 'today' | '7days' | '1month' | 'custom'
   const [doctorDetailFromDate, setDoctorDetailFromDate] = useState('');
   const [doctorDetailToDate, setDoctorDetailToDate] = useState('');
+  const [doctorDetailFromTime, setDoctorDetailFromTime] = useState('');
+  const [doctorDetailFromAmPm, setDoctorDetailFromAmPm] = useState('AM');
+  const [doctorDetailToTime, setDoctorDetailToTime] = useState('');
+  const [doctorDetailToAmPm, setDoctorDetailToAmPm] = useState('PM');
+
+  const to24HourTime = (timeStr, amPm) => {
+    if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '';
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const h12 = hh % 12;
+    const finalH = amPm === 'PM' ? (h12 === 0 ? 12 : h12 + 12) : (h12 === 0 ? 0 : h12);
+    return `${String(finalH).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
   const [doctorDetailedData, setDoctorDetailedData] = useState(null);
   const [doctorDetailLoading, setDoctorDetailLoading] = useState(false);
   const [medicineFilterQuery, setMedicineFilterQuery] = useState('');
   const [doctorModalTab, setDoctorModalTab] = useState('medicines'); // 'medicines' | 'labs' | 'schedule'
   const [doctorLabFilterQuery, setDoctorLabFilterQuery] = useState('');
 
-  const fetchDoctorDetails = useCallback((docId, preset, fromDate, toDate) => {
+  const fetchDoctorDetails = useCallback((docId, preset, fromDate, toDate, fromTime, toTime) => {
     if (!docId) return;
     setDoctorDetailLoading(true);
     const params = {};
@@ -361,6 +373,8 @@ const AdminDashboard = () => {
       if (fromDate) params.fromDate = fromDate;
       if (toDate) params.toDate = toDate;
     }
+    if (fromTime) params.fromTime = fromTime;
+    if (toTime) params.toTime = toTime;
     client.get(`/admin/doctor-tracking/${docId}/details`, { params })
       .then((res) => {
         setDoctorDetailedData(res.data);
@@ -374,11 +388,13 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (selectedDoctorModal?._id) {
-      fetchDoctorDetails(selectedDoctorModal._id, doctorDetailPreset, doctorDetailFromDate, doctorDetailToDate);
+      const f24 = to24HourTime(doctorDetailFromTime, doctorDetailFromAmPm);
+      const t24 = to24HourTime(doctorDetailToTime, doctorDetailToAmPm);
+      fetchDoctorDetails(selectedDoctorModal._id, doctorDetailPreset, doctorDetailFromDate, doctorDetailToDate, f24, t24);
     } else {
       setDoctorDetailedData(null);
     }
-  }, [selectedDoctorModal?._id, doctorDetailPreset, doctorDetailFromDate, doctorDetailToDate, fetchDoctorDetails]);
+  }, [selectedDoctorModal?._id, doctorDetailPreset, doctorDetailFromDate, doctorDetailToDate, doctorDetailFromTime, doctorDetailFromAmPm, doctorDetailToTime, doctorDetailToAmPm, fetchDoctorDetails]);
 
   // Tracking State
   const [trackingData, setTrackingData] = useState(null);
@@ -409,8 +425,14 @@ const AdminDashboard = () => {
   const [paymentFromDate, setPaymentFromDate] = useState('');
   const [paymentToDate, setPaymentToDate] = useState('');
   const [paymentFromTime, setPaymentFromTime] = useState('00:00');
+  const [paymentFromAmPm, setPaymentFromAmPm] = useState('AM');
   const [paymentToTime, setPaymentToTime] = useState('23:59');
+  const [paymentToAmPm, setPaymentToAmPm] = useState('PM');
   const [paymentSource, setPaymentSource] = useState('all'); // 'all' | 'lab' | 'opd' | 'pharmacy' | 'billing' | 'credit'
+  const [ledgerSourceFilter, setLedgerSourceFilter] = useState('all');
+  const [ledgerLabCatFilter, setLedgerLabCatFilter] = useState('all');
+  const [ledgerDoctorFilter, setLedgerDoctorFilter] = useState('all');
+  const [ledgerModeFilter, setLedgerModeFilter] = useState('all');
   const [paymentDetailsData, setPaymentDetailsData] = useState(null);
   const [paymentDetailsLoading, setPaymentDetailsLoading] = useState(false);
 
@@ -448,13 +470,17 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (activeTab === 'accounts') {
-      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime);
+      const f24 = to24HourTime(paymentFromTime, paymentFromAmPm) || paymentFromTime;
+      const t24 = to24HourTime(paymentToTime, paymentToAmPm) || paymentToTime;
+      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, f24, t24);
     }
-  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime]);
+  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentFromAmPm, paymentToTime, paymentToAmPm]);
 
   const getPaymentPeriodLabel = () => {
+    const f24 = to24HourTime(paymentFromTime, paymentFromAmPm) || paymentFromTime || '00:00';
+    const t24 = to24HourTime(paymentToTime, paymentToAmPm) || paymentToTime || '23:59';
     const timeSuffix = ['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod)
-      ? ` (${paymentFromTime || '00:00'} - ${paymentToTime || '23:59'})`
+      ? ` (${f24} - ${t24})`
       : '';
     if (paymentPeriod === 'today') return `Today (${new Date().toLocaleDateString('en-IN')})${timeSuffix}`;
     if (paymentPeriod === 'yesterday') {
@@ -1275,6 +1301,22 @@ const AdminDashboard = () => {
                         }}
                         className="input py-1 px-2 text-xs bg-white border-orange-200 rounded-lg"
                       />
+                      <input
+                        type="time"
+                        value={doctorDetailFromTime}
+                        onChange={(e) => setDoctorDetailFromTime(e.target.value)}
+                        className="input py-1 px-2 text-xs bg-white border-orange-200 rounded-lg"
+                        title="From Time"
+                      />
+                      <select
+                        value={doctorDetailFromAmPm}
+                        onChange={(e) => setDoctorDetailFromAmPm(e.target.value)}
+                        className="input py-1 px-1.5 text-xs font-bold bg-white border-orange-200 rounded-lg cursor-pointer"
+                        title="From AM/PM"
+                      >
+                        <option value="AM">AM</option>
+                        <option value="PM">PM</option>
+                      </select>
                     </div>
                     <div className="flex items-center gap-1.5 text-xs">
                       <label className="text-[10px] font-bold uppercase text-gray-500">To</label>
@@ -1287,7 +1329,59 @@ const AdminDashboard = () => {
                         }}
                         className="input py-1 px-2 text-xs bg-white border-orange-200 rounded-lg"
                       />
+                      <input
+                        type="time"
+                        value={doctorDetailToTime}
+                        onChange={(e) => setDoctorDetailToTime(e.target.value)}
+                        className="input py-1 px-2 text-xs bg-white border-orange-200 rounded-lg"
+                        title="To Time"
+                      />
+                      <select
+                        value={doctorDetailToAmPm}
+                        onChange={(e) => setDoctorDetailToAmPm(e.target.value)}
+                        className="input py-1 px-1.5 text-xs font-bold bg-white border-orange-200 rounded-lg cursor-pointer"
+                        title="To AM/PM"
+                      >
+                        <option value="AM">AM</option>
+                        <option value="PM">PM</option>
+                      </select>
                     </div>
+                    {(doctorDetailFromTime || doctorDetailToTime) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDoctorDetailFromTime('');
+                          setDoctorDetailToTime('');
+                        }}
+                        className="px-2 py-1 text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
+                      >
+                        Clear Time
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Amount Collected Summary (UPI, Cash, Debit Card, Credit Card) */}
+                <div className="px-5 py-3 bg-white border-b border-orange-100 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Collected</span>
+                    <span className="text-sm font-black text-slate-900">₹{Number(doctorDetailedData?.paymentCollection?.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Cash</span>
+                    <span className="text-sm font-black text-emerald-800">₹{Number(doctorDetailedData?.paymentCollection?.cash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-blue-700 block">UPI</span>
+                    <span className="text-sm font-black text-blue-800">₹{Number(doctorDetailedData?.paymentCollection?.upi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-purple-700 block">Debit Card</span>
+                    <span className="text-sm font-black text-purple-800">₹{Number(doctorDetailedData?.paymentCollection?.debitCard || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-amber-700 block">Credit Card</span>
+                    <span className="text-sm font-black text-amber-800">₹{Number(doctorDetailedData?.paymentCollection?.creditCard || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
                 </div>
 
@@ -1314,6 +1408,17 @@ const AdminDashboard = () => {
                   >
                     <FlaskConical className="h-4 w-4" />
                     Lab Requests ({doctorDetailedData?.metrics?.totalLabRequests || 0} Daily)
+                  </button>
+                  <button
+                    onClick={() => setDoctorModalTab('opd')}
+                    className={`px-4 py-2.5 text-xs font-bold border-b-2 transition flex items-center gap-2 cursor-pointer ${
+                      doctorModalTab === 'opd'
+                        ? 'border-orange-500 text-orange-600 bg-orange-50/40 rounded-t-lg'
+                        : 'border-transparent text-gray-600 hover:text-orange-500'
+                    }`}
+                  >
+                    <Stethoscope className="h-4 w-4" />
+                    OPD Consultations ({doctorDetailedData?.metrics?.totalOpdConsultations || 0} • ₹{Number(doctorDetailedData?.metrics?.totalOpdAmount || 0).toLocaleString('en-IN')})
                   </button>
                   <button
                     onClick={() => setDoctorModalTab('schedule')}
@@ -1694,6 +1799,89 @@ const AdminDashboard = () => {
                           </div>
                         </div>
                       )}
+
+                      {/* TAB 4: OPD CONSULTATIONS WITH AMOUNT */}
+                      {doctorModalTab === 'opd' && (
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200">
+                              <span className="text-[10px] font-bold uppercase text-indigo-700 block">OPD Consultations</span>
+                              <span className="text-2xl font-black text-indigo-900">{doctorDetailedData?.metrics?.totalOpdConsultations || 0}</span>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200">
+                              <span className="text-[10px] font-bold uppercase text-blue-700 block">Completed / Pending</span>
+                              <span className="text-xl font-black text-blue-900">
+                                {doctorDetailedData?.metrics?.completedVisits || 0} / {doctorDetailedData?.metrics?.pendingVisits || 0}
+                              </span>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+                              <span className="text-[10px] font-bold uppercase text-emerald-700 block">Total OPD Amount</span>
+                              <span className="text-2xl font-black text-emerald-800">
+                                ₹{Number(doctorDetailedData?.metrics?.totalOpdAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="border border-orange-100 rounded-2xl overflow-hidden bg-white shadow-2xs">
+                            {(!doctorDetailedData?.opdConsultations || doctorDetailedData.opdConsultations.length === 0) ? (
+                              <div className="p-8 text-center text-gray-400 text-xs italic">
+                                No OPD consultations recorded for this doctor in the selected date/time range.
+                              </div>
+                            ) : (
+                              <div className="overflow-x-auto max-h-[320px]">
+                                <table className="w-full text-left text-xs">
+                                  <thead className="bg-orange-100/50 uppercase text-orange-950 font-bold sticky top-0 z-10">
+                                    <tr>
+                                      <th className="p-3">Date &amp; Time</th>
+                                      <th className="p-3">Reg #</th>
+                                      <th className="p-3">Patient</th>
+                                      <th className="p-3">Visit Type</th>
+                                      <th className="p-3">Payment Mode</th>
+                                      <th className="p-3 text-right">Amount (₹)</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-orange-50">
+                                    {doctorDetailedData.opdConsultations.map((c) => (
+                                      <tr key={c._id} className="hover:bg-orange-50/20">
+                                        <td className="p-3 whitespace-nowrap font-semibold text-gray-700">
+                                          {c.registrationDate ? new Date(c.registrationDate).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}
+                                        </td>
+                                        <td className="p-3 font-mono font-bold text-gray-700">{c.registrationNumber}</td>
+                                        <td className="p-3">
+                                          <div className="font-bold text-gray-900">{c.patientName}</div>
+                                          {c.uhid && <div className="text-[10px] font-mono text-orange-700">{c.uhid}</div>}
+                                        </td>
+                                        <td className="p-3">
+                                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                            {c.revisitType || c.visitType}
+                                          </span>
+                                        </td>
+                                        <td className="p-3">
+                                          <span className="font-bold text-gray-800">{c.paymentMode}</span>
+                                          <span className="block text-[10px] text-gray-500">{c.paymentStatus}</span>
+                                        </td>
+                                        <td className="p-3 text-right font-black text-emerald-700">
+                                          ₹{Number(c.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                  <tfoot className="bg-emerald-50/80 border-t-2 border-emerald-200 font-black text-xs">
+                                    <tr>
+                                      <td colSpan={5} className="p-3 text-right uppercase text-gray-800">
+                                        Total OPD Collection ({doctorDetailedData.opdConsultations.length}):
+                                      </td>
+                                      <td className="p-3 text-right text-emerald-800 text-sm">
+                                        ₹{Number(doctorDetailedData?.metrics?.totalOpdAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </td>
+                                    </tr>
+                                  </tfoot>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -1755,7 +1943,13 @@ const AdminDashboard = () => {
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setPaymentPeriod(p.id)}
+                      onClick={() => {
+                        setPaymentPeriod(p.id);
+                        if (p.id !== 'custom') {
+                          setPaymentFromDate('');
+                          setPaymentToDate('');
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                         paymentPeriod === p.id
                           ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
@@ -1767,7 +1961,7 @@ const AdminDashboard = () => {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
                     <label className="block text-[11px] font-bold text-gray-600 mb-1">Payment Source</label>
                     <select
@@ -1796,48 +1990,70 @@ const AdminDashboard = () => {
                     </div>
                   )}
 
-                  {paymentPeriod === 'custom' && (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-600 mb-1">From Date</label>
-                        <input
-                          type="date"
-                          value={paymentFromDate}
-                          onChange={(e) => setPaymentFromDate(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-600 mb-1">To Date</label>
-                        <input
-                          type="date"
-                          value={paymentToDate}
-                          onChange={(e) => setPaymentToDate(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
-                      </div>
-                    </>
-                  )}
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      value={paymentFromDate}
+                      onChange={(e) => {
+                        setPaymentFromDate(e.target.value);
+                        setPaymentPeriod('custom');
+                      }}
+                      className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 mb-1">End Date</label>
+                    <input
+                      type="date"
+                      value={paymentToDate}
+                      onChange={(e) => {
+                        setPaymentToDate(e.target.value);
+                        setPaymentPeriod('custom');
+                      }}
+                      className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
 
                   {['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod) && (
                     <>
                       <div>
                         <label className="block text-[11px] font-bold text-gray-600 mb-1">From Time (Closing Start)</label>
-                        <input
-                          type="time"
-                          value={paymentFromTime}
-                          onChange={(e) => setPaymentFromTime(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            value={paymentFromTime}
+                            onChange={(e) => setPaymentFromTime(e.target.value)}
+                            className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                          />
+                          <select
+                            value={paymentFromAmPm}
+                            onChange={(e) => setPaymentFromAmPm(e.target.value)}
+                            className="h-10 px-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-800 bg-white focus:outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                        </div>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-gray-600 mb-1">To Time (Closing End)</label>
-                        <input
-                          type="time"
-                          value={paymentToTime}
-                          onChange={(e) => setPaymentToTime(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            value={paymentToTime}
+                            onChange={(e) => setPaymentToTime(e.target.value)}
+                            className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                          />
+                          <select
+                            value={paymentToAmPm}
+                            onChange={(e) => setPaymentToAmPm(e.target.value)}
+                            className="h-10 px-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-800 bg-white focus:outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                        </div>
                       </div>
                     </>
                   )}
@@ -2093,88 +2309,191 @@ const AdminDashboard = () => {
                     )}
 
                     {/* Transactions Table */}
-                    <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-                      <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                        <h3 className="text-xs font-black uppercase tracking-wider text-gray-800">
-                          Payment Collection Ledger ({txs.length})
-                        </h3>
-                        <span className="text-xs font-semibold text-gray-500">{getPaymentPeriodLabel()}</span>
-                      </div>
-                      {txs.length === 0 ? (
-                        <div className="p-10 text-center text-xs font-semibold text-gray-500">
-                          No payment records found for the selected filter.
+                    {(() => {
+                      const uniqueSources = Array.from(new Set(txs.map(t => String(t.source || '').trim()).filter(Boolean)));
+                      const uniqueLabCats = Array.from(new Set(
+                        txs.flatMap(t => Array.isArray(t.serviceCategories) ? t.serviceCategories : [])
+                          .map(c => String(c || '').trim().toUpperCase())
+                          .filter(Boolean)
+                      )).sort();
+                      const uniqueDoctors = Array.from(new Set(
+                        txs.map(t => String(t.doctorName || '').trim()).filter(d => d && d !== '-')
+                      )).sort();
+                      const uniqueModes = Array.from(new Set([
+                        'Cash',
+                        'UPI',
+                        'Debit Card',
+                        'Credit Card',
+                        'Net Banking',
+                        ...txs.map(t => String(t.paymentMode || '').trim()).filter(Boolean)
+                      ])).sort();
+
+                      const filteredTxs = txs.filter(tx => {
+                        if (ledgerSourceFilter !== 'all' && String(tx.source || '').toLowerCase() !== ledgerSourceFilter.toLowerCase()) return false;
+                        if (ledgerLabCatFilter !== 'all') {
+                          const cats = Array.isArray(tx.serviceCategories) ? tx.serviceCategories.map(c => String(c).toUpperCase()) : [];
+                          if (tx.source !== 'Lab' || !cats.includes(ledgerLabCatFilter.toUpperCase())) return false;
+                        }
+                        if (ledgerDoctorFilter !== 'all' && String(tx.doctorName || '').trim() !== ledgerDoctorFilter) return false;
+                        if (ledgerModeFilter !== 'all' && String(tx.paymentMode || '').trim().toLowerCase() !== ledgerModeFilter.toLowerCase()) return false;
+                        return true;
+                      });
+
+                      const hasLedgerFilter = ledgerSourceFilter !== 'all' || ledgerLabCatFilter !== 'all' || ledgerDoctorFilter !== 'all' || ledgerModeFilter !== 'all';
+                      const filteredCash = filteredTxs.reduce((sum, t) => sum + Number(t.cashAmount || 0), 0);
+                      const filteredUpi = filteredTxs.reduce((sum, t) => sum + Number(t.upiAmount || 0), 0);
+                      const filteredTotal = filteredTxs.reduce((sum, t) => sum + Number(t.totalAmount || 0), 0);
+
+                      return (
+                        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+                          <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                            <h3 className="text-xs font-black uppercase tracking-wider text-gray-800">
+                              Payment Collection Ledger ({filteredTxs.length})
+                            </h3>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={ledgerSourceFilter}
+                                onChange={(e) => {
+                                  setLedgerSourceFilter(e.target.value);
+                                  if (e.target.value !== 'all' && e.target.value !== 'Lab') setLedgerLabCatFilter('all');
+                                }}
+                                className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 outline-none focus:border-orange-500"
+                              >
+                                <option value="all">All Sources</option>
+                                {uniqueSources.map(src => <option key={src} value={src}>{src}</option>)}
+                              </select>
+                              <select
+                                value={ledgerLabCatFilter}
+                                onChange={(e) => {
+                                  setLedgerLabCatFilter(e.target.value);
+                                  if (e.target.value !== 'all') setLedgerSourceFilter('Lab');
+                                }}
+                                className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 outline-none focus:border-orange-500"
+                              >
+                                <option value="all">All Lab Service Categories</option>
+                                {uniqueLabCats.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                              </select>
+                              <select
+                                value={ledgerDoctorFilter}
+                                onChange={(e) => setLedgerDoctorFilter(e.target.value)}
+                                className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 outline-none focus:border-orange-500 max-w-[180px]"
+                              >
+                                <option value="all">All Doctors</option>
+                                {uniqueDoctors.map(doc => <option key={doc} value={doc}>{doc}</option>)}
+                              </select>
+                              <select
+                                value={ledgerModeFilter}
+                                onChange={(e) => setLedgerModeFilter(e.target.value)}
+                                className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 outline-none focus:border-orange-500"
+                              >
+                                <option value="all">All Modes</option>
+                                {uniqueModes.map(m => <option key={m} value={m}>{m}</option>)}
+                              </select>
+                              {hasLedgerFilter && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLedgerSourceFilter('all');
+                                    setLedgerLabCatFilter('all');
+                                    setLedgerDoctorFilter('all');
+                                    setLedgerModeFilter('all');
+                                  }}
+                                  className="h-8 px-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                              <span className="text-xs font-semibold text-gray-500 ml-1">{getPaymentPeriodLabel()}</span>
+                            </div>
+                          </div>
+                          {filteredTxs.length === 0 ? (
+                            <div className="p-10 text-center text-xs font-semibold text-gray-500">
+                              No payment records found for the selected filter.
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead className="bg-gray-50/70 border-b border-gray-200 text-[11px] font-extrabold text-gray-500 uppercase">
+                                  <tr>
+                                    <th className="py-2.5 px-3">Date</th>
+                                    <th className="py-2.5 px-3">Source</th>
+                                    <th className="py-2.5 px-3">Bill / Reg #</th>
+                                    <th className="py-2.5 px-3">Patient</th>
+                                    <th className="py-2.5 px-3">Doctor</th>
+                                    <th className="py-2.5 px-3">Mode</th>
+                                    <th className="py-2.5 px-3 text-right">Cash (₹)</th>
+                                    <th className="py-2.5 px-3 text-right">UPI (₹)</th>
+                                    <th className="py-2.5 px-3 text-right">Total (₹)</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                  {filteredTxs.map((tx) => (
+                                    <tr key={tx.id} className="hover:bg-orange-50/30">
+                                      <td className="py-2.5 px-3 font-semibold text-gray-800 whitespace-nowrap">
+                                        {tx.date ? new Date(tx.date).toLocaleDateString('en-IN') : '-'}
+                                      </td>
+                                      <td className="py-2.5 px-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                          tx.source === 'Lab'
+                                            ? 'bg-orange-100 text-orange-800'
+                                            : tx.source === 'OPD'
+                                            ? 'bg-indigo-100 text-indigo-800'
+                                            : tx.source === 'Pharmacy'
+                                            ? 'bg-purple-100 text-purple-800'
+                                            : 'bg-slate-100 text-slate-800'
+                                        }`}>
+                                          {tx.source}
+                                        </span>
+                                        {tx.source === 'Lab' && Array.isArray(tx.serviceCategories) && tx.serviceCategories.length > 0 && (
+                                          <div className="flex flex-wrap gap-1 mt-1">
+                                            {tx.serviceCategories.map((cat) => (
+                                              <span key={cat} className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold uppercase">
+                                                {cat}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-2.5 px-3 font-mono font-bold text-gray-700">{tx.referenceNo}</td>
+                                      <td className="py-2.5 px-3">
+                                        <div className="font-bold text-gray-900">{tx.patientName}</div>
+                                        {tx.uhid && <div className="text-[10px] font-mono text-orange-700">{tx.uhid}</div>}
+                                        {tx.source === 'Pharmacy' && Array.isArray(tx.items) && tx.items.length > 0 && (
+                                          <div className="flex flex-wrap gap-1 mt-1">
+                                            {tx.items.map((it, iIdx) => (
+                                              <span key={iIdx} className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-100 text-[10px] font-semibold">
+                                                {it.medicineName} ×{it.quantity} (₹{Number(it.amount || 0).toFixed(2)})
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-2.5 px-3 font-semibold text-gray-700">{tx.doctorName}</td>
+                                      <td className="py-2.5 px-3 font-bold text-gray-700">{tx.paymentMode}</td>
+                                      <td className="py-2.5 px-3 text-right font-bold text-emerald-700">₹{Number(tx.cashAmount || 0).toFixed(2)}</td>
+                                      <td className="py-2.5 px-3 text-right font-bold text-blue-700">₹{Number(tx.upiAmount || 0).toFixed(2)}</td>
+                                      <td className="py-2.5 px-3 text-right font-extrabold text-gray-900">₹{Number(tx.totalAmount || 0).toFixed(2)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot className="bg-emerald-50/80 border-t-2 border-emerald-200">
+                                  <tr>
+                                    <td colSpan={6} className="py-3 px-3 text-right font-extrabold text-gray-900 uppercase">
+                                      {hasLedgerFilter
+                                        ? `Filtered Total (${filteredTxs.length}):`
+                                        : `Grand Total (Cash + UPI: ₹${Number(s.cashPlusUpiTotal || 0).toFixed(2)}):`}
+                                    </td>
+                                    <td className="py-3 px-3 text-right font-extrabold text-emerald-800">₹{(hasLedgerFilter ? filteredCash : Number(s.cashTotal || 0)).toFixed(2)}</td>
+                                    <td className="py-3 px-3 text-right font-extrabold text-blue-800">₹{(hasLedgerFilter ? filteredUpi : Number(s.upiTotal || 0)).toFixed(2)}</td>
+                                    <td className="py-3 px-3 text-right font-extrabold text-emerald-900 text-sm">₹{(hasLedgerFilter ? filteredTotal : Number(s.grandTotal || 0)).toFixed(2)}</td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+                          )}
                         </div>
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead className="bg-gray-50/70 border-b border-gray-200 text-[11px] font-extrabold text-gray-500 uppercase">
-                              <tr>
-                                <th className="py-2.5 px-3">Date</th>
-                                <th className="py-2.5 px-3">Source</th>
-                                <th className="py-2.5 px-3">Bill / Reg #</th>
-                                <th className="py-2.5 px-3">Patient</th>
-                                <th className="py-2.5 px-3">Doctor</th>
-                                <th className="py-2.5 px-3">Mode</th>
-                                <th className="py-2.5 px-3 text-right">Cash (₹)</th>
-                                <th className="py-2.5 px-3 text-right">UPI (₹)</th>
-                                <th className="py-2.5 px-3 text-right">Total (₹)</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                              {txs.map((tx) => (
-                                <tr key={tx.id} className="hover:bg-orange-50/30">
-                                  <td className="py-2.5 px-3 font-semibold text-gray-800 whitespace-nowrap">
-                                    {tx.date ? new Date(tx.date).toLocaleDateString('en-IN') : '-'}
-                                  </td>
-                                  <td className="py-2.5 px-3">
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                      tx.source === 'Lab'
-                                        ? 'bg-orange-100 text-orange-800'
-                                        : tx.source === 'OPD'
-                                        ? 'bg-indigo-100 text-indigo-800'
-                                        : tx.source === 'Pharmacy'
-                                        ? 'bg-purple-100 text-purple-800'
-                                        : 'bg-slate-100 text-slate-800'
-                                    }`}>
-                                      {tx.source}
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-gray-700">{tx.referenceNo}</td>
-                                  <td className="py-2.5 px-3">
-                                    <div className="font-bold text-gray-900">{tx.patientName}</div>
-                                    {tx.uhid && <div className="text-[10px] font-mono text-orange-700">{tx.uhid}</div>}
-                                    {tx.source === 'Pharmacy' && Array.isArray(tx.items) && tx.items.length > 0 && (
-                                      <div className="flex flex-wrap gap-1 mt-1">
-                                        {tx.items.map((it, iIdx) => (
-                                          <span key={iIdx} className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-100 text-[10px] font-semibold">
-                                            {it.medicineName} ×{it.quantity} (₹{Number(it.amount || 0).toFixed(2)})
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-2.5 px-3 font-semibold text-gray-700">{tx.doctorName}</td>
-                                  <td className="py-2.5 px-3 font-bold text-gray-700">{tx.paymentMode}</td>
-                                  <td className="py-2.5 px-3 text-right font-bold text-emerald-700">₹{Number(tx.cashAmount || 0).toFixed(2)}</td>
-                                  <td className="py-2.5 px-3 text-right font-bold text-blue-700">₹{Number(tx.upiAmount || 0).toFixed(2)}</td>
-                                  <td className="py-2.5 px-3 text-right font-extrabold text-gray-900">₹{Number(tx.totalAmount || 0).toFixed(2)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                            <tfoot className="bg-emerald-50/80 border-t-2 border-emerald-200">
-                              <tr>
-                                <td colSpan={6} className="py-3 px-3 text-right font-extrabold text-gray-900 uppercase">
-                                  Grand Total (Cash + UPI: ₹{Number(s.cashPlusUpiTotal || 0).toFixed(2)}):
-                                </td>
-                                <td className="py-3 px-3 text-right font-extrabold text-emerald-800">₹{Number(s.cashTotal || 0).toFixed(2)}</td>
-                                <td className="py-3 px-3 text-right font-extrabold text-blue-800">₹{Number(s.upiTotal || 0).toFixed(2)}</td>
-                                <td className="py-3 px-3 text-right font-extrabold text-emerald-900 text-sm">₹{Number(s.grandTotal || 0).toFixed(2)}</td>
-                              </tr>
-                            </tfoot>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </>
                 );
               })()}

@@ -93,6 +93,10 @@ const PatientList = () => {
   const [filterDoctorId, setFilterDoctorId] = useState('');
   const [filterPaymentMode, setFilterPaymentMode] = useState('');
   const [filterVisitType, setFilterVisitType] = useState('');
+  const [filterServiceCategory, setFilterServiceCategory] = useState('');
+  const [serviceCategoriesList, setServiceCategoriesList] = useState([
+    'LAB', 'USG', 'DIGITAL XRAY', 'XRAY', 'OUTSOURCE LAB', 'ECG', 'CT SCAN', 'MRI', 'EPS', 'OPG', 'CARDIOLOGY', 'EEG', 'MAMMOGRAPHY', 'DIAGNOSIS', 'INJECTION', 'PROCEDURE', 'PROCEDURE CHARGES'
+  ]);
   const [filterReferralSource, setFilterReferralSource] = useState('');
 
   // Hospital settings (for payment due display permission and letterhead configuration)
@@ -126,6 +130,15 @@ const PatientList = () => {
       .catch((err) => {
         console.error('Error fetching doctors in PatientList:', err);
       });
+
+    client.get('/lab/test-categories')
+      .then(({ data }) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const names = Array.from(new Set(data.map(c => String(c.name || c).trim().toUpperCase()).filter(Boolean)));
+          if (names.length > 0) setServiceCategoriesList(names);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Combine doctors from API and any distinct doctors present in registrations
@@ -170,8 +183,18 @@ const PatientList = () => {
   const [closingModalOpen, setClosingModalOpen] = useState(false);
   const [closingFromDate, setClosingFromDate] = useState(() => getTodayStr());
   const [closingFromTime, setClosingFromTime] = useState('00:00');
+  const [closingFromAmPm, setClosingFromAmPm] = useState('AM');
   const [closingToDate, setClosingToDate] = useState(() => getTodayStr());
   const [closingToTime, setClosingToTime] = useState('23:59');
+  const [closingToAmPm, setClosingToAmPm] = useState('PM');
+
+  const closingTo24Hour = (timeStr, amPm) => {
+    if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return timeStr;
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const h12 = hh % 12;
+    const finalH = amPm === 'PM' ? (h12 === 0 ? 12 : h12 + 12) : (h12 === 0 ? 0 : h12);
+    return `${String(finalH).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
   const [closingData, setClosingData] = useState(null);
   const [loadingClosing, setLoadingClosing] = useState(false);
 
@@ -203,7 +226,7 @@ const PatientList = () => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const hasActiveFilters = Boolean(
-    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterReferralSource
+    (fromDate && fromDate !== todayStr) || toDate || searchTerm || filterDoctorId || filterPaymentMode || filterVisitType || filterServiceCategory || filterReferralSource
   );
 
   // Visit history modal
@@ -279,6 +302,7 @@ const PatientList = () => {
       if (filterDoctorId) params.doctorId = filterDoctorId;
       if (filterPaymentMode) params.paymentMode = filterPaymentMode;
       if (filterVisitType) params.visitType = filterVisitType;
+      if (filterServiceCategory) params.serviceCategory = filterServiceCategory;
       if (filterReferralSource) params.referralSource = filterReferralSource;
       if (creditFilter && creditFilter !== 'all') params.creditFilter = creditFilter;
 
@@ -298,7 +322,7 @@ const PatientList = () => {
   // Reset to page 1 whenever search filters or quickFilter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
+  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterServiceCategory, filterReferralSource, creditFilter]);
 
   // Fetch registrations on filter, page or page size change
   useEffect(() => {
@@ -306,7 +330,7 @@ const PatientList = () => {
       fetchRegistrations();
     }, 300);
     return () => clearTimeout(timeout);
-  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
+  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterServiceCategory, filterReferralSource, creditFilter]);
 
   const clearFilters = () => {
     setFromDate(todayStr);
@@ -315,6 +339,7 @@ const PatientList = () => {
     setFilterDoctorId('');
     setFilterPaymentMode('');
     setFilterVisitType('');
+    setFilterServiceCategory('');
     setFilterReferralSource('');
     setCreditFilter('all');
   };
@@ -373,7 +398,12 @@ const PatientList = () => {
 
   const handleOpenDailyClosing = () => {
     setClosingModalOpen(true);
-    fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime);
+    fetchDailyClosing(
+      closingFromDate,
+      closingTo24Hour(closingFromTime, closingFromAmPm),
+      closingToDate,
+      closingTo24Hour(closingToTime, closingToAmPm)
+    );
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -1133,6 +1163,21 @@ const PatientList = () => {
               <option value="">All Types</option>
               <option value="OPD">OPD</option>
               <option value="Lab">Lab</option>
+            </select>
+          </div>
+
+          {/* Service Category */}
+          <div>
+            <label className="text-[10px] font-bold uppercase text-gray-500 mb-1 block">Service Category</label>
+            <select
+              className="input py-1.5 text-xs font-medium w-full"
+              value={filterServiceCategory}
+              onChange={(e) => setFilterServiceCategory(e.target.value)}
+            >
+              <option value="">All Categories</option>
+              {serviceCategoriesList.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
             </select>
           </div>
 
@@ -2150,46 +2195,71 @@ const PatientList = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-orange-50/40 p-3 rounded-2xl border border-orange-100">
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Date</label>
                 <input
                   type="date"
-                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
                   value={closingFromDate}
                   onChange={(e) => setClosingFromDate(e.target.value)}
                 />
               </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Time</label>
-                <input
-                  type="time"
-                  className="input py-1.5 px-2 text-xs font-bold w-full"
-                  value={closingFromTime}
-                  onChange={(e) => setClosingFromTime(e.target.value)}
-                />
-              </div>
               <div className="sm:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Time</label>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2 text-xs font-bold w-full"
+                    value={closingFromTime}
+                    onChange={(e) => setClosingFromTime(e.target.value)}
+                  />
+                  <select
+                    value={closingFromAmPm}
+                    onChange={(e) => setClosingFromAmPm(e.target.value)}
+                    className="input py-1.5 px-1.5 text-xs font-bold w-16 cursor-pointer"
+                  >
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Date</label>
                 <input
                   type="date"
-                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
                   value={closingToDate}
                   onChange={(e) => setClosingToDate(e.target.value)}
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Time</label>
-                <input
-                  type="time"
-                  className="input py-1.5 px-2 text-xs font-bold w-full"
-                  value={closingToTime}
-                  onChange={(e) => setClosingToTime(e.target.value)}
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2 text-xs font-bold w-full"
+                    value={closingToTime}
+                    onChange={(e) => setClosingToTime(e.target.value)}
+                  />
+                  <select
+                    value={closingToAmPm}
+                    onChange={(e) => setClosingToAmPm(e.target.value)}
+                    className="input py-1.5 px-1.5 text-xs font-bold w-16 cursor-pointer"
+                  >
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
               </div>
               <div className="sm:col-span-2">
                 <button
                   type="button"
-                  onClick={() => fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime)}
+                  onClick={() => fetchDailyClosing(
+                    closingFromDate,
+                    closingTo24Hour(closingFromTime, closingFromAmPm),
+                    closingToDate,
+                    closingTo24Hour(closingToTime, closingToAmPm)
+                  )}
                   className="btn w-full py-2 px-3 text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
                   Apply Filter
