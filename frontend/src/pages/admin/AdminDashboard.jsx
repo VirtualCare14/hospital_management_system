@@ -2311,14 +2311,21 @@ const AdminDashboard = () => {
                     {/* Transactions Table */}
                     {(() => {
                       const uniqueSources = Array.from(new Set(txs.map(t => String(t.source || '').trim()).filter(Boolean)));
-                      const uniqueLabCats = Array.from(new Set(
-                        txs.flatMap(t => Array.isArray(t.serviceCategories) ? t.serviceCategories : [])
-                          .map(c => String(c || '').trim().toUpperCase())
-                          .filter(Boolean)
-                      )).sort();
-                      const uniqueDoctors = Array.from(new Set(
-                        txs.map(t => String(t.doctorName || '').trim()).filter(d => d && d !== '-')
-                      )).sort();
+                      const standardLabCats = [
+                        'LAB', 'USG', 'DIGITAL XRAY', 'XRAY', 'OUTSOURCE LAB', 'ECG',
+                        'CT SCAN', 'MRI', 'EPS', 'OPG', 'CARDIOLOGY', 'EEG',
+                        'MAMMOGRAPHY', 'DIAGNOSIS', 'INJECTION', 'PROCEDURE',
+                        'PROCEDURE CHARGES', 'SERVICES (AMBULANCE)'
+                      ];
+                      const txLabCats = txs
+                        .flatMap(t => Array.isArray(t.serviceCategories) ? t.serviceCategories : [])
+                        .map(c => String(c || '').trim().toUpperCase())
+                        .filter(Boolean);
+                      const uniqueLabCats = Array.from(new Set([...standardLabCats, ...txLabCats]));
+                      const uniqueDoctors = Array.from(new Set([
+                        ...(Array.isArray(paymentDetailsData?.doctors) ? paymentDetailsData.doctors : []),
+                        ...txs.map(t => String(t.doctorName || '').trim()).filter(d => d && d !== '-')
+                      ])).sort();
                       const uniqueModes = Array.from(new Set([
                         'Cash',
                         'UPI',
@@ -2342,6 +2349,8 @@ const AdminDashboard = () => {
                       const hasLedgerFilter = ledgerSourceFilter !== 'all' || ledgerLabCatFilter !== 'all' || ledgerDoctorFilter !== 'all' || ledgerModeFilter !== 'all';
                       const filteredCash = filteredTxs.reduce((sum, t) => sum + Number(t.cashAmount || 0), 0);
                       const filteredUpi = filteredTxs.reduce((sum, t) => sum + Number(t.upiAmount || 0), 0);
+                      const filteredDebitCard = filteredTxs.reduce((sum, t) => sum + Number(t.debitCardAmount || 0), 0);
+                      const filteredCreditCard = filteredTxs.reduce((sum, t) => sum + Number(t.creditCardAmount || 0), 0);
                       const filteredTotal = filteredTxs.reduce((sum, t) => sum + Number(t.totalAmount || 0), 0);
 
                       return (
@@ -2423,6 +2432,8 @@ const AdminDashboard = () => {
                                     <th className="py-2.5 px-3">Mode</th>
                                     <th className="py-2.5 px-3 text-right">Cash (₹)</th>
                                     <th className="py-2.5 px-3 text-right">UPI (₹)</th>
+                                    <th className="py-2.5 px-3 text-right">Debit Card (₹)</th>
+                                    <th className="py-2.5 px-3 text-right">Credit Card (₹)</th>
                                     <th className="py-2.5 px-3 text-right">Total (₹)</th>
                                   </tr>
                                 </thead>
@@ -2472,6 +2483,8 @@ const AdminDashboard = () => {
                                       <td className="py-2.5 px-3 font-bold text-gray-700">{tx.paymentMode}</td>
                                       <td className="py-2.5 px-3 text-right font-bold text-emerald-700">₹{Number(tx.cashAmount || 0).toFixed(2)}</td>
                                       <td className="py-2.5 px-3 text-right font-bold text-blue-700">₹{Number(tx.upiAmount || 0).toFixed(2)}</td>
+                                      <td className="py-2.5 px-3 text-right font-bold text-purple-700">₹{Number(tx.debitCardAmount || 0).toFixed(2)}</td>
+                                      <td className="py-2.5 px-3 text-right font-bold text-amber-700">₹{Number(tx.creditCardAmount || 0).toFixed(2)}</td>
                                       <td className="py-2.5 px-3 text-right font-extrabold text-gray-900">₹{Number(tx.totalAmount || 0).toFixed(2)}</td>
                                     </tr>
                                   ))}
@@ -2485,6 +2498,8 @@ const AdminDashboard = () => {
                                     </td>
                                     <td className="py-3 px-3 text-right font-extrabold text-emerald-800">₹{(hasLedgerFilter ? filteredCash : Number(s.cashTotal || 0)).toFixed(2)}</td>
                                     <td className="py-3 px-3 text-right font-extrabold text-blue-800">₹{(hasLedgerFilter ? filteredUpi : Number(s.upiTotal || 0)).toFixed(2)}</td>
+                                    <td className="py-3 px-3 text-right font-extrabold text-purple-800">₹{(hasLedgerFilter ? filteredDebitCard : Number(s.debitCardTotal || 0)).toFixed(2)}</td>
+                                    <td className="py-3 px-3 text-right font-extrabold text-amber-800">₹{(hasLedgerFilter ? filteredCreditCard : Number(s.creditCardTotal || 0)).toFixed(2)}</td>
                                     <td className="py-3 px-3 text-right font-extrabold text-emerald-900 text-sm">₹{(hasLedgerFilter ? filteredTotal : Number(s.grandTotal || 0)).toFixed(2)}</td>
                                   </tr>
                                 </tfoot>
