@@ -792,6 +792,7 @@ function DashboardContent() {
   const [formatCategoryFilter, setFormatCategoryFilter] = useState('ALL');
   const [selectedFormatTestId, setSelectedFormatTestId] = useState('');
   const [savingFormat, setSavingFormat] = useState(false);
+  const [showFormatPreview, setShowFormatPreview] = useState(false);
   const [formatForm, setFormatForm] = useState({
     _id: '',
     category: 'LAB',
@@ -803,6 +804,7 @@ function DashboardContent() {
     totalAmount: 0,
     forGender: 'Both',
     interpretation: '',
+    customSections: [],
     parameters: []
   });
 
@@ -820,6 +822,14 @@ function DashboardContent() {
       totalAmount: testObj.totalAmount || testObj.basePrice || 0,
       forGender: testObj.forGender || 'Both',
       interpretation: testObj.interpretation || testObj.notes || '',
+      customSections: Array.isArray(testObj.customSections)
+        ? testObj.customSections.map((s, idx) => ({
+          id: s._id || `fmt_sec_${Date.now()}_${idx}`,
+          type: s.type || 'notes',
+          heading: s.heading || 'NOTE:',
+          text: s.text || ''
+        }))
+        : [],
       parameters: Array.isArray(testObj.parameters)
         ? testObj.parameters.map(p => ({
           ...p,
@@ -879,6 +889,13 @@ function DashboardContent() {
         forGender: formatForm.forGender || 'Both',
         interpretation: formatForm.interpretation || '',
         notes: formatForm.interpretation || '',
+        customSections: (formatForm.customSections || [])
+          .filter(s => String(s.text || '').trim() !== '')
+          .map(s => ({
+            type: s.type || 'notes',
+            heading: String(s.heading || 'NOTE:').trim(),
+            text: String(s.text || '').trim()
+          })),
         parameters: cleanParams
       };
 
@@ -1412,7 +1429,7 @@ function DashboardContent() {
         title: found?.title || 'AMH PANEL',
         test: found?.test || 'AMH PANEL',
         category: 'LAB',
-        department: 'BIOCHEMISTRY',
+        department: 'DEPARTMENT OF PATHOLOGY',
         parameters: [
           {
             name: 'ANTI MULLERIAN HORMONE',
@@ -1481,7 +1498,7 @@ function DashboardContent() {
         title: found?.title || 'AMH (Anti Mullerian Hormone)',
         test: found?.test || 'AMH (Anti Mullerian Hormone)',
         category: 'LAB',
-        department: 'BIOCHEMISTRY',
+        department: 'DEPARTMENT OF PATHOLOGY',
         parameters: [
           {
             name: 'AMH(Anti Mullerian Hormone)',
@@ -1502,7 +1519,7 @@ function DashboardContent() {
         title: found?.title || 'Estimated Glomerular Filtration Rate (eGFR)',
         test: found?.test || 'eGFR',
         category: 'LAB',
-        department: 'BIOCHEMISTRY',
+        department: 'DEPARTMENT OF PATHOLOGY',
         interpretation: `Estimated Glomerular Filtration Rate (eGFR) is calculated using the standardized CKD-EPI (2021) equation based on serum creatinine, age, and sex for kidney function and CKD staging:
 
 • Stage G1 (Normal / High): eGFR >= 90 mL/min/1.73m²
@@ -1551,7 +1568,7 @@ Clinical Note:
         title: found?.title || 'Oral Glucose Challenge Test (OGCT / GCT)',
         test: found?.test || 'OGCT',
         category: 'LAB',
-        department: 'BIOCHEMISTRY',
+        department: 'DEPARTMENT OF PATHOLOGY',
         interpretation: `Clinical Significance:
 The Oral Glucose Challenge Test (OGCT / GCT) is a standard screening test for Gestational Diabetes Mellitus (GDM), typically performed between 24 and 28 weeks of gestation in pregnant women. Plasma glucose is measured following oral administration of a 75g (or 50g) glucose load.
 
@@ -1629,7 +1646,7 @@ Clinical Interpretation:
         title: found?.title || 'Oral Glucose Tolerance Test (OGTT / GTT)',
         test: found?.test || 'OGTT',
         category: 'LAB',
-        department: 'BIOCHEMISTRY',
+        department: 'DEPARTMENT OF PATHOLOGY',
         interpretation: `Standard WHO / ADA 75g Oral Glucose Tolerance Test (OGTT):
 • Normal: Fasting < 100 mg/dL and 2-Hour < 140 mg/dL
 • Impaired Fasting Glucose (IFG): Fasting 100 - 125 mg/dL
@@ -2195,7 +2212,12 @@ Clinical Interpretation:
                     ${patientDemographicsHtml}
                     <div style="text-align: center; margin: 12px 0 10px 0; border-bottom: 2px solid #0f172a; padding-bottom: 6px;">
                       <h3 style="font-size: 13px; font-weight: 900; letter-spacing: 1px; color: #0f172a; margin: 0; text-transform: uppercase;">
-                        ${matchedTest?.department || reportData.category || 'DEPARTMENT OF PATHOLOGY'}
+                        ${(() => {
+                          const d = String(matchedTest?.department || '').trim();
+                          if (d && !/^(biochemistry|lab)$/i.test(d)) return d;
+                          const c = String(reportData.category || '').trim();
+                          return (!c || /^(biochemistry|lab)$/i.test(c)) ? 'DEPARTMENT OF PATHOLOGY' : c;
+                        })()}
                       </h3>
                       ${(reportData.report?.testHeadingPrintMap?.[tName] ?? testHeadingPrintMap[tName]) !== false ? `<div style="font-size: 11px; font-weight: 800; color: #ea580c; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.5px;">${matchedTest?.reportTitle || tName}</div>` : ''}
                     </div>
@@ -3469,15 +3491,19 @@ Clinical Interpretation:
         if (matchedTest.interpretation) {
           defaultInterpretation = matchedTest.interpretation;
         }
-        if (Array.isArray(matchedTest.customSections) && matchedTest.customSections.length > 0 && defaultCustomSections.length === 0) {
-          defaultCustomSections = matchedTest.customSections
+        if (Array.isArray(matchedTest.customSections) && matchedTest.customSections.length > 0) {
+          const testLabel = matchedTest.title || matchedTest.test || tName;
+          matchedTest.customSections
             .filter(s => String(s?.text || '').trim() !== '')
-            .map((s, idx) => ({
-              id: `sec_tpl_${Date.now()}_${idx}`,
-              type: s.type || 'notes',
-              heading: s.heading || 'NOTE:',
-              text: s.text || ''
-            }));
+            .forEach((s, idx) => {
+              defaultCustomSections.push({
+                id: `sec_tpl_${Date.now()}_${idx}_${defaultCustomSections.length}`,
+                type: s.type || 'notes',
+                heading: s.heading || 'NOTE:',
+                text: s.text || '',
+                testName: testLabel
+              });
+            });
         }
 
         if (matchedTest && Array.isArray(matchedTest.parameters)) {
@@ -4285,51 +4311,6 @@ Clinical Interpretation:
         return;
       }
 
-      const isEditingFinalReport = Boolean(
-        ['Completed', 'Signed off', 'Delivered', 'Approved'].includes(selectedRequest.reportStatus) ||
-        selectedRequest.status === 'completed' ||
-        selectedRequest.report?.isLocked
-      );
-
-      // Persist edited department/test heading for future patients of this hospital (only when creating/drafting, never when editing an already-finalized patient report)
-      const hasCustomHeading = customDepartmentHeading.trim() !== '' || customTestSubHeading.trim() !== '';
-      if (!isEditingFinalReport && hasCustomHeading && !String(selectedRequest._id || '').startsWith('req_demo_')) {
-        const reqTestNames = Array.isArray(selectedRequest.tests)
-          ? selectedRequest.tests
-          : (typeof selectedRequest.tests === 'string'
-            ? selectedRequest.tests.split(',').map(t => t.trim()).filter(Boolean)
-            : []);
-        const targetTestName = selectedReportTestFilter !== 'all' ? selectedReportTestFilter : reqTestNames[0];
-        const targetMatchedTest = targetTestName ? findMatchedTest(targetTestName) : null;
-        if (targetMatchedTest && targetMatchedTest._id) {
-          const nextDept = customDepartmentHeading.trim() || targetMatchedTest.department || '';
-          const nextTitle = customTestSubHeading.trim() || targetMatchedTest.reportTitle || '';
-          if (nextDept !== (targetMatchedTest.department || '') || nextTitle !== (targetMatchedTest.reportTitle || '')) {
-            try {
-              const testRes = await api.put(`/lab/tests/${targetMatchedTest._id}`, {
-                category: targetMatchedTest.category || 'LAB',
-                title: targetMatchedTest.title || targetMatchedTest.test,
-                test: targetMatchedTest.test || targetMatchedTest.title,
-                department: nextDept,
-                reportTitle: nextTitle,
-                basePrice: targetMatchedTest.basePrice,
-                taxPercentage: targetMatchedTest.taxPercentage,
-                totalAmount: targetMatchedTest.totalAmount,
-                forGender: targetMatchedTest.forGender || 'Both',
-                interpretation: targetMatchedTest.interpretation || '',
-                parameters: targetMatchedTest.parameters || []
-              });
-              const updatedTest = testRes?.data || testRes;
-              if (updatedTest && updatedTest._id) {
-                setAvailableLabTests(prev => prev.map(t => (t._id === targetMatchedTest._id || t._id === updatedTest._id ? updatedTest : t)));
-              }
-            } catch (headingErr) {
-              console.error('Failed to persist test heading for hospital:', headingErr);
-            }
-          }
-        }
-      }
-
       try {
         if (typeof window !== 'undefined') {
           localStorage.setItem(`lab_section_headings_${user?.hospitalId || 'default'}`, JSON.stringify({
@@ -4340,18 +4321,6 @@ Clinical Interpretation:
           }));
         }
       } catch { }
-
-      const hasLayoutEdits =
-        Object.keys(customFieldDisplayNames).length > 0 ||
-        Object.keys(customParamUnits).length > 0 ||
-        Object.keys(customParamRefRanges).length > 0 ||
-        Object.keys(customParamFieldTypes).length > 0 ||
-        Object.keys(customParamOptions).length > 0 ||
-        Object.keys(customParamGroups).length > 0 ||
-        Object.keys(dirtyOrderTestIds).length > 0;
-      if (!isEditingFinalReport && hasLayoutEdits && !String(selectedRequest._id || '').startsWith('req_demo_')) {
-        await handleSaveLayoutToHospital(true);
-      }
 
       const endpoint = (statusToSet === 'completed' || statusToSet === 'signed_off')
         ? `/lab/requests/${selectedRequest._id}/report-generate`
@@ -5546,7 +5515,11 @@ Clinical Interpretation:
             {(() => {
               const activeHeadingTestName = selectedReportTestFilter !== 'all' ? selectedReportTestFilter : testNames[0];
               const firstTest = activeHeadingTestName ? findMatchedTest(activeHeadingTestName) : null;
-              const currentDeptHeading = customDepartmentHeading !== '' ? customDepartmentHeading : (firstTest?.department || (badgeCategory === 'LAB' ? 'BIOCHEMISTRY' : badgeCategory));
+              const rawDeptHeading = String(firstTest?.department || '').trim();
+              const resolvedDeptHeading = (rawDeptHeading && !/^(biochemistry|lab)$/i.test(rawDeptHeading))
+                ? rawDeptHeading
+                : (badgeCategory === 'LAB' || !badgeCategory ? 'DEPARTMENT OF PATHOLOGY' : badgeCategory);
+              const currentDeptHeading = customDepartmentHeading !== '' ? customDepartmentHeading : resolvedDeptHeading;
               const currentTestHeading = customTestSubHeading !== '' ? customTestSubHeading : (firstTest?.reportTitle || testNames.join(', '));
 
               const handleSaveHeadingInline = async () => {
@@ -9626,19 +9599,112 @@ Clinical Interpretation:
                       </div>
                     </div>
 
-                    {/* Interpretation */}
-                    <div>
-                      <label className="lab-label">Interpretation / Clinical Notes</label>
-                      <textarea
-                        rows={4}
-                        value={formatForm.interpretation}
-                        onChange={(e) => setFormatForm(prev => ({ ...prev, interpretation: e.target.value }))}
-                        placeholder="Enter test interpretation or clinical notes to print at the bottom of the report..."
-                        className="lab-input py-2"
-                      />
+                    {/* Custom Notes / Remarks / Comment / Interpretation Sections */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setFormatForm(prev => ({
+                            ...prev,
+                            customSections: [...(prev.customSections || []), { id: `fmt_sec_${Date.now()}_${Math.random()}`, type: 'notes', heading: 'NOTE:', text: '' }]
+                          }))}
+                          className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                        >
+                          <span>+ NOTE</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormatForm(prev => ({
+                            ...prev,
+                            customSections: [...(prev.customSections || []), { id: `fmt_sec_${Date.now()}_${Math.random()}`, type: 'remarks', heading: 'Remarks', text: '' }]
+                          }))}
+                          className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                        >
+                          <span>+ Remarks</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormatForm(prev => ({
+                            ...prev,
+                            customSections: [...(prev.customSections || []), { id: `fmt_sec_${Date.now()}_${Math.random()}`, type: 'advice', heading: 'Comment', text: '' }]
+                          }))}
+                          className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                        >
+                          <span>+ Comment</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormatForm(prev => ({
+                            ...prev,
+                            customSections: [...(prev.customSections || []), { id: `fmt_sec_${Date.now()}_${Math.random()}`, type: 'interpretation', heading: 'Interpretation', text: '' }]
+                          }))}
+                          className="px-3 py-1.5 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 bg-white hover:bg-orange-50 border-slate-200 hover:border-orange-200 text-slate-700 hover:text-orange-600"
+                        >
+                          <span>+ Interpretation</span>
+                        </button>
+                      </div>
+
+                      {(formatForm.customSections || []).length > 0 && (
+                        <div className="space-y-3">
+                          {(formatForm.customSections || []).map((sec) => (
+                            <div key={sec.id} className="space-y-1.5 p-3 border border-slate-200 rounded-xl bg-slate-50/40">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase">HEADING:</span>
+                                  <input
+                                    type="text"
+                                    value={sec.heading}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setFormatForm(prev => ({
+                                        ...prev,
+                                        customSections: (prev.customSections || []).map(item => item.id === sec.id ? { ...item, heading: val } : item)
+                                      }));
+                                    }}
+                                    placeholder="NOTE:"
+                                    className="h-7 px-2.5 border border-orange-200 bg-white rounded-md text-xs font-bold text-slate-800 outline-none focus:border-orange-500 w-56"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setFormatForm(prev => ({
+                                    ...prev,
+                                    customSections: (prev.customSections || []).filter(item => item.id !== sec.id)
+                                  }))}
+                                  className="px-2 py-0.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded border border-rose-200 cursor-pointer"
+                                  title="Remove this section"
+                                >
+                                  ✕ Remove
+                                </button>
+                              </div>
+                              <textarea
+                                rows={2}
+                                value={sec.text}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setFormatForm(prev => ({
+                                    ...prev,
+                                    customSections: (prev.customSections || []).map(item => item.id === sec.id ? { ...item, text: val } : item)
+                                  }));
+                                }}
+                                placeholder={`Enter ${sec.heading || 'details'}...`}
+                                className="w-full p-3 border border-slate-200 bg-white rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-orange-500 min-h-[60px]"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setShowFormatPreview(true)}
+                        className="px-4 py-2.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <span>👁️</span>
+                        <span>Preview Report</span>
+                      </button>
                       <button
                         type="submit"
                         disabled={savingFormat}
@@ -9649,6 +9715,99 @@ Clinical Interpretation:
                       </button>
                     </div>
                   </form>
+                )}
+
+                {showFormatPreview && formatForm._id && (
+                  <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setShowFormatPreview(false)}>
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                      <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                        <div>
+                          <h4 className="text-sm font-black text-slate-900">Report Format Preview</h4>
+                          <p className="text-[11px] text-slate-500">Live preview of headings, parameters, units &amp; reference ranges</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowFormatPreview(false)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <div className="p-6 overflow-y-auto bg-white text-slate-900">
+                        <div className="border border-slate-300 rounded-lg p-5">
+                          <div className="text-center border-b-2 border-slate-800 pb-2 mb-3">
+                            <div className="text-sm font-black uppercase tracking-wider text-slate-900">
+                              {(() => {
+                                const d = String(formatForm.department || '').trim();
+                                if (d && !/^(biochemistry|lab)$/i.test(d)) return d.toUpperCase();
+                                const c = String(formatForm.category || '').trim();
+                                return (!c || /^(biochemistry|lab)$/i.test(c)) ? 'DEPARTMENT OF PATHOLOGY' : c.toUpperCase();
+                              })()}
+                            </div>
+                            <div className="text-xs font-extrabold uppercase tracking-wide text-slate-700 mt-1">
+                              {formatForm.reportTitle || formatForm.title}
+                            </div>
+                          </div>
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-400 text-[11px] font-black uppercase text-slate-700">
+                                <th className="py-2 pr-3">Investigation / Parameter</th>
+                                <th className="py-2 px-3 text-center">Result</th>
+                                <th className="py-2 px-3">Unit</th>
+                                <th className="py-2 pl-3">Reference Range</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(formatForm.parameters || []).length === 0 ? (
+                                <tr>
+                                  <td colSpan={4} className="py-6 text-center text-slate-400 italic">No parameters configured.</td>
+                                </tr>
+                              ) : (() => {
+                                const rows = [];
+                                let lastGroup = '';
+                                (formatForm.parameters || []).forEach((p, idx) => {
+                                  const grp = String(p.group || '').trim();
+                                  if (grp && grp !== lastGroup) {
+                                    lastGroup = grp;
+                                    rows.push(
+                                      <tr key={`grp_${idx}`} className="bg-slate-50">
+                                        <td colSpan={4} className="py-1.5 px-2 font-black text-[11px] uppercase tracking-wide text-slate-800 border-b border-slate-200">
+                                          {grp}
+                                        </td>
+                                      </tr>
+                                    );
+                                  } else if (!grp) {
+                                    lastGroup = '';
+                                  }
+                                  rows.push(
+                                    <tr key={`param_${idx}`} className="border-b border-slate-100">
+                                      <td className="py-2 pr-3 font-semibold text-slate-900">{p.name || '-'}</td>
+                                      <td className="py-2 px-3 text-center text-slate-400 font-mono">—</td>
+                                      <td className="py-2 px-3 text-slate-700">{p.unit || '-'}</td>
+                                      <td className="py-2 pl-3 text-slate-700 whitespace-pre-line">{p.referenceRange || '-'}</td>
+                                    </tr>
+                                  );
+                                });
+                                return rows;
+                              })()}
+                            </tbody>
+                          </table>
+                          {(formatForm.customSections || []).filter(s => String(s.text || '').trim() !== '').length > 0 && (
+                            <div className="mt-4 pt-3 border-t border-slate-300 space-y-2 text-xs">
+                              {(formatForm.customSections || [])
+                                .filter(s => String(s.text || '').trim() !== '')
+                                .map((sec, sIdx) => (
+                                  <div key={sec.id || sIdx}>
+                                    <div className="font-black text-slate-900 uppercase">{sec.heading || 'NOTE:'}</div>
+                                    <div className="text-slate-700 whitespace-pre-line mt-0.5">{sec.text}</div>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
             );
