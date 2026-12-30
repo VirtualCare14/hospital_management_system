@@ -2247,24 +2247,34 @@ const getDoctorDetailedTracking = async (req, res) => {
 const getPaymentDetails = async (req, res) => {
   try {
     const filter = hospitalFilter(req);
-    const { period = 'today', date, startDate, endDate, source = 'all' } = req.query;
+    const { period = 'today', date, startDate, endDate, startTime, endTime, source = 'all' } = req.query;
+
+    const parseTimeParts = (tStr, defH, defM) => {
+      if (tStr && /^\d{1,2}:\d{2}$/.test(String(tStr).trim())) {
+        const [h, m] = String(tStr).trim().split(':').map(Number);
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return [h, m];
+      }
+      return [defH, defM];
+    };
+    const [sH, sM] = parseTimeParts(startTime, 0, 0);
+    const [eH, eM] = parseTimeParts(endTime, 23, 59);
 
     const now = new Date();
     let startBoundary = null;
     let endBoundary = null;
 
     if (period === 'today') {
-      startBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      startBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), sH, sM, 0, 0);
+      endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), eH, eM, 59, 999);
     } else if (period === 'yesterday') {
       const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      startBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
-      endBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 999);
+      startBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), sH, sM, 0, 0);
+      endBoundary = new Date(y.getFullYear(), y.getMonth(), y.getDate(), eH, eM, 59, 999);
     } else if (period === 'single' && date) {
       const [yy, mm, dd] = String(date).split('-').map(Number);
       if (yy && mm && dd) {
-        startBoundary = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
-        endBoundary = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+        startBoundary = new Date(yy, mm - 1, dd, sH, sM, 0, 0);
+        endBoundary = new Date(yy, mm - 1, dd, eH, eM, 59, 999);
       }
     } else if (period === 'weekly') {
       const w = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
@@ -2276,11 +2286,11 @@ const getPaymentDetails = async (req, res) => {
     } else if (period === 'custom') {
       if (startDate) {
         const [yy, mm, dd] = String(startDate).split('-').map(Number);
-        if (yy && mm && dd) startBoundary = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
+        if (yy && mm && dd) startBoundary = new Date(yy, mm - 1, dd, sH, sM, 0, 0);
       }
       if (endDate) {
         const [yy, mm, dd] = String(endDate).split('-').map(Number);
-        if (yy && mm && dd) endBoundary = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+        if (yy && mm && dd) endBoundary = new Date(yy, mm - 1, dd, eH, eM, 59, 999);
       }
     }
 
