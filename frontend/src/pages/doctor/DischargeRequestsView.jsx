@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Search, Eye, CheckCircle, Clock, AlertCircle, X, Plus, Trash2, Pill, Printer, FileText } from 'lucide-react';
+import { Search, Eye, CheckCircle, Clock, AlertCircle, X, Plus, Trash2, Pill, Printer, FileText, Edit3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import client from '../../api/client';
 import { formatUhid } from '../../utils/uhid';
@@ -17,6 +17,9 @@ const DischargeRequestsView = () => {
   const [decision, setDecision] = useState(''); // 'Approve' or 'Reject'
   const [remarks, setRemarks] = useState('');
   const [prescription, setPrescription] = useState([]);
+  const [doctorEdits, setDoctorEdits] = useState({});
+  const [isDoctorEditing, setIsDoctorEditing] = useState(false);
+  const [hasDoctorEdited, setHasDoctorEdited] = useState(false);
   
   const [pharmacyMedicines, setPharmacyMedicines] = useState([]);
   useEffect(() => {
@@ -63,6 +66,29 @@ const DischargeRequestsView = () => {
     setDecision('');
     setRemarks('');
     setPrescription([]);
+    setIsDoctorEditing(false);
+    setHasDoctorEdited(false);
+    setDoctorEdits({
+      patientCategory: record.patientCategory || '',
+      diagnosisAtInternment: record.diagnosisAtInternment || '',
+      reason: record.reason || '',
+      chiefComplaint: record.chiefComplaint || '',
+      examinationOnAdmission: record.examinationOnAdmission || '',
+      pastHistory: record.pastHistory || '',
+      investigation: record.investigation || '',
+      treatmentGiving: record.treatmentGiving || '',
+      courseInHospital: record.courseInHospital || '',
+      treatmentInHospital: record.treatmentInHospital || '',
+      dischargeMedicine: record.dischargeMedicine || '',
+      followUp: record.followUp || '',
+      treatmentSummary: record.treatmentSummary || '',
+      dischargeReason: record.dischargeReason || 'Patient Treated',
+      otherDischargeReason: record.otherDischargeReason || '',
+      dischargeDate: record.dischargeDate ? new Date(record.dischargeDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+      dischargeTime: record.dischargeTime || '',
+      futureTreatmentRequired: record.futureTreatmentRequired || '',
+      medicationPrescribed: record.medicationPrescribed || ''
+    });
     setNewDrug({ medicineName: '', dosage: '', frequency: '', duration: '', remarks: '' });
     setShowReviewModal(true);
   };
@@ -96,7 +122,8 @@ const DischargeRequestsView = () => {
         dischargeId: selectedRecord._id,
         decision,
         remarks: decision === 'Reject' ? remarks : undefined,
-        prescription: decision === 'Approve' ? prescription : undefined
+        prescription: decision === 'Approve' ? prescription : undefined,
+        updates: decision === 'Approve' ? doctorEdits : undefined
       };
 
       await client.post('/ipd/discharge/review', payload);
@@ -221,33 +248,129 @@ const DischargeRequestsView = () => {
 
             {/* Modal Scroll Content */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1 bg-gray-50/50">
-              {/* Discharge Summary Form preview */}
+              {/* Discharge Summary Form preview & Doctor Edit */}
               <div className="bg-white p-6 rounded-2xl border border-gray-150 shadow-sm space-y-4">
-                <h3 className="font-extrabold text-gray-900 border-b pb-2 flex items-center gap-2 text-sm uppercase">
-                  <FileText className="text-orange-500 h-4 w-4" /> Draft Summary Data
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-extrabold text-gray-900 flex items-center gap-2 text-sm uppercase">
+                      <FileText className="text-orange-500 h-4 w-4" /> Discharge Summary
+                    </h3>
+                    <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2.5 py-0.5 rounded-full border border-gray-200">
+                      Filled By: {selectedRecord.preparedByName?.trim() || selectedRecord.createdBy?.doctorName || selectedRecord.createdBy?.username || '—'}
+                    </span>
+                    {hasDoctorEdited && (
+                      <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                        Edited by Doctor
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDoctorEditing((prev) => !prev)}
+                    className={`text-xs font-bold px-3.5 py-1.5 rounded-xl border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isDoctorEditing
+                        ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                        : 'bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100'
+                    }`}
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    {isDoctorEditing ? 'Done Editing' : 'Edit Summary'}
+                  </button>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-semibold">
                   <div>
-                    <span className="text-gray-400 block mb-0.5">Internment Diagnosis</span>
-                    <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-150 text-gray-800 whitespace-pre-wrap">{selectedRecord.diagnosisAtInternment || 'N/A'}</div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Internment Diagnosis</label>
+                    <textarea
+                      className={`input w-full p-2.5 text-sm font-medium text-gray-900 min-h-[70px] ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.diagnosisAtInternment || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, diagnosisAtInternment: e.target.value })); }}
+                      placeholder="Enter diagnosis at internment..."
+                    />
                   </div>
                   <div>
-                    <span className="text-gray-400 block mb-0.5">Reason for Admission</span>
-                    <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-150 text-gray-800 whitespace-pre-wrap">{selectedRecord.reason || 'N/A'}</div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Reason for Admission</label>
+                    <textarea
+                      className={`input w-full p-2.5 text-sm font-medium text-gray-900 min-h-[70px] ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.reason || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, reason: e.target.value })); }}
+                      placeholder="Enter reason for admission..."
+                    />
                   </div>
-                  <div className="md:col-span-2">
-                    <span className="text-gray-400 block mb-0.5">Treatment Summary</span>
-                    <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-150 text-gray-800 whitespace-pre-wrap">{selectedRecord.treatmentSummary || 'N/A'}</div>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Proposed Discharge Reason</span>
-                    <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-150 text-gray-800">{selectedRecord.dischargeReason === 'Other' ? selectedRecord.otherDischargeReason : selectedRecord.dischargeReason || 'N/A'}</div>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block mb-0.5">Proposed Discharge Date & Time</span>
-                    <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-150 text-gray-800 font-mono">
-                      {selectedRecord.dischargeDate ? new Date(selectedRecord.dischargeDate).toLocaleDateString() : 'N/A'} at {selectedRecord.dischargeTime || 'N/A'}
+                  {[
+                    { key: 'chiefComplaint', label: 'Chief Complain' },
+                    { key: 'examinationOnAdmission', label: 'Examination on Admission' },
+                    { key: 'pastHistory', label: 'Past History' },
+                    { key: 'investigation', label: 'Investigation' },
+                    { key: 'treatmentGiving', label: 'Treatment Giving' },
+                    { key: 'courseInHospital', label: 'Course in Hospital' },
+                    { key: 'treatmentInHospital', label: 'Treatment in Hospital' },
+                    { key: 'dischargeMedicine', label: 'Discharge Medicine' },
+                    { key: 'followUp', label: 'Follow Up' }
+                  ].map((item) => (
+                    <div key={item.key} className="md:col-span-2">
+                      <label className="text-gray-500 font-bold uppercase block mb-1">{item.label}</label>
+                      <textarea
+                        className={`input w-full p-2.5 text-sm font-medium text-gray-900 min-h-[70px] ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                        readOnly={!isDoctorEditing}
+                        value={doctorEdits[item.key] || ''}
+                        onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, [item.key]: e.target.value })); }}
+                        placeholder={`Enter ${item.label.toLowerCase()}...`}
+                      />
                     </div>
+                  ))}
+                  {doctorEdits.treatmentSummary?.trim() && (
+                    <div className="md:col-span-2">
+                      <label className="text-gray-500 font-bold uppercase block mb-1">Treatment Summary</label>
+                      <textarea
+                        className={`input w-full p-2.5 text-sm font-medium text-gray-900 min-h-[70px] ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                        readOnly={!isDoctorEditing}
+                        value={doctorEdits.treatmentSummary || ''}
+                        onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, treatmentSummary: e.target.value })); }}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Category</label>
+                    <input
+                      type="text"
+                      className={`input w-full p-2 text-sm font-medium text-gray-900 ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.patientCategory || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, patientCategory: e.target.value })); }}
+                      placeholder="e.g. General, Ayushman, TPA..."
+                    />
+                  </div>
+                  <div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Proposed Discharge Reason</label>
+                    <input
+                      type="text"
+                      className={`input w-full p-2 text-sm font-medium text-gray-900 ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.dischargeReason || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, dischargeReason: e.target.value })); }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Proposed Discharge Date</label>
+                    <input
+                      type="date"
+                      className={`input w-full p-2 text-sm font-medium text-gray-900 ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.dischargeDate || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, dischargeDate: e.target.value })); }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-gray-500 font-bold uppercase block mb-1">Proposed Discharge Time</label>
+                    <input
+                      type="time"
+                      className={`input w-full p-2 text-sm font-medium text-gray-900 ${!isDoctorEditing ? 'bg-gray-50' : ''}`}
+                      readOnly={!isDoctorEditing}
+                      value={doctorEdits.dischargeTime || ''}
+                      onChange={(e) => { setHasDoctorEdited(true); setDoctorEdits((prev) => ({ ...prev, dischargeTime: e.target.value })); }}
+                    />
                   </div>
                 </div>
               </div>

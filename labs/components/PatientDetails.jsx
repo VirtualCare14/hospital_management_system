@@ -32,7 +32,7 @@ const parsePatientIntoForm = (p, prev) => {
     ...prev,
     patientId: p._id || p.patientId || null,
     uhid: p.uhid || prev.uhid || '',
-    ipdNumber: p.ipdNumber || prev.ipdNumber || '',
+    ipdNumber: p.pidNumber || p.ipdNumber || prev.ipdNumber || '',
     mobileNumber: (p.mobile || p.mobileNumber || prev.mobileNumber || '').replace(/^\+91/, ''),
     title,
     firstName,
@@ -85,28 +85,40 @@ export default function PatientDetails({ patientData, setPatientData }) {
     if (p.history) setShowFields(prev => ({ ...prev, history: true }));
     setLookupStatus({
       type: 'found',
-      text: `Auto-filled: ${p.patientName || p.firstName || 'Patient'} (${p.ipdNumber ? `${p.ipdNumber}${p.isAdmitted ? ' • Admitted' : ''} • ` : ''}${p.uhid || p.mobile || 'Linked'})`
+      text: `Auto-filled: ${p.patientName || p.firstName || 'Patient'} (${p.pidNumber ? `${p.pidNumber}${p.isAdmitted ? ' • Admitted' : ''} • ` : (p.ipdNumber ? `${p.ipdNumber}${p.isAdmitted ? ' • Admitted' : ''} • ` : '')}${p.uhid || p.mobile || 'Linked'})`
     });
     setShowSuggestions(false);
     setNameSuggestions([]);
   };
 
-  const lookupByTerm = async ({ mobile, search }) => {
+  const lookupByTerm = async ({ mobile, pid, search }) => {
     const cleanMobile = mobile ? String(mobile).replace(/\D/g, '') : '';
+    const cleanPid = pid ? String(pid).trim() : '';
     const cleanSearch = search ? String(search).trim() : '';
-    if ((!cleanMobile || cleanMobile.length < 5) && (!cleanSearch || cleanSearch.length < 3)) {
+    if ((!cleanMobile || cleanMobile.length < 5) && (!cleanPid || cleanPid.length < 2) && (!cleanSearch || cleanSearch.length < 3)) {
       return null;
     }
 
     setSearching(true);
     try {
-      const qs = cleanMobile
-        ? `mobile=${encodeURIComponent(cleanMobile)}`
-        : `search=${encodeURIComponent(cleanSearch)}`;
+      const qs = cleanPid
+        ? `pid=${encodeURIComponent(cleanPid)}`
+        : (cleanMobile
+          ? `mobile=${encodeURIComponent(cleanMobile)}`
+          : `search=${encodeURIComponent(cleanSearch)}`);
       const res = await api.get(`/patients/lookup?${qs}`);
       if (res && res.found && res.patient) {
         applyFoundPatient(res.patient);
         return res.patient;
+      }
+
+      // Never fall back to global/mobile registrations search when searching strictly by UHID / PID
+      if (cleanPid) {
+        setLookupStatus({
+          type: 'new',
+          text: 'No patient found with this UHID or PID in your hospital'
+        });
+        return null;
       }
 
       // Fallback to registrations list (matches ReceptionLabBilling workflow)
@@ -156,7 +168,10 @@ export default function PatientDetails({ patientData, setPatientData }) {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    const nextVal = type === 'checkbox' ? checked : value;
+    let nextVal = type === 'checkbox' ? checked : value;
+    if (name === 'mobileNumber') {
+      nextVal = String(value || '').replace(/\D/g, '').slice(0, 10);
+    }
 
     setPatientData(prev => {
       const updated = {
@@ -177,9 +192,9 @@ export default function PatientDetails({ patientData, setPatientData }) {
       }
     } else if (name === 'ipdNumber' || name === 'uhid') {
       if (uhidTimerRef.current) clearTimeout(uhidTimerRef.current);
-      if (value.trim().length >= 4) {
+      if (value.trim().length >= 3) {
         uhidTimerRef.current = setTimeout(() => {
-          lookupByTerm({ search: value.trim() });
+          lookupByTerm({ pid: value.trim() });
         }, 450);
       }
     } else if (name === 'firstName') {
@@ -196,7 +211,7 @@ export default function PatientDetails({ patientData, setPatientData }) {
   };
 
   const handlePhoneSearch = () => lookupByTerm({ mobile: patientData.mobileNumber });
-  const handleUhidSearch = () => lookupByTerm({ search: patientData.ipdNumber || patientData.uhid });
+  const handleUhidSearch = () => lookupByTerm({ pid: patientData.ipdNumber || patientData.uhid });
 
   const handleClearLinkedPatient = () => {
     setPatientData(prev => ({
@@ -264,14 +279,20 @@ export default function PatientDetails({ patientData, setPatientData }) {
             </span>
             <div className="relative flex-1">
               <input
-                type="text"
+                type="tel"
                 name="mobileNumber"
+                inputMode="numeric"
+                maxLength={10}
                 value={patientData.mobileNumber || ''}
                 onChange={handleChange}
                 onBlur={handlePhoneSearch}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handlePhoneSearch(); } }}
                 placeholder="10-digit mobile"
-                className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-r-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+                className={`w-full h-9 pl-2.5 pr-7 bg-white border rounded-r-lg text-xs text-slate-800 focus:outline-none focus:ring-1 ${
+                  patientData.mobileNumber && patientData.mobileNumber.length !== 10
+                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
+                    : 'border-slate-200 focus:border-orange-500 focus:ring-orange-500'
+                }`}
               />
               <button
                 type="button"
@@ -285,9 +306,9 @@ export default function PatientDetails({ patientData, setPatientData }) {
           </div>
         </div>
 
-        {/* IPD Number */}
+        {/* UHID / PID Number */}
         <div className="md:col-span-2">
-          <label className="lab-label">IPD Number</label>
+          <label className="lab-label">UHID / PID Number</label>
           <div className="relative">
             <input
               type="text"
@@ -296,13 +317,13 @@ export default function PatientDetails({ patientData, setPatientData }) {
               onChange={handleChange}
               onBlur={handleUhidSearch}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleUhidSearch(); } }}
-              placeholder="Enter IPD Number"
+              placeholder="Enter UHID or PID"
               className="w-full h-9 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
             />
             <button
               type="button"
               onClick={handleUhidSearch}
-              title="Search by IPD Number"
+              title="Search by UHID or PID Number"
               className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-orange-500 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5" />

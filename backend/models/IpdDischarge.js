@@ -33,6 +33,10 @@ const ipdDischargeSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  patientCategory: {
+    type: String,
+    default: ''
+  },
   // Admission Information
   admissionDate: {
     type: Date
@@ -46,9 +50,50 @@ const ipdDischargeSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  chiefComplaint: {
+    type: String,
+    default: ''
+  },
+  examinationOnAdmission: {
+    type: String,
+    default: ''
+  },
+  pastHistory: {
+    type: String,
+    default: ''
+  },
+  investigation: {
+    type: String,
+    default: ''
+  },
+  treatmentGiving: {
+    type: String,
+    default: ''
+  },
+  courseInHospital: {
+    type: String,
+    default: ''
+  },
+  treatmentInHospital: {
+    type: String,
+    default: ''
+  },
+  dischargeMedicine: {
+    type: String,
+    default: ''
+  },
+  followUp: {
+    type: String,
+    default: ''
+  },
   // Treatment Information
   treatmentSummary: {
     type: String,
+    default: ''
+  },
+  preparedByName: {
+    type: String,
+    trim: true,
     default: ''
   },
   // Discharge Information

@@ -148,6 +148,11 @@ function NewBillContent() {
       setErrorMessage('Please enter Patient First Name.');
       return;
     }
+    const cleanMobile = (patientData.mobileNumber || '').trim();
+    if (cleanMobile && !/^\d{10}$/.test(cleanMobile)) {
+      setErrorMessage('Please enter a valid 10-digit Mobile Number.');
+      return;
+    }
     if (selectedServices.length === 0) {
       setErrorMessage('Please select at least one test / service for the bill.');
       return;
@@ -216,7 +221,9 @@ function NewBillContent() {
       const totalAmt = selectedServices.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
       const discAmt = (totalAmt * (Number(paymentData.discountPercent) || 0)) / 100;
       const netAmt = Math.max(0, totalAmt - discAmt);
-      const paidAmt = Number(paymentData.amountReceived) || netAmt;
+      const paidAmt = (paymentData.amountReceived !== undefined && paymentData.amountReceived !== '')
+        ? Number(paymentData.amountReceived)
+        : 0;
 
       const staffName = user?.doctorName || user?.name || user?.username || (typeof window !== 'undefined' && JSON.parse(localStorage.getItem('hms_lab_user') || '{}')?.doctorName) || 'Staff';
 

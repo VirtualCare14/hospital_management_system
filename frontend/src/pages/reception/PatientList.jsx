@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, Printer, Search, Trash2, X, Calendar, Hash, Users, FileText, Clock, Filter, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Save, MoreVertical, CalendarCheck, CheckCircle, History, FlaskConical, Activity, ShieldCheck, RotateCcw, IndianRupee } from 'lucide-react';
+import { Eye, Printer, Search, Trash2, X, Calendar, Hash, Users, FileText, Clock, Filter, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Save, MoreVertical, CalendarCheck, CheckCircle, History, FlaskConical, Activity, ShieldCheck, RotateCcw, IndianRupee, Coins } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import toast from 'react-hot-toast';
@@ -161,6 +161,16 @@ const PatientList = () => {
   // Active Action Menu
   const [activeMenuId, setActiveMenuId] = useState(null);
   const [menuPosition, setMenuPosition] = useState({ top: null, bottom: null, right: 0 });
+  const [creditFilter, setCreditFilter] = useState('all'); // 'all' | 'collections' | 'credit' | 'partial' | 'settled'
+  const [collectCreditModal, setCollectCreditModal] = useState(null);
+  const [collectAmount, setCollectAmount] = useState('');
+  const [collectMode, setCollectMode] = useState('Cash');
+  const [collectRemarks, setCollectRemarks] = useState('');
+  const [collectingCredit, setCollectingCredit] = useState(false);
+  const [closingModalOpen, setClosingModalOpen] = useState(false);
+  const [closingDate, setClosingDate] = useState(() => getTodayStr());
+  const [closingData, setClosingData] = useState(null);
+  const [loadingClosing, setLoadingClosing] = useState(false);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -222,6 +232,7 @@ const PatientList = () => {
     pulseRate: '',
     respiratoryRate: '',
     spo2: '',
+    rbs: '',
     cvs: '',
     bilateralChest: '',
     perAbdomen: ''
@@ -266,6 +277,7 @@ const PatientList = () => {
       if (filterPaymentMode) params.paymentMode = filterPaymentMode;
       if (filterVisitType) params.visitType = filterVisitType;
       if (filterReferralSource) params.referralSource = filterReferralSource;
+      if (creditFilter && creditFilter !== 'all') params.creditFilter = creditFilter;
 
       const { data } = await client.get('/patients/registrations/list', { params });
       setRegistrations(data.registrations || []);
@@ -283,7 +295,7 @@ const PatientList = () => {
   // Reset to page 1 whenever search filters or quickFilter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
+  }, [quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
 
   // Fetch registrations on filter, page or page size change
   useEffect(() => {
@@ -291,7 +303,7 @@ const PatientList = () => {
       fetchRegistrations();
     }, 300);
     return () => clearTimeout(timeout);
-  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource]);
+  }, [currentPage, pageSize, quickFilter, fromDate, toDate, searchTerm, filterDoctorId, filterPaymentMode, filterVisitType, filterReferralSource, creditFilter]);
 
   const clearFilters = () => {
     setFromDate(todayStr);
@@ -301,6 +313,57 @@ const PatientList = () => {
     setFilterPaymentMode('');
     setFilterVisitType('');
     setFilterReferralSource('');
+    setCreditFilter('all');
+  };
+
+  const handleOpenCollectCredit = (reg) => {
+    setCollectCreditModal(reg);
+    setCollectAmount(String(Number(reg.billDueAmount || 0).toFixed(2)));
+    setCollectMode('Cash');
+    setCollectRemarks('');
+  };
+
+  const handleCollectCreditSubmit = async (e) => {
+    e.preventDefault();
+    if (!collectCreditModal?.labBillId) return;
+    const amt = Number(collectAmount);
+    const maxDue = Number(collectCreditModal.billDueAmount || 0);
+    if (!amt || amt <= 0 || amt > maxDue + 0.01) {
+      toast.error(`Enter a valid amount between ₹1 and ₹${maxDue.toFixed(2)}`);
+      return;
+    }
+    setCollectingCredit(true);
+    try {
+      await client.post(`/lab/bills/${collectCreditModal.labBillId}/payments`, {
+        amount: amt,
+        paymentMethod: collectMode,
+        remarks: collectRemarks.trim() || 'Pending credit collected at Reception'
+      });
+      toast.success(`Collected ₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} via ${collectMode}`);
+      setCollectCreditModal(null);
+      await fetchRegistrations();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to collect pending credit');
+    } finally {
+      setCollectingCredit(false);
+    }
+  };
+
+  const fetchDailyClosing = async (targetDate = closingDate) => {
+    setLoadingClosing(true);
+    try {
+      const { data } = await client.get('/patients/daily-cash-closing', { params: { date: targetDate } });
+      setClosingData(data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load daily cash closing');
+    } finally {
+      setLoadingClosing(false);
+    }
+  };
+
+  const handleOpenDailyClosing = () => {
+    setClosingModalOpen(true);
+    fetchDailyClosing(closingDate);
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -372,6 +435,7 @@ const PatientList = () => {
         pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
         respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
         spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        rbs: vitals.rbs !== undefined && vitals.rbs !== null ? String(vitals.rbs) : '',
         cvs: vitals.cvs || '',
         bilateralChest: vitals.bilateralChest || '',
         perAbdomen: vitals.perAbdomen || vitals.pa || ''
@@ -409,6 +473,7 @@ const PatientList = () => {
         pulseRate: (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== undefined && (vitals.pulseRate ?? vitals.pulse ?? vitals.pr) !== null ? String(vitals.pulseRate ?? vitals.pulse ?? vitals.pr) : '',
         respiratoryRate: (vitals.respiratoryRate ?? vitals.rr) !== undefined && (vitals.respiratoryRate ?? vitals.rr) !== null ? String(vitals.respiratoryRate ?? vitals.rr) : '',
         spo2: vitals.spo2 !== undefined && vitals.spo2 !== null ? String(vitals.spo2) : '',
+        rbs: vitals.rbs !== undefined && vitals.rbs !== null ? String(vitals.rbs) : '',
         cvs: vitals.cvs || '',
         bilateralChest: vitals.bilateralChest || '',
         perAbdomen: vitals.perAbdomen || vitals.pa || ''
@@ -469,6 +534,7 @@ const PatientList = () => {
           pulse: editForm.pulseRate !== '' ? Number(editForm.pulseRate) : undefined,
           respiratoryRate: editForm.respiratoryRate !== '' ? Number(editForm.respiratoryRate) : undefined,
           spo2: editForm.spo2 !== '' ? Number(editForm.spo2) : undefined,
+          rbs: editForm.rbs !== '' ? Number(editForm.rbs) : undefined,
           cvs: editForm.cvs ? editForm.cvs.trim() : undefined,
           bilateralChest: editForm.bilateralChest ? editForm.bilateralChest.trim() : undefined,
           perAbdomen: editForm.perAbdomen ? editForm.perAbdomen.trim() : undefined
@@ -929,6 +995,39 @@ const PatientList = () => {
         </div>
       </div>
 
+      {/* Collection vs Credit Separation Tabs + Daily Cash Closing Button */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-2xl border border-orange-100 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'all', label: 'All Visits' },
+            { id: 'collections', label: 'Actual Collections' },
+            { id: 'credit', label: 'Credit Bills (Unpaid)' },
+            { id: 'partial', label: 'Partially Paid Bills' },
+            { id: 'settled', label: 'Settled Bills' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCreditFilter(tab.id)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                creditFilter === tab.id
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'text-gray-600 hover:bg-orange-50 hover:text-orange-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={handleOpenDailyClosing}
+          className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+        >
+          <IndianRupee className="h-3.5 w-3.5" /> Daily Cash Closing
+        </button>
+      </div>
+
       {/* Filters Bar */}
       <div className="card p-3 sm:p-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3 items-end">
@@ -1098,14 +1197,17 @@ const PatientList = () => {
                     <td className="p-3">
                       <div className="font-bold text-gray-800 flex flex-wrap items-center gap-1.5">
                         <span>{reg.patientName}</span>
-                        {reg.revisitType === 'Free Revisit' && (
+                        {reg.revisitType === 'Free Revisit' ? (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase">
-                            Free Revisit
+                            Free Revisit{reg.visitNumber ? ` • Visit #${reg.visitNumber}` : ''}
                           </span>
-                        )}
-                        {reg.revisitType === 'Revisit Billed' && (
+                        ) : reg.revisitType === 'Revisit Billed' ? (
                           <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[9px] font-black uppercase">
-                            Revisit Billed
+                            Revisit Billed{reg.visitNumber ? ` • Visit #${reg.visitNumber}` : ''}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-black uppercase">
+                            First Visit
                           </span>
                         )}
                       </div>
@@ -1135,6 +1237,18 @@ const PatientList = () => {
                       <span className="text-gray-400 text-[10px]">
                         {reg.registrationDate ? new Date(reg.registrationDate).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}
                       </span>
+                      {reg.visitNumber > 1 && reg.firstVisitDate && (() => {
+                        const firstD = new Date(reg.firstVisitDate);
+                        const curD = reg.registrationDate ? new Date(reg.registrationDate) : new Date();
+                        const fDay = new Date(firstD.getFullYear(), firstD.getMonth(), firstD.getDate());
+                        const cDay = new Date(curD.getFullYear(), curD.getMonth(), curD.getDate());
+                        const diffDays = Math.max(0, Math.floor((cDay - fDay) / (1000 * 60 * 60 * 24)));
+                        return (
+                          <div className="text-[10px] font-semibold text-indigo-600 mt-0.5">
+                            First Visit: {firstD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ({diffDays === 0 ? 'Same Day' : `${diffDays} day${diffDays === 1 ? '' : 's'} gap`})
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="p-3 text-xs">
                       {reg.followUpDate ? (
@@ -1183,9 +1297,34 @@ const PatientList = () => {
                         : (reg.visitType === 'Lab' || reg.department === 'Laboratory' || (reg.department && reg.department.toLowerCase().includes('lab')) ? 'Self / Lab' : 'Self')}
                     </td>
                      <td className="p-3 text-xs">
-                       <div className="flex flex-col">
-                         <span className="font-bold text-gray-800">{reg.paymentMode || 'Cash'}</span>
-                         <span className="text-[10px] text-green-700 font-bold">₹{Number(reg.netOpdFee || reg.labFee || reg.billAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                       <div className="flex flex-col gap-0.5">
+                         {reg.billPaymentStatus === 'Unpaid' ? (
+                           <>
+                             <span className="inline-flex w-fit px-1.5 py-0.5 rounded bg-red-100 text-red-800 border border-red-200 text-[10px] font-black uppercase">
+                               Credit (Unpaid)
+                             </span>
+                             <span className="text-[10px] text-red-700 font-bold">
+                               Due: ₹{Number(reg.billDueAmount || reg.netOpdFee || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                             </span>
+                           </>
+                         ) : reg.billPaymentStatus === 'Partial' ? (
+                           <>
+                             <span className="font-bold text-gray-800">{reg.paymentMode || 'Cash'} (Partial)</span>
+                             <span className="text-[10px] text-green-700 font-bold">
+                               Paid: ₹{Number(reg.paidAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                             </span>
+                             <span className="text-[10px] text-amber-700 font-bold">
+                               Due: ₹{Number(reg.billDueAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                             </span>
+                           </>
+                         ) : (
+                           <>
+                             <span className="font-bold text-gray-800">{reg.paymentMode || 'Cash'}</span>
+                             <span className="text-[10px] text-green-700 font-bold">
+                               ₹{Number(reg.paidAmount !== undefined ? reg.paidAmount : (reg.netOpdFee || reg.labFee || reg.billAmount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                             </span>
+                           </>
+                         )}
                        </div>
                      </td>
                     <td className="p-3">
@@ -1274,6 +1413,17 @@ const PatientList = () => {
                           >
                             <Printer className="h-3.5 w-3.5 text-green-600" /> Print Documents
                           </button>
+                          {reg.billDueAmount > 0 && reg.labBillId && (
+                            <button
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                handleOpenCollectCredit(reg);
+                              }}
+                              className="w-full px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                            >
+                              <Coins className="h-3.5 w-3.5 text-emerald-600" /> Collect Credit (₹{Number(reg.billDueAmount).toFixed(0)})
+                            </button>
+                          )}
                           {(reg.visitType === 'Lab' || reg.department === 'Laboratory' || (reg.department && reg.department.toLowerCase().includes('lab')) || reg.labBillData) && (
                             <button
                               type="button"
@@ -1655,6 +1805,18 @@ const PatientList = () => {
                         />
                       </div>
                       <div>
+                        <label className="text-[10px] font-bold uppercase text-gray-500">RBS (mg/dL)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          className="input text-xs py-1.5 bg-white"
+                          value={editForm.rbs}
+                          onChange={(e) => setEditForm({ ...editForm, rbs: e.target.value })}
+                          placeholder="110"
+                        />
+                      </div>
+                      <div>
                         <label className="text-[10px] font-bold uppercase text-gray-500">CVS</label>
                         <input
                           type="text"
@@ -1963,6 +2125,176 @@ const PatientList = () => {
         </div>
       )}
 
+      {/* Daily Cash Closing Modal */}
+      {closingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full border border-orange-100 shadow-2xl space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-3 border-b border-orange-100 pb-3">
+              <div>
+                <h2 className="font-extrabold text-gray-900 text-lg">Daily Cash Closing Summary</h2>
+                <p className="text-xs text-gray-500">Only actual received money is included in Cash Closing; unpaid credit bills are separated.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  className="input py-1.5 px-2.5 text-xs font-bold"
+                  value={closingDate}
+                  onChange={(e) => {
+                    setClosingDate(e.target.value);
+                    fetchDailyClosing(e.target.value);
+                  }}
+                />
+                <button onClick={() => setClosingModalOpen(false)} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {loadingClosing ? (
+              <div className="p-8 text-center text-xs text-gray-400">Calculating daily cash closing...</div>
+            ) : closingData ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <span className="text-[11px] font-extrabold uppercase text-emerald-700 block">Actual Total Collection</span>
+                    <span className="text-2xl font-black text-emerald-900">
+                      ₹{Number(closingData.actualCollectionTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                    <p className="text-[11px] text-emerald-700 mt-1 font-semibold">
+                      Cash: ₹{Number(closingData.byMode?.cash || 0).toFixed(2)} • UPI: ₹{Number(closingData.byMode?.upi || 0).toFixed(2)} • Other: ₹{Number(closingData.byMode?.other || 0).toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-red-50 border border-red-200">
+                    <span className="text-[11px] font-extrabold uppercase text-red-700 block">Unpaid Credit Amount (Excluded)</span>
+                    <span className="text-2xl font-black text-red-900">
+                      ₹{Number(closingData.creditPendingTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                    <p className="text-[11px] text-red-700 mt-1 font-semibold">
+                      {closingData.creditBillsCount || 0} unpaid / partial credit bill(s) not counted in cash closing
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border border-orange-100 rounded-2xl overflow-hidden text-xs">
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="bg-orange-50/70 text-[10px] font-bold uppercase text-gray-600 border-b border-orange-100">
+                        <th className="p-3">Collection Source</th>
+                        <th className="p-3 text-right">Cash</th>
+                        <th className="p-3 text-right">UPI</th>
+                        <th className="p-3 text-right">Other</th>
+                        <th className="p-3 text-right">Total Received</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-orange-50 font-semibold">
+                      {[
+                        { label: 'OPD Collection', data: closingData.breakdown?.opd },
+                        { label: 'IPD Advance Collection', data: closingData.breakdown?.advance },
+                        { label: 'Lab Collection (Immediate + Partial + Settled)', data: closingData.breakdown?.lab }
+                      ].map((row) => (
+                        <tr key={row.label}>
+                          <td className="p-3 text-gray-800">{row.label}</td>
+                          <td className="p-3 text-right">₹{Number(row.data?.cash || 0).toFixed(2)}</td>
+                          <td className="p-3 text-right">₹{Number(row.data?.upi || 0).toFixed(2)}</td>
+                          <td className="p-3 text-right">₹{Number(row.data?.other || 0).toFixed(2)}</td>
+                          <td className="p-3 text-right font-black text-emerald-700">₹{Number(row.data?.total || 0).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex justify-end pt-2 border-t border-orange-50">
+              <button type="button" onClick={() => setClosingModalOpen(false)} className="btn-secondary text-xs py-2 px-4">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Collect Pending Credit Modal */}
+      {collectCreditModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full border border-orange-100 shadow-2xl space-y-4">
+            <div className="flex justify-between items-center border-b border-orange-100 pb-3">
+              <div>
+                <h2 className="font-extrabold text-gray-900 text-lg">Collect Pending Credit</h2>
+                <p className="text-xs text-gray-500">
+                  {collectCreditModal.patientName} • {formatUhid(collectCreditModal.uhid)} • {collectCreditModal.billNumber || ''}
+                </p>
+              </div>
+              <button onClick={() => setCollectCreditModal(null)} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center bg-orange-50/50 p-3 rounded-2xl border border-orange-100 text-xs">
+              <div>
+                <span className="text-gray-500 block text-[10px] font-bold uppercase">Total</span>
+                <span className="font-black text-gray-900">₹{Number(collectCreditModal.netOpdFee || 0).toFixed(2)}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 block text-[10px] font-bold uppercase">Paid</span>
+                <span className="font-black text-emerald-700">₹{Number(collectCreditModal.paidAmount || 0).toFixed(2)}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 block text-[10px] font-bold uppercase">Due</span>
+                <span className="font-black text-red-600">₹{Number(collectCreditModal.billDueAmount || 0).toFixed(2)}</span>
+              </div>
+            </div>
+
+            <form onSubmit={handleCollectCreditSubmit} className="space-y-3">
+              <div>
+                <label className="text-xs font-bold uppercase text-gray-600 block mb-1">Amount to Collect (₹) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  max={collectCreditModal.billDueAmount}
+                  required
+                  className="input py-2 text-sm font-bold"
+                  value={collectAmount}
+                  onChange={(e) => setCollectAmount(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase text-gray-600 block mb-1">Payment Mode *</label>
+                <select
+                  className="input py-2 text-sm font-bold cursor-pointer"
+                  value={collectMode}
+                  onChange={(e) => setCollectMode(e.target.value)}
+                >
+                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque'].map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase text-gray-600 block mb-1">Remarks</label>
+                <input
+                  type="text"
+                  className="input py-2 text-sm"
+                  placeholder="Optional payment remarks..."
+                  value={collectRemarks}
+                  onChange={(e) => setCollectRemarks(e.target.value)}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-orange-50">
+                <button type="button" onClick={() => setCollectCreditModal(null)} className="btn-secondary text-xs py-2 px-4">
+                  Cancel
+                </button>
+                <button type="submit" disabled={collectingCredit} className="btn text-xs py-2 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                  {collectingCredit ? 'Saving...' : 'Collect & Update'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Visit History Modal */}
       {historyModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1989,7 +2321,18 @@ const PatientList = () => {
                 <div className="p-8 text-center text-gray-400">No visits found for this patient.</div>
               ) : (
                 <div className="space-y-3">
-                  {visitHistory.map((visit, idx) => (
+                  {visitHistory.map((visit, idx) => {
+                    const earliestVisit = visitHistory[visitHistory.length - 1];
+                    let daysFromFirstLabel = null;
+                    if (earliestVisit?.registrationDate && visit.registrationDate && visit._id !== earliestVisit._id) {
+                      const fD = new Date(earliestVisit.registrationDate);
+                      const vD = new Date(visit.registrationDate);
+                      const fDay = new Date(fD.getFullYear(), fD.getMonth(), fD.getDate());
+                      const vDay = new Date(vD.getFullYear(), vD.getMonth(), vD.getDate());
+                      const diff = Math.max(0, Math.floor((vDay - fDay) / (1000 * 60 * 60 * 24)));
+                      daysFromFirstLabel = diff === 0 ? 'Same day as 1st visit' : `${diff} day${diff === 1 ? '' : 's'} after 1st visit`;
+                    }
+                    return (
                     <div key={visit._id} className="flex items-start gap-3 p-3 bg-orange-50/30 rounded-xl border border-orange-100">
                       <div className="bg-orange-500 text-white rounded-full w-8 h-8 flex items-center justify-center text-xs font-bold flex-shrink-0">
                         {visit.visitNumber || idx + 1}
@@ -1997,6 +2340,19 @@ const PatientList = () => {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono font-bold text-xs text-blue-700">{visit.registrationNumber}</span>
+                          <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            visit.revisitType === 'Free Revisit'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : visit.revisitType === 'Revisit Billed'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-blue-50 text-blue-700 border-blue-200'
+                          }`}>
+                            {visit.revisitType === 'Free Revisit'
+                              ? 'Free Revisit (₹0.00)'
+                              : visit.revisitType === 'Revisit Billed'
+                                ? `Revisit Billed (₹${Number(visit.netOpdFee || 0).toFixed(2)})`
+                                : `First Visit (₹${Number(visit.netOpdFee || 0).toFixed(2)})`}
+                          </span>
                           <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             visit.consultationStatus === 'completed' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
                           }`}>
@@ -2019,6 +2375,7 @@ const PatientList = () => {
                         <p className="text-[10px] text-gray-400 mt-0.5">
                           {visit.registrationDate ? new Date(visit.registrationDate).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-'}
                           {visit.appointmentDate && ` • Appt: ${visit.appointmentDate} ${visit.slot}`}
+                          {daysFromFirstLabel && <span className="ml-1.5 font-bold text-indigo-600">• {daysFromFirstLabel}</span>}
                         </p>
                         {visit.followUpDate && (
                           <div className="mt-2 p-2 bg-white rounded-lg border border-orange-100 text-xs flex flex-col gap-0.5">
@@ -2042,7 +2399,8 @@ const PatientList = () => {
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

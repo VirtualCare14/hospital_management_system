@@ -42,15 +42,17 @@ export const getMainPortalUrl = (hospitalId = null) => {
 
 export const getStoredToken = () => {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem('lab_token') || localStorage.getItem('hms_token');
+  return sessionStorage.getItem('lab_token') || localStorage.getItem('lab_token') || localStorage.getItem('hms_token');
 };
 
 export const setStoredToken = (token) => {
   if (typeof window === 'undefined') return;
   if (token) {
+    sessionStorage.setItem('lab_token', token);
     localStorage.setItem('lab_token', token);
     localStorage.setItem('hms_token', token);
   } else {
+    sessionStorage.removeItem('lab_token');
     localStorage.removeItem('lab_token');
     localStorage.removeItem('hms_token');
   }
@@ -59,7 +61,7 @@ export const setStoredToken = (token) => {
 export const getStoredUser = () => {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem('lab_user') || localStorage.getItem('hms_user');
+    const raw = sessionStorage.getItem('lab_user') || localStorage.getItem('lab_user') || localStorage.getItem('hms_user');
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
@@ -70,9 +72,11 @@ export const setStoredUser = (user) => {
   if (typeof window === 'undefined') return;
   if (user) {
     const str = JSON.stringify(user);
+    sessionStorage.setItem('lab_user', str);
     localStorage.setItem('lab_user', str);
     localStorage.setItem('hms_user', str);
   } else {
+    sessionStorage.removeItem('lab_user');
     localStorage.removeItem('lab_user');
     localStorage.removeItem('hms_user');
   }
@@ -80,6 +84,8 @@ export const setStoredUser = (user) => {
 
 export const clearStoredAuth = () => {
   if (typeof window === 'undefined') return;
+  sessionStorage.removeItem('lab_token');
+  sessionStorage.removeItem('lab_user');
   localStorage.removeItem('lab_token');
   localStorage.removeItem('hms_token');
   localStorage.removeItem('lab_user');

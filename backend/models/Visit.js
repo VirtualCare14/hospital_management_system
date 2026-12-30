@@ -101,7 +101,8 @@ const visitSchema = new mongoose.Schema({
     pulse: { type: Number },
     perAbdomen: { type: String },
     bilateralChest: { type: String },
-    spo2: { type: Number }
+    spo2: { type: Number },
+    rbs: { type: Number }
   },
   visitNumber: {
     type: Number // Sequential visit number for this patient (1st visit, 2nd visit, etc.)
@@ -151,14 +152,21 @@ const visitSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  paidAmount: {
+    type: Number
+  },
+  dueAmount: {
+    type: Number,
+    default: 0
+  },
   paymentStatus: {
     type: String,
-    enum: ['Paid', 'Not Paid', 'Refunded'],
+    enum: ['Paid', 'Partial', 'Not Paid', 'Refunded'],
     default: 'Paid'
   },
   paymentMode: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Other', 'Pending', 'Split', 'Split Payment', 'Cash + UPI', 'Mixed Payment'],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Other', 'Pending', 'Credit', 'Partial', 'Split', 'Split Payment', 'Cash + UPI', 'Mixed Payment'],
     default: 'Cash'
   },
   splitPayments: {

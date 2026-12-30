@@ -248,6 +248,8 @@ const PatientRegistration = () => {
   const [showInsurance, setShowInsurance] = useState(false);
   const [activeInsurers, setActiveInsurers] = useState([]);
   const [activeTpas, setActiveTpas] = useState([]);
+  const [walkInSubOption, setWalkInSubOption] = useState(''); // '' | 'Appointment by Phone' | 'Online Appointment' | 'Custom'
+  const [walkInCustomText, setWalkInCustomText] = useState('');
   const [insuranceData, setInsuranceData] = useState({
     insuranceCompanyId: '',
     tpaId: '',
@@ -278,6 +280,7 @@ const PatientRegistration = () => {
   const mobileValue = watch('mobile') || '';
   const aadhaarValue = watch('aadhaar') || '';
   const bloodPressureValue = watch('bloodPressure') || '';
+  const referralSourceValue = watch('referralSource') || '';
 
   useEffect(() => {
     lastBpValueRef.current = bloodPressureValue;
@@ -688,8 +691,11 @@ const PatientRegistration = () => {
   }, [doctorType, slotsLoading, doctorId, appointmentDate, freeSlotsKey, setValue, watch]);
 
   const [existingPatientData, setExistingPatientData] = useState(null);
+  const [existingVisitSummary, setExistingVisitSummary] = useState(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [isExistingPatient, setIsExistingPatient] = useState(false);
+  const [forceNewPatient, setForceNewPatient] = useState(false);
+  const [lastLookedUpMobile, setLastLookedUpMobile] = useState('');
   const [patientDuesData, setPatientDuesData] = useState(null);
   const [showDuesModal, setShowDuesModal] = useState(false);
 
@@ -709,9 +715,25 @@ const PatientRegistration = () => {
     try {
       const { data } = await client.get('/patients/lookup', { params });
       if (data.found && data.patient) {
+        const normalizeName = (s) => (s || '').toLowerCase().replace(/^(mr|mrs|ms|dr|master|miss)\.?\s+/i, '').replace(/[^a-z0-9]/g, '');
+        const typedNorm = normalizeName(patientNameValue);
+        const foundNorm = normalizeName(data.patient.patientName);
+        if (params?.mobile && typedNorm && foundNorm && typedNorm !== foundNorm) {
+          setExistingPatientData(null);
+          setIsExistingPatient(false);
+          setForceNewPatient(true);
+          setPatientDuesData(null);
+          setSlipValidityData(null);
+          return;
+        }
         setExistingPatientData(data.patient);
         setIsExistingPatient(true);
         setSlipValidityData(data.slipValidity || null);
+        setExistingVisitSummary({
+          firstVisit: data.firstVisit || null,
+          latestVisit: data.latestVisit || null,
+          totalVisits: data.totalVisits || 0
+        });
         if (data.slipValidity?.isFreeRevisit) {
           setValue('opdFee', 0);
         }
@@ -719,6 +741,8 @@ const PatientRegistration = () => {
         if (data.patient.patientName) setValue('patientName', data.patient.patientName);
         if (data.patient.mobile) setValue('mobile', data.patient.mobile);
         if (data.patient.aadhaar) setValue('aadhaar', data.patient.aadhaar);
+        if (data.patient.category) setValue('category', data.patient.category);
+        if (data.patient.referralSource) setValue('referralSource', data.patient.referralSource);
         if (data.patient.age !== undefined && data.patient.age !== null && data.patient.age !== '') {
           setValue('age', data.patient.age);
         } else if (data.patient.dob) {
@@ -753,10 +777,16 @@ const PatientRegistration = () => {
 
   useEffect(() => {
     const cleanMobile = (mobileValue || '').replace(/\D/g, '');
-    if (cleanMobile.length === 10 && !isExistingPatient) {
-      performLookup({ mobile: cleanMobile });
+    if (cleanMobile !== lastLookedUpMobile) {
+      setForceNewPatient(false);
+      if (cleanMobile.length === 10 && !isExistingPatient) {
+        setLastLookedUpMobile(cleanMobile);
+        performLookup({ mobile: cleanMobile });
+      } else if (cleanMobile.length < 10) {
+        setLastLookedUpMobile('');
+      }
     }
-  }, [mobileValue, isExistingPatient]);
+  }, [mobileValue]);
 
   // If receptionist changes the name to a different patient/family member, reset existing patient link
   useEffect(() => {
@@ -768,20 +798,26 @@ const PatientRegistration = () => {
         setIsExistingPatient(false);
         setExistingPatientData(null);
         setPatientDuesData(null);
+        setSlipValidityData(null);
+        setForceNewPatient(true);
+        if (selectedDoctorObj) {
+          setValue('opdFee', selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
+        }
       }
     }
   }, [patientNameValue, isExistingPatient, existingPatientData]);
 
   const handleMobileBlur = (e) => {
-    const mobile = e.target.value?.trim();
-    if (mobile && mobile.length === 10 && !isExistingPatient) {
+    const mobile = e.target.value?.trim().replace(/\D/g, '');
+    if (mobile && mobile.length === 10 && !isExistingPatient && !forceNewPatient && mobile !== lastLookedUpMobile) {
+      setLastLookedUpMobile(mobile);
       performLookup({ mobile });
     }
   };
 
   const handleAadhaarBlur = (e) => {
     const aadhaar = e.target.value?.trim();
-    if (aadhaar && aadhaar.length >= 4 && !isExistingPatient) {
+    if (aadhaar && aadhaar.length >= 4 && !isExistingPatient && !forceNewPatient) {
       performLookup({ aadhaar });
     }
   };
@@ -914,8 +950,20 @@ const PatientRegistration = () => {
       const a1Num = isSplitPayment ? (parseFloat(splitAmount1) || 0) : 0;
       const a2Num = isSplitPayment ? (parseFloat(splitAmount2) || 0) : 0;
 
+      if (data.referralSource === 'Walk-in' && walkInSubOption === 'Custom' && !walkInCustomText.trim()) {
+        toast.error('Please enter the custom walk-in / appointment detail');
+        return;
+      }
+
+      const resolvedReferralSource = data.referralSource === 'Walk-in'
+        ? (walkInSubOption === 'Custom'
+            ? walkInCustomText.trim()
+            : (walkInSubOption || 'Walk-in'))
+        : data.referralSource;
+
       const payload = {
         ...data,
+        referralSource: resolvedReferralSource,
         bloodPressure: data.bloodPressure ? String(data.bloodPressure).replace(/[^0-9/]/g, '').trim() : undefined,
         isVisitingDoctor: isVisiting,
         visitingScheduleId: isVisiting ? visitingSched?._id : null,
@@ -993,6 +1041,8 @@ const PatientRegistration = () => {
       const today = new Date().toISOString().split('T')[0];
       setValue('appointmentDate', today);
       setValue('referralSource', 'Walk-in');
+      setWalkInSubOption('');
+      setWalkInCustomText('');
       const opdDept = departments.find((d) => d.departmentName?.trim().toLowerCase() === 'opd');
       setValue('department', opdDept ? opdDept.departmentName : 'OPD');
       setBookedSlots([]);
@@ -1003,7 +1053,10 @@ const PatientRegistration = () => {
       setVisitingSlotError('');
       setSlotsLoading(false);
       setExistingPatientData(null);
+      setExistingVisitSummary(null);
       setIsExistingPatient(false);
+      setForceNewPatient(false);
+      setLastLookedUpMobile('');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Registration failed');
     }
@@ -1104,22 +1157,72 @@ const PatientRegistration = () => {
                 {existingPatientData.patientName} • {existingPatientData.gender} • {existingPatientData.mobile}
                 {existingPatientData.doctorId?.doctorName && ` • Last Doctor: Dr. ${existingPatientData.doctorId.doctorName}`}
               </p>
+              {existingVisitSummary && (
+                <p className="text-[11px] font-semibold text-emerald-800 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                  {existingVisitSummary.firstVisit?.registrationDate && (() => {
+                    const fD = new Date(existingVisitSummary.firstVisit.registrationDate);
+                    const nowD = new Date();
+                    const fDay = new Date(fD.getFullYear(), fD.getMonth(), fD.getDate());
+                    const tDay = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate());
+                    const diffDays = Math.max(0, Math.floor((tDay - fDay) / (1000 * 60 * 60 * 24)));
+                    return (
+                      <span>
+                        First Visit: {fD.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ({diffDays === 0 ? 'Same Day' : `${diffDays} day${diffDays === 1 ? '' : 's'} gap`})
+                      </span>
+                    );
+                  })()}
+                  <span>Total Visits: {existingVisitSummary.totalVisits}</span>
+                  {existingVisitSummary.latestVisit?.registrationDate && (
+                    <span>
+                      Last Visit: {new Date(existingVisitSummary.latestVisit.registrationDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
-            <button
-              type="button"
-              className="text-xs font-extrabold text-green-800 hover:bg-green-100 px-3.5 py-2 rounded-lg transition-colors cursor-pointer border border-green-400 bg-white"
-              onClick={() => {
-                setExistingPatientData(null);
-                setIsExistingPatient(false);
-                setPatientDuesData(null);
-                reset();
-                const today = new Date().toISOString().split('T')[0];
-                setValue('appointmentDate', today);
-                setBookedSlots([]);
-              }}
-            >
-              Register New Patient
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className="text-xs font-extrabold text-orange-700 hover:bg-orange-50 px-3 py-2 rounded-lg transition-colors cursor-pointer border border-orange-300 bg-white"
+                onClick={() => {
+                  const keepMobile = mobileValue || existingPatientData?.mobile || '';
+                  setExistingPatientData(null);
+                  setIsExistingPatient(false);
+                  setPatientDuesData(null);
+                  setSlipValidityData(null);
+                  setForceNewPatient(true);
+                  setLastLookedUpMobile((keepMobile || '').replace(/\D/g, ''));
+                  setValue('patientName', '');
+                  setValue('aadhaar', '');
+                  setValue('age', '');
+                  setValue('gender', 'Male');
+                  setValue('address', '');
+                  if (selectedDoctorObj) {
+                    setValue('opdFee', selectedDoctorObj.opdFees !== undefined && selectedDoctorObj.opdFees !== null ? selectedDoctorObj.opdFees : 0);
+                  }
+                }}
+              >
+                New Patient (Same Phone)
+              </button>
+              <button
+                type="button"
+                className="text-xs font-extrabold text-green-800 hover:bg-green-100 px-3.5 py-2 rounded-lg transition-colors cursor-pointer border border-green-400 bg-white"
+                onClick={() => {
+                  setExistingPatientData(null);
+                  setIsExistingPatient(false);
+                  setForceNewPatient(false);
+                  setLastLookedUpMobile('');
+                  setPatientDuesData(null);
+                  setSlipValidityData(null);
+                  reset();
+                  const today = new Date().toISOString().split('T')[0];
+                  setValue('appointmentDate', today);
+                  setBookedSlots([]);
+                }}
+              >
+                Register New Patient
+              </button>
+            </div>
           </div>
         )}
 
@@ -1460,6 +1563,39 @@ const PatientRegistration = () => {
                   <option value="Camp / Health Checkup">Camp / Health Checkup</option>
                 </select>
               </Field>
+              {referralSourceValue === 'Walk-in' && (
+                <div className="space-y-2.5 rounded-xl border border-orange-200 bg-orange-50/40 p-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-orange-800">
+                      Walk-in / Appointment Type
+                    </label>
+                    <select
+                      value={walkInSubOption}
+                      onChange={(e) => setWalkInSubOption(e.target.value)}
+                      className="input h-10 px-3 text-xs sm:text-sm font-bold text-gray-900 border-orange-200 bg-white focus:border-orange-500 cursor-pointer"
+                    >
+                      <option value="">Direct Walk-in</option>
+                      <option value="Appointment by Phone">Appointment by Phone</option>
+                      <option value="Online Appointment">Online Appointment</option>
+                      <option value="Custom">Custom (Manual)</option>
+                    </select>
+                  </div>
+                  {walkInSubOption === 'Custom' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-orange-800">
+                        Custom Source / Detail *
+                      </label>
+                      <input
+                        type="text"
+                        value={walkInCustomText}
+                        onChange={(e) => setWalkInCustomText(e.target.value)}
+                        placeholder="Enter custom source manually..."
+                        className="input h-10 px-3 text-xs sm:text-sm font-semibold text-gray-900 border-orange-200 bg-white focus:border-orange-500"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="flex items-center gap-2.5 p-3 rounded-xl border border-red-200 bg-red-50/40 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -2192,6 +2328,21 @@ const PatientRegistration = () => {
                   />
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none select-none">
                     %
+                  </span>
+                </Field>
+
+                <Field label="RBS (mg/dL)" icon={Activity}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="input h-11 pl-11 pr-16 text-base font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                    placeholder="110"
+                    autoComplete="off"
+                    {...register('rbs')}
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none select-none">
+                    mg/dL
                   </span>
                 </Field>
 

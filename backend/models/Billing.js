@@ -63,7 +63,7 @@ const billingSchema = new mongoose.Schema({
   // Payment Details
   paymentMode: {
     type: String,
-    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance', 'Mixed Payment', ''],
+    enum: ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Cheque', 'Insurance', 'Credit', 'Mixed Payment', ''],
     default: ''
   },
   transactionRef: {

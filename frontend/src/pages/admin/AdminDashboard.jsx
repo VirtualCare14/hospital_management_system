@@ -1851,6 +1851,58 @@ const AdminDashboard = () => {
                       </div>
                     </div>
 
+                    {/* IPD Credit Bills (Pending / Excluded from Cash Closing) */}
+                    <div className="bg-white rounded-2xl border border-red-200 p-5 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-100 pb-3">
+                        <div>
+                          <h3 className="text-sm font-black text-red-900">
+                            IPD Credit Bills (Pending / Excluded from Actual Cash Collection)
+                          </h3>
+                          <p className="text-xs text-red-700 font-medium">
+                            Unpaid Lab credit bills, IPD medicines, and IPD services appear here until collected or settled at discharge.
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] font-bold uppercase text-red-600 block">Total Credit Pending</span>
+                          <span className="text-xl font-black text-red-800">
+                            ₹{Number(s.creditPendingTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
+                      {(paymentDetails?.ipdCreditBills || []).length === 0 ? (
+                        <p className="text-xs text-gray-400 italic">No pending IPD credit bills for this period.</p>
+                      ) : (
+                        <div className="overflow-x-auto max-h-64">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="bg-red-50/70 text-[10px] font-bold uppercase text-red-800 border-b border-red-100">
+                                <th className="p-2.5">Source</th>
+                                <th className="p-2.5">Patient</th>
+                                <th className="p-2.5">Reference / Item</th>
+                                <th className="p-2.5 text-right">Total</th>
+                                <th className="p-2.5 text-right">Paid</th>
+                                <th className="p-2.5 text-right">Credit Due</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-red-50">
+                              {(paymentDetails.ipdCreditBills || []).map((cb) => (
+                                <tr key={cb.id} className="hover:bg-red-50/20">
+                                  <td className="p-2.5 font-bold text-red-700">{cb.source}</td>
+                                  <td className="p-2.5 font-semibold text-gray-800">
+                                    {cb.patientName} {cb.uhid ? <span className="text-[10px] text-gray-500 font-mono">({cb.uhid})</span> : ''}
+                                  </td>
+                                  <td className="p-2.5 text-gray-600">{cb.referenceNo}</td>
+                                  <td className="p-2.5 text-right">₹{Number(cb.totalAmount || 0).toFixed(2)}</td>
+                                  <td className="p-2.5 text-right text-emerald-700 font-bold">₹{Number(cb.paidAmount || 0).toFixed(2)}</td>
+                                  <td className="p-2.5 text-right font-black text-red-700">₹{Number(cb.dueAmount || 0).toFixed(2)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Lab, OPD & Pharmacy Source Breakdown */}
                     <div className="grid gap-4 md:grid-cols-3">
                       <button

@@ -483,6 +483,12 @@ export default function ReceptionLabBilling() {
       }));
 
       setMatchedIpdNumber(foundAdm.ipdNumber || '');
+      setPaymentData((prev) => ({
+        ...prev,
+        paymentMode: 'Credit',
+        amountReceived: '0',
+        isManualAmountReceived: false
+      }));
       const docName = foundAdm.doctorInCharge?.doctorName || foundAdm.doctorInCharge?.username;
       if (docName) {
         setCaseData((prev) => ({
@@ -591,6 +597,7 @@ export default function ReceptionLabBilling() {
   // Edit Master Price Modal state
   const [editingTestPrice, setEditingTestPrice] = useState(null);
   const [newPriceInput, setNewPriceInput] = useState('');
+  const [newTitleInput, setNewTitleInput] = useState('');
   const [savingPrice, setSavingPrice] = useState(false);
 
   useHeader({
@@ -989,6 +996,7 @@ export default function ReceptionLabBilling() {
     if (!test.isHospitalRate && !test.isPackage) {
       setEditingTestPrice({ ...test, addAfterSave: true });
       setNewPriceInput(test.price > 0 ? String(test.price) : '');
+      setNewTitleInput(test.title || '');
       return;
     }
 
@@ -1011,10 +1019,15 @@ export default function ReceptionLabBilling() {
   };
 
   // Save updated test price to DB master test catalog so all future patients receive this new price
-  const handleSaveMasterPrice = async (testToUpdate, newPrice) => {
+  const handleSaveMasterPrice = async (testToUpdate, newPrice, newTitle = '') => {
     const priceNum = Number(newPrice);
     if (isNaN(priceNum) || priceNum < 0) {
       toast.error('Please enter a valid positive price');
+      return;
+    }
+    const cleanTitle = String(newTitle || testToUpdate.title || '').trim();
+    if (!cleanTitle) {
+      toast.error('Please enter a valid test name');
       return;
     }
     setSavingPrice(true);
@@ -1023,20 +1036,26 @@ export default function ReceptionLabBilling() {
         testId: testToUpdate.id && !String(testToUpdate.id).startsWith('custom_') && !String(testToUpdate.id).startsWith('opd_') ? testToUpdate.id : undefined,
         testName: testToUpdate.title,
         title: testToUpdate.title,
+        newTitle: cleanTitle !== testToUpdate.title ? cleanTitle : undefined,
         category: testToUpdate.category || selectedCategory || 'LAB',
         price: priceNum
       });
 
       const updatedDoc = res.data?.test;
+      const finalTitle = updatedDoc?.title || cleanTitle;
 
       // Update in allTests master state
       setAllTests(prev => {
         const idx = prev.findIndex(
-          t => (t.id && t.id === testToUpdate.id) || t.title.toLowerCase() === testToUpdate.title.toLowerCase()
+          t => (t.id && t.id === testToUpdate.id) || (
+            t.title.toLowerCase() === testToUpdate.title.toLowerCase() &&
+            String(t.category || '').toUpperCase() === String(testToUpdate.category || '').toUpperCase()
+          )
         );
         const updatedItem = {
           ...testToUpdate,
           id: updatedDoc?._id || testToUpdate.id,
+          title: finalTitle,
           price: priceNum,
           isHospitalRate: true
         };
@@ -1056,17 +1075,17 @@ export default function ReceptionLabBilling() {
         if (alreadySelected) {
           return prev.map(s =>
             (s.id && s.id === testToUpdate.id) || s.title.toLowerCase() === testToUpdate.title.toLowerCase()
-              ? { ...s, id: updatedDoc?._id || s.id, price: priceNum, isHospitalRate: true }
+              ? { ...s, id: updatedDoc?._id || s.id, title: finalTitle, price: priceNum, isHospitalRate: true }
               : s
           );
         }
         if (testToUpdate.addAfterSave) {
-          return [...prev, { ...testToUpdate, id: updatedDoc?._id || testToUpdate.id, price: priceNum, isHospitalRate: true }];
+          return [...prev, { ...testToUpdate, id: updatedDoc?._id || testToUpdate.id, title: finalTitle, price: priceNum, isHospitalRate: true }];
         }
         return prev;
       });
 
-      toast.success(`Price updated to ₹${priceNum} for "${testToUpdate.title}". Future bills for other patients will now use this updated price.`);
+      toast.success(`Updated "${finalTitle}" (₹${priceNum}). Future bills will use this name & price.`);
       setEditingTestPrice(null);
     } catch (err) {
       console.error('Failed to update price:', err);
@@ -1091,10 +1110,10 @@ export default function ReceptionLabBilling() {
     if (!paymentData.isManualAmountReceived) {
       setPaymentData(prev => ({
         ...prev,
-        amountReceived: String(netTotal)
+        amountReceived: prev.paymentMode === 'Credit' ? '0' : String(netTotal)
       }));
     }
-  }, [netTotal, paymentData.isManualAmountReceived]);
+  }, [netTotal, paymentData.isManualAmountReceived, paymentData.paymentMode]);
 
   const amountReceivedNum = paymentData.amountReceived !== undefined && paymentData.amountReceived !== ''
     ? Number(paymentData.amountReceived)
@@ -1183,7 +1202,8 @@ export default function ReceptionLabBilling() {
         paymentMode: paymentData.paymentMode,
         discountPercent: effectiveDiscountPercent,
         discountAmount: Number(discountAmount.toFixed(2)),
-        amountReceived: Number(amountReceivedNum) || 0
+        amountReceived: Number(amountReceivedNum) || 0,
+        isIpd: Boolean(matchedIpdNumber)
       };
 
       const response = await client.post('/lab/requests/direct', billPayload);
@@ -1288,7 +1308,7 @@ export default function ReceptionLabBilling() {
       const testItem = {
         id: savedDoc?._id || `custom_${Date.now()}`,
         title: savedDoc?.title || trimmedTitle,
-        category: customTestCategory,
+        category: savedDoc?.category || customTestCategory,
         price: priceNum,
         isHospitalRate: true
       };
@@ -1296,7 +1316,10 @@ export default function ReceptionLabBilling() {
       // 2. Add or update in allTests master state
       setAllTests(prev => {
         const idx = prev.findIndex(
-          t => (t.id && t.id === testItem.id) || t.title.toLowerCase() === testItem.title.toLowerCase()
+          t => (t.id && t.id === testItem.id) || (
+            t.title.toLowerCase() === testItem.title.toLowerCase() &&
+            String(t.category || '').toUpperCase() === String(testItem.category || '').toUpperCase()
+          )
         );
         if (idx >= 0) {
           const copy = [...prev];
@@ -2291,6 +2314,7 @@ export default function ReceptionLabBilling() {
                                 e.stopPropagation();
                                 setEditingTestPrice(t);
                                 setNewPriceInput(String(t.price));
+                                setNewTitleInput(t.title || '');
                               }}
                               className="p-1 rounded text-slate-400 hover:text-orange-600 hover:bg-orange-100/70 transition-colors cursor-pointer"
                             >
@@ -2462,11 +2486,19 @@ export default function ReceptionLabBilling() {
               <div>
                 <label className="lab-label">Payment Mode</label>
                 <div className="grid grid-cols-3 gap-2">
-                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Bank Transfer'].map((mode) => (
+                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Bank Transfer', 'Credit'].map((mode) => (
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => setPaymentData({ ...paymentData, paymentMode: mode })}
+                      onClick={() => setPaymentData((prev) => ({
+                        ...prev,
+                        paymentMode: mode,
+                        ...(mode === 'Credit'
+                          ? { amountReceived: '0', isManualAmountReceived: false }
+                          : prev.paymentMode === 'Credit'
+                            ? { amountReceived: String(netTotal), isManualAmountReceived: false }
+                            : {})
+                      }))}
                       className={`
                         h-9 rounded-lg border text-xs font-medium transition-colors cursor-pointer
                         ${paymentData.paymentMode === mode
@@ -2475,7 +2507,7 @@ export default function ReceptionLabBilling() {
                         }
                       `}
                     >
-                      {mode}
+                      {mode === 'Credit' ? 'Credit (IPD)' : mode}
                     </button>
                   ))}
                 </div>
@@ -2618,7 +2650,7 @@ export default function ReceptionLabBilling() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-orange-500" />
-                <h3 className="text-sm font-bold text-slate-800">Update Lab Test Price</h3>
+                <h3 className="text-sm font-bold text-slate-800">Edit Lab Test Name &amp; Price</h3>
               </div>
               <button onClick={() => setEditingTestPrice(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -2627,9 +2659,14 @@ export default function ReceptionLabBilling() {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-[11px] font-semibold text-slate-500">Test Name</label>
-                <div className="font-bold text-slate-900 mt-0.5 text-sm">{editingTestPrice.title}</div>
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider">{editingTestPrice.category || 'LAB'}</span>
+                <label className="lab-label lab-label-required">Test Name ({editingTestPrice.category || 'LAB'})</label>
+                <input
+                  type="text"
+                  value={newTitleInput}
+                  onChange={(e) => setNewTitleInput(e.target.value)}
+                  placeholder="Enter test name"
+                  className="lab-input text-sm font-bold text-slate-900"
+                />
               </div>
 
               <div>
@@ -2664,7 +2701,7 @@ export default function ReceptionLabBilling() {
               <button
                 type="button"
                 disabled={savingPrice}
-                onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput)}
+                onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput, newTitleInput)}
                 className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 {savingPrice ? (

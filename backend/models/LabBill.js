@@ -104,6 +104,19 @@ const labBillSchema = new mongoose.Schema({
     enum: ['Unpaid', 'Partial', 'Paid'],
     default: 'Unpaid'
   },
+  isIpd: {
+    type: Boolean,
+    default: false
+  },
+  admissionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'IpdAdmission',
+    default: null
+  },
+  ipdNumber: {
+    type: String,
+    default: ''
+  },
   payments: [paymentSchema],
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,

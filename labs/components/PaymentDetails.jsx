@@ -23,15 +23,15 @@ export default function PaymentDetails({
   const discountAmount = (totalAmount * discountPercent) / 100;
   const netTotal = Math.max(0, totalAmount - discountAmount);
 
-  // Auto-fill amountReceived with netTotal whenever total amount or discount changes (unless manually edited)
+  // Auto-fill amountReceived with netTotal whenever total amount or discount changes (unless manually edited or Credit)
   useEffect(() => {
     if (!paymentData.isManualAmountReceived) {
       setPaymentData(prev => ({
         ...prev,
-        amountReceived: String(netTotal)
+        amountReceived: prev.paymentMode === 'Credit' ? '0' : String(netTotal)
       }));
     }
-  }, [netTotal, paymentData.isManualAmountReceived, setPaymentData]);
+  }, [netTotal, paymentData.isManualAmountReceived, paymentData.paymentMode, setPaymentData]);
 
   const amountReceived = paymentData.amountReceived !== undefined && paymentData.amountReceived !== '' 
     ? Number(paymentData.amountReceived) 
@@ -43,7 +43,9 @@ export default function PaymentDetails({
     setPaymentData(prev => ({
       ...prev,
       [name]: value,
-      ...(name === 'amountReceived' ? { isManualAmountReceived: true } : {})
+      ...(name === 'amountReceived' ? { isManualAmountReceived: true } : {}),
+      ...(name === 'paymentMode' && value === 'Credit' ? { amountReceived: '0', isManualAmountReceived: false } : {}),
+      ...(name === 'paymentMode' && value !== 'Credit' && prev.paymentMode === 'Credit' ? { amountReceived: String(netTotal), isManualAmountReceived: false } : {})
     }));
   };
 
@@ -163,6 +165,7 @@ export default function PaymentDetails({
               <option value="Card">Card</option>
               <option value="UPI">UPI / QR Code</option>
               <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Credit">Credit (IPD / Unpaid)</option>
               <option value="Other">Other</option>
             </select>
           </div>

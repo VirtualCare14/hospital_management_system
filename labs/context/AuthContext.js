@@ -101,7 +101,7 @@ export function AuthProvider({ children }) {
       clearStoredAuth();
       setUser(null);
       setToken(null);
-      if (pathname !== '/login') {
+      if (pathname !== '/login' && pathname !== '/admin') {
         router.push('/login?expired=1');
       }
     };
@@ -133,6 +133,7 @@ export function AuthProvider({ children }) {
       const response = await api.post('/auth/login', {
         username,
         password,
+        allowMultiSession: true,
         ...(hospitalId ? { hospitalId } : {})
       });
 

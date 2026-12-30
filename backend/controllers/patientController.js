@@ -244,9 +244,16 @@ const getPatientByAadhaar = async (req, res) => {
       visitQuery.$or = [{ createdBy: req.user._id }, { doctorId: req.user._id }];
     }
 
-    const latestVisit = await Visit.findOne(visitQuery)
-      .populate('doctorId', 'doctorName username department')
-      .sort({ createdAt: -1 });
+    const [latestVisit, firstVisit, totalVisits] = await Promise.all([
+      Visit.findOne(visitQuery)
+        .populate('doctorId', 'doctorName username department')
+        .sort({ createdAt: -1 }),
+      Visit.findOne(visitQuery)
+        .select('registrationDate registrationNumber department doctorName')
+        .sort({ registrationDate: 1, createdAt: 1 })
+        .lean(),
+      Visit.countDocuments(visitQuery)
+    ]);
 
     res.status(200).json({ found: true, patient, latestVisit });
   } catch (error) {
@@ -290,6 +297,7 @@ const createPatient = async (req, res) => {
       pa,
       bilateralChest,
       spo2,
+      rbs,
       opdFee: reqOpdFee,
       discountType: reqDiscountType,
       discountValue: reqDiscountValue,
@@ -649,7 +657,8 @@ const createPatient = async (req, res) => {
         pulse: (pulseRate !== undefined && pulseRate !== '' && pulseRate !== null) ? Number(pulseRate) : ((pr !== undefined && pr !== '' && pr !== null) ? Number(pr) : ((pulse !== undefined && pulse !== '' && pulse !== null) ? Number(pulse) : undefined)),
         perAbdomen: (perAbdomen && typeof perAbdomen === 'string' && perAbdomen.trim()) ? perAbdomen.trim() : ((pa && typeof pa === 'string' && pa.trim()) ? pa.trim() : undefined),
         bilateralChest: (bilateralChest && typeof bilateralChest === 'string' && bilateralChest.trim()) ? bilateralChest.trim() : undefined,
-        spo2: (spo2 !== undefined && spo2 !== '' && spo2 !== null) ? Number(spo2) : undefined
+        spo2: (spo2 !== undefined && spo2 !== '' && spo2 !== null) ? Number(spo2) : undefined,
+        rbs: (rbs !== undefined && rbs !== '' && rbs !== null) ? Number(rbs) : undefined
       },
       opdFee: parsedGrossFee,
       discountType,
@@ -873,8 +882,8 @@ const getPatients = async (req, res) => {
     const patIds = patients.map(p => p._id);
     const mlcCases = patIds.length > 0
       ? await MlcCase.find({ hospitalId: req.user.hospitalId, patientId: { $in: patIds } })
-          .select('patientId status isSigned mlcNumber')
-          .lean()
+        .select('patientId status isSigned mlcNumber')
+        .lean()
       : [];
     const mlcByPatient = new Map();
     for (const mc of mlcCases) {
@@ -900,7 +909,7 @@ const getPatients = async (req, res) => {
           .sort({ createdAt: -1 });
 
         const Prescription = require('../models/Prescription');
-        const hasPrescription = latestVisit 
+        const hasPrescription = latestVisit
           ? await Prescription.exists(tenantQuery(req, { patientId: pat._id, visitId: latestVisit._id }))
           : false;
 
@@ -1083,13 +1092,34 @@ const getPatientVisits = async (req, res) => {
 // @access  Private
 const getRegistrations = async (req, res) => {
   try {
-    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, page = 1, limit = 20 } = req.query;
+    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, creditFilter, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
+    const formatLocalYmd = (dt) => {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const day = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const parseLocalDayStart = (str) => {
+      const parts = String(str).split('-').map(Number);
+      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+      }
+      return new Date(str);
+    };
+    const parseLocalDayEnd = (str) => {
+      const parts = String(str).split('-').map(Number);
+      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999);
+      }
+      return new Date(str + 'T23:59:59.999');
+    };
+
     const d = new Date();
-    const todayStr = d.toISOString().slice(0, 10);
+    const todayStr = formatLocalYmd(d);
     d.setDate(d.getDate() + 1);
-    const tomorrowStr = d.toISOString().slice(0, 10);
+    const tomorrowStr = formatLocalYmd(d);
 
     if (filter === 'previous') {
       query.appointmentDate = { $lt: todayStr };
@@ -1101,13 +1131,22 @@ const getRegistrations = async (req, res) => {
       query.consultationStatus = 'completed';
     } else if (fromDate || toDate) {
       query.registrationDate = {};
-      if (fromDate) query.registrationDate.$gte = new Date(fromDate);
-      if (toDate) query.registrationDate.$lte = new Date(toDate + 'T23:59:59.999Z');
+      if (fromDate) query.registrationDate.$gte = parseLocalDayStart(fromDate);
+      if (toDate) query.registrationDate.$lte = parseLocalDayEnd(toDate);
     }
 
     if (uhid) query.uhid = { $regex: uhid.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (registrationNumber) query.registrationNumber = { $regex: registrationNumber.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (department) query.department = department;
+    if (creditFilter === 'credit') {
+      query.paymentStatus = 'Not Paid';
+    } else if (creditFilter === 'partial') {
+      query.paymentStatus = 'Partial';
+    } else if (creditFilter === 'settled') {
+      query.paymentStatus = 'Paid';
+    } else if (creditFilter === 'collections') {
+      query.paymentStatus = { $in: ['Paid', 'Partial'] };
+    }
     if (visitType) {
       const vt = visitType.trim().toLowerCase();
       if (vt === 'lab') {
@@ -1283,6 +1322,17 @@ const getRegistrations = async (req, res) => {
     const patientIds = visits.map(v => v.patientId?._id).filter(Boolean);
     const uhids = visits.map(v => v.uhid).filter(Boolean);
 
+    const firstVisitDateMap = {};
+    if (patientIds.length > 0) {
+      const firstVisits = await Visit.aggregate([
+        { $match: tenantQuery(req, { patientId: { $in: patientIds } }) },
+        { $group: { _id: '$patientId', firstVisitDate: { $min: '$registrationDate' } } }
+      ]);
+      firstVisits.forEach(fv => {
+        if (fv._id) firstVisitDateMap[fv._id.toString()] = fv.firstVisitDate;
+      });
+    }
+
     const patientDueMap = {};
     if (patientIds.length > 0 || uhids.length > 0) {
       const dues = await Billing.aggregate([
@@ -1349,7 +1399,7 @@ const getRegistrations = async (req, res) => {
           let foundBill = null;
           if (vBillNo) {
             foundBill = matchedBilling.find(b => b.billNo === vBillNo || b.invoiceNo === vBillNo) ||
-                        matchedLabBills.find(b => b.billNo === vBillNo || b.labId === vBillNo);
+              matchedLabBills.find(b => b.billNo === vBillNo || b.labId === vBillNo);
           }
           if (!foundBill && pIdStr) {
             foundBill = matchedBilling.find(b => {
@@ -1364,7 +1414,7 @@ const getRegistrations = async (req, res) => {
 
             if (!foundBill) {
               foundBill = matchedBilling.find(b => b.patientId?.toString() === pIdStr) ||
-                          matchedLabBills.find(b => b.patientId?.toString() === pIdStr);
+                matchedLabBills.find(b => b.patientId?.toString() === pIdStr);
             }
           }
 
@@ -1372,6 +1422,19 @@ const getRegistrations = async (req, res) => {
             const amt = foundBill.grandTotal !== undefined ? foundBill.grandTotal : (foundBill.totalAmount !== undefined ? foundBill.totalAmount : (foundBill.amountPaid || 0));
             const gross = foundBill.subtotal !== undefined ? foundBill.subtotal : (foundBill.baseAmount || amt);
             const resolvedBillNo = foundBill.billNo || foundBill.invoiceNo || foundBill.labId || null;
+            const matchedLb = matchedLabBills.find(lb =>
+              lb._id.toString() === foundBill._id?.toString() ||
+              (resolvedBillNo && (lb.billNo === resolvedBillNo || lb.labId === resolvedBillNo))
+            );
+            const resolvedPaid = Number(
+              matchedLb?.paidAmount ?? foundBill.paidAmount ?? foundBill.amountPaid ?? (v.paidAmount !== undefined ? v.paidAmount : 0)
+            ) || 0;
+            const resolvedDue = Number(
+              matchedLb?.dueAmount !== undefined
+                ? matchedLb.dueAmount
+                : (foundBill.dueAmount !== undefined ? foundBill.dueAmount : Math.max(0, Number(amt || 0) - resolvedPaid))
+            ) || 0;
+            const resolvedPayStatus = resolvedDue <= 0 ? 'Paid' : (resolvedPaid > 0 ? 'Partial' : 'Unpaid');
             const rawItems = Array.isArray(foundBill.testDetails) && foundBill.testDetails.length > 0
               ? foundBill.testDetails
               : (Array.isArray(foundBill.tests) && foundBill.tests.length > 0
@@ -1393,18 +1456,26 @@ const getRegistrations = async (req, res) => {
             labBillLookup[vKey] = {
               netFee: amt,
               grossFee: gross,
+              paidAmount: resolvedPaid,
+              dueAmount: resolvedDue,
+              paymentStatus: resolvedPayStatus,
+              labBillId: matchedLb?._id || null,
+              isIpd: Boolean(matchedLb?.isIpd),
+              ipdNumber: matchedLb?.ipdNumber || '',
               billNumber: resolvedBillNo,
-              paymentMode: foundBill.paymentMode || null,
+              paymentMode: (resolvedPaid <= 0 && resolvedDue > 0) ? 'Credit' : (foundBill.paymentMode || null),
               investigations,
               billDetails: {
                 billNo: resolvedBillNo,
+                labBillId: matchedLb?._id || null,
                 tests: itemizedTests,
                 totalAmount: Number(amt) || 0,
                 grossAmount: Number(gross) || 0,
                 discountAmount: Number(foundBill.discountAmount ?? foundBill.discount ?? 0),
-                amountPaid: Number(foundBill.amountPaid ?? amt ?? 0),
-                balanceDue: Number(foundBill.dueAmount ?? 0),
-                paymentMode: foundBill.paymentMode || 'Cash',
+                amountPaid: resolvedPaid,
+                balanceDue: resolvedDue,
+                paymentStatus: resolvedPayStatus,
+                paymentMode: (resolvedPaid <= 0 && resolvedDue > 0) ? 'Credit' : (foundBill.paymentMode || 'Cash'),
                 referredBy: foundBill.referredBy || v.doctorName || 'Self',
                 receivedBy: foundBill.receivedByName || foundBill.createdByName || '',
                 billDate: foundBill.createdAt || foundBill.billDate || v.registrationDate
@@ -1423,7 +1494,7 @@ const getRegistrations = async (req, res) => {
                     ...(resolvedBillNo ? { billNumber: resolvedBillNo } : {})
                   }
                 }
-              ).exec().catch(() => {});
+              ).exec().catch(() => { });
             }
           }
         });
@@ -1460,22 +1531,47 @@ const getRegistrations = async (req, res) => {
       const labInfo = isLab ? labBillLookup[v._id.toString()] : null;
 
       const pDoc = v.doctorId;
-      let grossFee = v.opdFee !== undefined && v.opdFee !== null && v.opdFee > 0
-        ? v.opdFee
-        : (pDoc?.opdFees !== undefined && pDoc?.opdFees !== null ? pDoc.opdFees : 0);
-      const discountAmount = v.discountAmount !== undefined && v.discountAmount !== null ? v.discountAmount : 0;
-      let netFee = v.netOpdFee !== undefined && v.netOpdFee !== null && v.netOpdFee > 0
-        ? v.netOpdFee
-        : (grossFee > 0 ? Math.max(0, grossFee - discountAmount) : (v.netOpdFee || 0));
+      const isFreeRev = v.revisitType === 'Free Revisit';
+      let grossFee = isFreeRev
+        ? 0
+        : (v.opdFee !== undefined && v.opdFee !== null && v.opdFee > 0
+            ? v.opdFee
+            : (pDoc?.opdFees !== undefined && pDoc?.opdFees !== null ? pDoc.opdFees : 0));
+      const discountAmount = isFreeRev ? 0 : (v.discountAmount !== undefined && v.discountAmount !== null ? v.discountAmount : 0);
+      let netFee = isFreeRev
+        ? 0
+        : (v.netOpdFee !== undefined && v.netOpdFee !== null && v.netOpdFee > 0
+            ? v.netOpdFee
+            : (grossFee > 0 ? Math.max(0, grossFee - discountAmount) : (v.netOpdFee || 0)));
 
       if (isLab && netFee <= 0 && labInfo && labInfo.netFee > 0) {
         netFee = labInfo.netFee;
         if (grossFee <= 0) grossFee = labInfo.grossFee;
       }
 
-      const paymentModeVal = (isLab && labInfo?.paymentMode && (!v.paymentMode || v.paymentMode === 'Pending'))
-        ? labInfo.paymentMode
-        : (v.paymentMode || 'Cash');
+      const resolvedPaidAmount = isLab && labInfo
+        ? labInfo.paidAmount
+        : (v.paymentStatus === 'Paid'
+            ? netFee
+            : v.paymentStatus === 'Partial'
+              ? Number(v.paidAmount || 0)
+              : 0);
+      const resolvedBillDueAmount = isLab && labInfo
+        ? labInfo.dueAmount
+        : (v.paymentStatus === 'Not Paid'
+            ? netFee
+            : v.paymentStatus === 'Partial'
+              ? Math.max(0, netFee - resolvedPaidAmount)
+              : 0);
+      const resolvedBillPayStatus = (v.isRefunded || v.paymentStatus === 'Refunded')
+        ? 'Refunded'
+        : (resolvedBillDueAmount <= 0 ? 'Paid' : (resolvedPaidAmount > 0 ? 'Partial' : 'Unpaid'));
+
+      const paymentModeVal = (resolvedPaidAmount <= 0 && resolvedBillDueAmount > 0)
+        ? 'Credit'
+        : ((isLab && labInfo?.paymentMode && (!v.paymentMode || v.paymentMode === 'Pending' || v.paymentMode === 'Credit'))
+            ? labInfo.paymentMode
+            : (v.paymentMode || 'Cash'));
 
       const billNoVal = v.billNumber || (isLab && labInfo?.billNumber) || null;
 
@@ -1519,6 +1615,12 @@ const getRegistrations = async (req, res) => {
         discountAmount: discountAmount,
         netOpdFee: netFee,
         labFee: netFee,
+        paidAmount: resolvedPaidAmount,
+        billDueAmount: resolvedBillDueAmount,
+        billPaymentStatus: resolvedBillPayStatus,
+        labBillId: isLab ? (labInfo?.labBillId || null) : null,
+        isIpdLab: isLab ? Boolean(labInfo?.isIpd) : false,
+        ipdNumber: isLab ? (labInfo?.ipdNumber || '') : '',
         paymentStatus: v.paymentStatus || 'Paid',
         paymentMode: paymentModeVal,
         splitPayments: v.splitPayments || null,
@@ -1535,6 +1637,8 @@ const getRegistrations = async (req, res) => {
         followUpSource: effectiveFollowUpSource,
         followUpRemarks: effectiveFollowUpRemarks,
         dueAmount: dueAmt,
+        visitNumber: v.visitNumber || 1,
+        firstVisitDate: (pIdStr && firstVisitDateMap[pIdStr]) ? firstVisitDateMap[pIdStr] : v.registrationDate,
         isRevisit: Boolean(v.isRevisit),
         revisitType: v.revisitType || 'None',
         daysSinceLastPaidVisit: v.daysSinceLastPaidVisit ?? null,
@@ -1682,7 +1786,7 @@ const deletePatient = async (req, res) => {
         if (model && typeof model.deleteMany === 'function') {
           await model.deleteMany(query);
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     await safeDelete('../models/Consultation', tenantDeleteQuery);
@@ -1716,7 +1820,7 @@ const deletePatient = async (req, res) => {
           reservedFor: null
         }
       });
-    } catch (e) {}
+    } catch (e) { }
 
     await Visit.deleteMany(tenantQuery(req, { patientId }));
     await Patient.deleteOne(tenantQuery(req, { _id: patientId }));
@@ -1823,32 +1927,56 @@ const updatePatientDiscount = async (req, res) => {
 // @access  Private
 const lookupPatient = async (req, res) => {
   try {
-    const { aadhaar, mobile, search, patientName } = req.query;
+    const { aadhaar, mobile, search, pid, patientName } = req.query;
     const term = (search || '').trim();
-    if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3)) {
-      return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, or Search term is required' });
+    const cleanPid = (pid || '').trim();
+    if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3) && (!cleanPid || cleanPid.length < 2)) {
+      return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, PID, or Search term is required' });
     }
 
+    const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const conditions = [];
-    if (aadhaar && aadhaar.trim().length >= 4) {
-      conditions.push({ aadhaar: aadhaar.trim() });
-    }
-    if (mobile && mobile.trim().length >= 4) {
-      conditions.push({ mobile: mobile.trim() });
-    }
     let matchedAdmission = null;
-    if (term && term.length >= 3) {
-      conditions.push({ uhid: { $regex: term, $options: 'i' } });
-      conditions.push({ patientName: { $regex: term, $options: 'i' } });
-      conditions.push({ mobile: { $regex: term, $options: 'i' } });
-      matchedAdmission = await IpdAdmission.findOne(tenantQuery(req, {
+
+    if (cleanPid) {
+      // Search by PID (admitted patients) or UHID within the logged-in hospital only (never globally)
+      const pidQuery = tenantQuery(req, {
         $or: [
-          { ipdNumber: { $regex: term, $options: 'i' } },
-          { pidNumber: { $regex: term, $options: 'i' } }
+          { pidNumber: { $regex: escapeRegex(cleanPid), $options: 'i' } },
+          { ipdNumber: { $regex: escapeRegex(cleanPid), $options: 'i' } }
         ]
-      })).sort({ createdAt: -1 });
+      });
+      const pidMatches = await IpdAdmission.find(pidQuery).sort({ createdAt: -1 }).limit(10);
+      matchedAdmission = pidMatches.find(a =>
+        String(a.pidNumber || '').trim().toLowerCase() === cleanPid.toLowerCase() ||
+        String(a.ipdNumber || '').trim().toLowerCase() === cleanPid.toLowerCase()
+      ) || pidMatches[0] || null;
+
       if (matchedAdmission?.patientId) {
         conditions.push({ _id: matchedAdmission.patientId });
+      }
+      conditions.push({ uhid: { $regex: `^${escapeRegex(cleanPid)}$`, $options: 'i' } });
+      conditions.push({ uhid: { $regex: escapeRegex(cleanPid), $options: 'i' } });
+    } else {
+      if (aadhaar && aadhaar.trim().length >= 4) {
+        conditions.push({ aadhaar: aadhaar.trim() });
+      }
+      if (mobile && mobile.trim().length >= 4) {
+        conditions.push({ mobile: mobile.trim() });
+      }
+      if (term && term.length >= 3) {
+        conditions.push({ uhid: { $regex: term, $options: 'i' } });
+        conditions.push({ patientName: { $regex: term, $options: 'i' } });
+        conditions.push({ mobile: { $regex: term, $options: 'i' } });
+        matchedAdmission = await IpdAdmission.findOne(tenantQuery(req, {
+          $or: [
+            { ipdNumber: { $regex: term, $options: 'i' } },
+            { pidNumber: { $regex: term, $options: 'i' } }
+          ]
+        })).sort({ createdAt: -1 });
+        if (matchedAdmission?.patientId) {
+          conditions.push({ _id: matchedAdmission.patientId });
+        }
       }
     }
 
@@ -1880,9 +2008,16 @@ const lookupPatient = async (req, res) => {
       visitQuery.$or = [{ createdBy: req.user._id }, { doctorId: req.user._id }];
     }
 
-    const latestVisit = await Visit.findOne(visitQuery)
-      .populate('doctorId', 'doctorName username department')
-      .sort({ createdAt: -1 });
+    const [latestVisit, firstVisit, totalVisits] = await Promise.all([
+      Visit.findOne(visitQuery)
+        .populate('doctorId', 'doctorName username department')
+        .sort({ createdAt: -1 }),
+      Visit.findOne(visitQuery)
+        .select('registrationDate registrationNumber department doctorName')
+        .sort({ registrationDate: 1, createdAt: 1 })
+        .lean(),
+      Visit.countDocuments(visitQuery)
+    ]);
 
     const slipValidity = await computeSlipValidityStatus(req.user?.hospitalId || patient.hospitalId, patient._id, patient.uhid);
 
@@ -1897,7 +2032,7 @@ const lookupPatient = async (req, res) => {
       patientObj.isAdmitted = activeAdmission.status !== 'Discharged';
     }
 
-    res.status(200).json({ found: true, patient: patientObj, patients, latestVisit, slipValidity });
+    res.status(200).json({ found: true, patient: patientObj, patients, latestVisit, firstVisit, totalVisits, slipValidity });
   } catch (error) {
     console.error('Lookup Patient Error:', error);
     res.status(500).json({ message: 'Server error' });
@@ -1943,6 +2078,7 @@ const updatePatient = async (req, res) => {
       pa,
       bilateralChest,
       spo2,
+      rbs,
       vitals,
       demographics
     } = req.body;
@@ -2026,6 +2162,7 @@ const updatePatient = async (req, res) => {
       const newPA = perAbdomen !== undefined ? perAbdomen : (pa !== undefined ? pa : rawVitals.perAbdomen);
       const newChest = bilateralChest !== undefined ? bilateralChest : rawVitals.bilateralChest;
       const newSpO2 = spo2 !== undefined ? spo2 : rawVitals.spo2;
+      const newRbs = rbs !== undefined ? rbs : rawVitals.rbs;
 
       if (!targetVisit.demographics) targetVisit.demographics = {};
       let demographicsChanged = false;
@@ -2072,6 +2209,10 @@ const updatePatient = async (req, res) => {
       }
       if (newSpO2 !== undefined) {
         targetVisit.demographics.spo2 = (newSpO2 !== '' && newSpO2 !== null) ? Number(newSpO2) : undefined;
+        demographicsChanged = true;
+      }
+      if (newRbs !== undefined) {
+        targetVisit.demographics.rbs = (newRbs !== '' && newRbs !== null) ? Number(newRbs) : undefined;
         demographicsChanged = true;
       }
 
@@ -2520,6 +2661,150 @@ const refundPatientRegistration = async (req, res) => {
   }
 };
 
+// @desc    Get Daily Cash Closing summary (actual received money only; unpaid credit excluded)
+// @route   GET /api/patients/daily-cash-closing
+// @access  Private
+const getDailyCashClosing = async (req, res) => {
+  try {
+    const AdvancePayment = require('../models/AdvancePayment');
+    const LabBill = require('../models/LabBill');
+
+    const dateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
+      ? req.query.date
+      : new Date().toLocaleDateString('sv-SE');
+    const [yy, mm, dd] = dateStr.split('-').map(Number);
+    const startOfDay = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
+    const endOfDay = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+
+    const baseTenant = tenantQuery(req);
+
+    const [opdVisits, advances, labBills] = await Promise.all([
+      Visit.find({
+        ...baseTenant,
+        visitType: { $ne: 'Lab' },
+        registrationDate: { $gte: startOfDay, $lte: endOfDay }
+      }).lean(),
+      AdvancePayment.find({
+        ...baseTenant,
+        $or: [
+          { date: dateStr },
+          { createdAt: { $gte: startOfDay, $lte: endOfDay } }
+        ]
+      }).lean(),
+      LabBill.find({
+        ...baseTenant,
+        status: { $ne: 'Cancelled' },
+        $or: [
+          { createdAt: { $gte: startOfDay, $lte: endOfDay } },
+          { 'payments.date': { $gte: startOfDay, $lte: endOfDay } }
+        ]
+      }).lean()
+    ]);
+
+    const classify = (mode) => {
+      const m = String(mode || '').toLowerCase();
+      if (m.includes('upi')) return 'upi';
+      if (m.includes('cash')) return 'cash';
+      return 'other';
+    };
+
+    const makeBucket = () => ({ cash: 0, upi: 0, other: 0, total: 0 });
+    const opd = makeBucket();
+    const advance = makeBucket();
+    const lab = makeBucket();
+
+    const addToBucket = (bucket, mode, amt) => {
+      const val = Number(amt || 0);
+      if (val <= 0) return;
+      const key = classify(mode);
+      bucket[key] += val;
+      bucket.total += val;
+    };
+
+    opdVisits.forEach((v) => {
+      if (v.slot === 'Lab Walk-in' || (v.department && v.department.toLowerCase().includes('lab'))) return;
+      let netPaid = 0;
+      if (v.paymentStatus === 'Paid') {
+        netPaid = Number(v.netOpdFee || 0);
+      } else if (v.paymentStatus === 'Partial') {
+        netPaid = Number(v.paidAmount || 0);
+      } else if (v.paymentStatus === 'Refunded' || v.isRefunded) {
+        const paidFee = Number(v.netOpdFee || 0);
+        const refAmt = v.refundAmount !== undefined && v.refundAmount !== null ? Number(v.refundAmount) : paidFee;
+        netPaid = Math.max(0, paidFee - refAmt);
+      }
+      if (netPaid <= 0) return;
+
+      if (v.splitPayments && (Number(v.splitPayments.cash || 0) > 0 || Number(v.splitPayments.upi || 0) > 0)) {
+        addToBucket(opd, 'Cash', v.splitPayments.cash);
+        addToBucket(opd, 'UPI', v.splitPayments.upi);
+      } else {
+        addToBucket(opd, v.paymentMode || 'Cash', netPaid);
+      }
+    });
+
+    advances.forEach((adv) => {
+      addToBucket(advance, adv.paymentMode || 'Cash', adv.amount);
+    });
+
+    let creditPendingTotal = 0;
+    let creditBillsCount = 0;
+
+    labBills.forEach((lb) => {
+      const createdInDay = lb.createdAt && new Date(lb.createdAt) >= startOfDay && new Date(lb.createdAt) <= endOfDay;
+      if (createdInDay && Number(lb.dueAmount || 0) > 0) {
+        creditPendingTotal += Number(lb.dueAmount || 0);
+        creditBillsCount += 1;
+      }
+
+      if (Array.isArray(lb.payments) && lb.payments.length > 0) {
+        lb.payments.forEach((p) => {
+          const pDate = p.date ? new Date(p.date) : new Date(lb.createdAt);
+          if (pDate >= startOfDay && pDate <= endOfDay) {
+            addToBucket(lab, p.paymentMethod || 'Cash', p.amount);
+          }
+        });
+      } else if (createdInDay && Number(lb.paidAmount || 0) > 0) {
+        addToBucket(lab, 'Cash', lb.paidAmount);
+      }
+    });
+
+    const roundBucket = (b) => ({
+      cash: Number(b.cash.toFixed(2)),
+      upi: Number(b.upi.toFixed(2)),
+      other: Number(b.other.toFixed(2)),
+      total: Number(b.total.toFixed(2))
+    });
+
+    const rOpd = roundBucket(opd);
+    const rAdv = roundBucket(advance);
+    const rLab = roundBucket(lab);
+
+    const byMode = {
+      cash: Number((rOpd.cash + rAdv.cash + rLab.cash).toFixed(2)),
+      upi: Number((rOpd.upi + rAdv.upi + rLab.upi).toFixed(2)),
+      other: Number((rOpd.other + rAdv.other + rLab.other).toFixed(2))
+    };
+    const actualCollectionTotal = Number((rOpd.total + rAdv.total + rLab.total).toFixed(2));
+
+    res.json({
+      date: dateStr,
+      actualCollectionTotal,
+      creditPendingTotal: Number(creditPendingTotal.toFixed(2)),
+      creditBillsCount,
+      byMode,
+      breakdown: {
+        opd: rOpd,
+        advance: rAdv,
+        lab: rLab
+      }
+    });
+  } catch (error) {
+    console.error('Daily Cash Closing Error:', error);
+    res.status(500).json({ message: error.message || 'Server error calculating daily cash closing' });
+  }
+};
+
 module.exports = {
   createPatient,
   getPatients,
@@ -2539,6 +2824,7 @@ module.exports = {
   getPatientAbdmCareContexts,
   triggerPatientAbdmLink,
   refundPatientRegistration,
+  getDailyCashClosing,
   resolveHospitalId
 };
 

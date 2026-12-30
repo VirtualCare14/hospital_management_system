@@ -45,8 +45,11 @@ const createDischarge = async (req, res) => {
   try {
     const {
       admissionId, patientId, uhid, pidNumber, ipdNumber,
-      patientName, admissionDate, reason,
-      diagnosisAtInternment, treatmentSummary,
+      patientName, patientAge, patientCategory, admissionDate, reason,
+      diagnosisAtInternment, chiefComplaint, examinationOnAdmission,
+      pastHistory, investigation, treatmentGiving, courseInHospital,
+      treatmentInHospital, dischargeMedicine, followUp, treatmentSummary,
+      preparedByName,
       dischargeDate, dischargeTime,
       physicianApproval, dischargeReason, otherDischargeReason,
       futureTreatmentRequired, medicationPrescribed,
@@ -78,13 +81,25 @@ const createDischarge = async (req, res) => {
 
     if (discharge) {
       discharge.patientName = patientName || discharge.patientName;
+      discharge.patientAge = patientAge !== undefined ? patientAge : discharge.patientAge;
+      discharge.patientCategory = patientCategory !== undefined ? patientCategory : discharge.patientCategory;
       discharge.uhid = uhid || discharge.uhid;
       discharge.pidNumber = pidNumber || discharge.pidNumber;
       discharge.ipdNumber = ipdNumber || discharge.ipdNumber;
       discharge.admissionDate = admissionDate || discharge.admissionDate;
       discharge.reason = reason !== undefined ? reason : discharge.reason;
       discharge.diagnosisAtInternment = diagnosisAtInternment !== undefined ? diagnosisAtInternment : discharge.diagnosisAtInternment;
+      discharge.chiefComplaint = chiefComplaint !== undefined ? chiefComplaint : discharge.chiefComplaint;
+      discharge.examinationOnAdmission = examinationOnAdmission !== undefined ? examinationOnAdmission : discharge.examinationOnAdmission;
+      discharge.pastHistory = pastHistory !== undefined ? pastHistory : discharge.pastHistory;
+      discharge.investigation = investigation !== undefined ? investigation : discharge.investigation;
+      discharge.treatmentGiving = treatmentGiving !== undefined ? treatmentGiving : discharge.treatmentGiving;
+      discharge.courseInHospital = courseInHospital !== undefined ? courseInHospital : discharge.courseInHospital;
+      discharge.treatmentInHospital = treatmentInHospital !== undefined ? treatmentInHospital : discharge.treatmentInHospital;
+      discharge.dischargeMedicine = dischargeMedicine !== undefined ? dischargeMedicine : discharge.dischargeMedicine;
+      discharge.followUp = followUp !== undefined ? followUp : discharge.followUp;
       discharge.treatmentSummary = treatmentSummary !== undefined ? treatmentSummary : discharge.treatmentSummary;
+      discharge.preparedByName = preparedByName !== undefined ? preparedByName : discharge.preparedByName;
       discharge.dischargeDate = dischargeDate || discharge.dischargeDate;
       discharge.dischargeTime = dischargeTime || discharge.dischargeTime;
       discharge.physicianApproval = physicianApproval || '';
@@ -108,10 +123,22 @@ const createDischarge = async (req, res) => {
         pidNumber: pidNumber || '',
         ipdNumber: ipdNumber || '',
         patientName: patientName || '',
+        patientAge: patientAge || '',
+        patientCategory: patientCategory || '',
         admissionDate: admissionDate || null,
         reason: reason || '',
         diagnosisAtInternment: diagnosisAtInternment || '',
+        chiefComplaint: chiefComplaint || '',
+        examinationOnAdmission: examinationOnAdmission || '',
+        pastHistory: pastHistory || '',
+        investigation: investigation || '',
+        treatmentGiving: treatmentGiving || '',
+        courseInHospital: courseInHospital || '',
+        treatmentInHospital: treatmentInHospital || '',
+        dischargeMedicine: dischargeMedicine || '',
+        followUp: followUp || '',
         treatmentSummary: treatmentSummary || '',
+        preparedByName: preparedByName || '',
         dischargeDate: dischargeDate || new Date(),
         dischargeTime: dischargeTime || '',
         physicianApproval: physicianApproval || '',
@@ -145,8 +172,11 @@ const completeDischarge = async (req, res) => {
   try {
     const {
       admissionId, patientId, uhid, pidNumber, ipdNumber,
-      patientName, admissionDate, reason,
-      diagnosisAtInternment, treatmentSummary,
+      patientName, patientAge, patientCategory, admissionDate, reason,
+      diagnosisAtInternment, chiefComplaint, examinationOnAdmission,
+      pastHistory, investigation, treatmentGiving, courseInHospital,
+      treatmentInHospital, dischargeMedicine, followUp, treatmentSummary,
+      preparedByName,
       dischargeDate, dischargeTime,
       physicianApproval, dischargeReason, otherDischargeReason,
       futureTreatmentRequired, medicationPrescribed,
@@ -196,9 +226,20 @@ const completeDischarge = async (req, res) => {
     if (discharge) {
       Object.assign(discharge, {
         patientName: patientName || discharge.patientName,
+        patientAge: patientAge !== undefined ? patientAge : discharge.patientAge,
+        patientCategory: patientCategory !== undefined ? patientCategory : discharge.patientCategory,
         admissionDate: admissionDate || discharge.admissionDate,
         reason: reason || discharge.reason,
         diagnosisAtInternment: diagnosisAtInternment || discharge.diagnosisAtInternment,
+        chiefComplaint: chiefComplaint !== undefined ? chiefComplaint : discharge.chiefComplaint,
+        examinationOnAdmission: examinationOnAdmission !== undefined ? examinationOnAdmission : discharge.examinationOnAdmission,
+        pastHistory: pastHistory !== undefined ? pastHistory : discharge.pastHistory,
+        investigation: investigation !== undefined ? investigation : discharge.investigation,
+        treatmentGiving: treatmentGiving !== undefined ? treatmentGiving : discharge.treatmentGiving,
+        courseInHospital: courseInHospital !== undefined ? courseInHospital : discharge.courseInHospital,
+        treatmentInHospital: treatmentInHospital !== undefined ? treatmentInHospital : discharge.treatmentInHospital,
+        dischargeMedicine: dischargeMedicine !== undefined ? dischargeMedicine : discharge.dischargeMedicine,
+        followUp: followUp !== undefined ? followUp : discharge.followUp,
         treatmentSummary: treatmentSummary || discharge.treatmentSummary,
         dischargeDate: dischargeDateTime,
         dischargeTime: dischargeTimeStr,
@@ -224,9 +265,20 @@ const completeDischarge = async (req, res) => {
         pidNumber: pidNumber || '',
         ipdNumber: ipdNumber || '',
         patientName: patientName || '',
+        patientAge: patientAge || '',
+        patientCategory: patientCategory || '',
         admissionDate: admissionDate || null,
         reason: reason || '',
         diagnosisAtInternment: diagnosisAtInternment || '',
+        chiefComplaint: chiefComplaint || '',
+        examinationOnAdmission: examinationOnAdmission || '',
+        pastHistory: pastHistory || '',
+        investigation: investigation || '',
+        treatmentGiving: treatmentGiving || '',
+        courseInHospital: courseInHospital || '',
+        treatmentInHospital: treatmentInHospital || '',
+        dischargeMedicine: dischargeMedicine || '',
+        followUp: followUp || '',
         treatmentSummary: treatmentSummary || '',
         dischargeDate: dischargeDateTime,
         dischargeTime: dischargeTimeStr,
@@ -311,8 +363,11 @@ const updateDischarge = async (req, res) => {
     }
 
     const updatableFields = [
-      'patientName', 'admissionDate', 'reason',
-      'diagnosisAtInternment', 'treatmentSummary',
+      'patientName', 'patientAge', 'patientCategory', 'admissionDate', 'reason',
+      'diagnosisAtInternment', 'chiefComplaint', 'examinationOnAdmission',
+      'pastHistory', 'investigation', 'treatmentGiving', 'courseInHospital',
+      'treatmentInHospital', 'dischargeMedicine', 'followUp', 'treatmentSummary',
+      'preparedByName',
       'dischargeDate', 'dischargeTime',
       'physicianApproval', 'dischargeReason', 'otherDischargeReason',
       'futureTreatmentRequired', 'medicationPrescribed',
@@ -516,6 +571,7 @@ const getPendingReviews = async (req, res) => {
       .populate('patientId', 'patientName uhid mobile gender dob age')
       .populate('admissionId', 'ipdNumber pidNumber admissionDate bedId roomId')
       .populate('assignedDoctorId', 'doctorName username')
+      .populate('createdBy', 'doctorName username')
       .sort({ createdAt: -1 });
 
     res.json(records);
@@ -530,7 +586,7 @@ const getPendingReviews = async (req, res) => {
 // @access  Private
 const reviewDischarge = async (req, res) => {
   try {
-    const { dischargeId, decision, remarks, prescription } = req.body;
+    const { dischargeId, decision, remarks, prescription, updates } = req.body;
     if (!dischargeId || !decision) {
       return res.status(400).json({ message: 'Discharge ID and decision are required' });
     }
@@ -572,7 +628,27 @@ const reviewDischarge = async (req, res) => {
     }
 
     if (decision === 'Approve') {
-      // 1. Update discharge summary details
+      // 1. Apply any doctor edits made during review
+      if (updates && typeof updates === 'object') {
+        const editableFields = [
+          'patientCategory', 'reason', 'diagnosisAtInternment',
+          'chiefComplaint', 'examinationOnAdmission', 'pastHistory',
+          'investigation', 'treatmentGiving', 'courseInHospital',
+          'treatmentInHospital', 'dischargeMedicine', 'followUp',
+          'treatmentSummary', 'dischargeDate', 'dischargeTime',
+          'dischargeReason', 'otherDischargeReason',
+          'futureTreatmentRequired', 'medicationPrescribed'
+        ];
+        for (const field of editableFields) {
+          if (updates[field] !== undefined) {
+            record[field] = field === 'dischargeDate' && updates[field]
+              ? new Date(updates[field])
+              : updates[field];
+          }
+        }
+      }
+
+      // 2. Update discharge summary status & approval details
       record.status = 'Completed';
       record.physicianApproval = 'Yes';
       if (!record.dischargeReason) {

@@ -167,6 +167,7 @@ const PharmacyWorkspace = () => {
   const [stats, setStats] = useState({ totalItems: 0, outOfStockCount: 0, expiryWarningCount: 0, expiredCount: 0 });
   const [statsLoading, setStatsLoading] = useState(false);
   const [selectedPrescription, setSelectedPrescription] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const [billingStats, setBillingStats] = useState({ totalBills: 0, totalRevenue: 0, totalMedicinesSold: 0, totalGSTCollected: 0 });
   const [billingStatsLoading, setBillingStatsLoading] = useState(false);
@@ -207,11 +208,15 @@ const PharmacyWorkspace = () => {
   };
 
   useHeader({ 
-    onRefresh: () => { loadStats(); loadBillingStats(); } 
+    onRefresh: () => {
+      loadStats();
+      loadBillingStats();
+      setRefreshTick((t) => t + 1);
+    }
   });
 
   return (
-    <div className="space-y-6">
+    <div key={refreshTick} className="space-y-6">
 
       {/* Render selected view */}
       {currentSection === 'dashboard' && (

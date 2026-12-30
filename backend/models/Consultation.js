@@ -75,7 +75,8 @@ const consultationSchema = new mongoose.Schema({
     pulse: { type: Number },
     perAbdomen: { type: String },
     bilateralChest: { type: String },
-    spo2: { type: Number }
+    spo2: { type: Number },
+    rbs: { type: Number }
   },
   tests: [{
     type: String
