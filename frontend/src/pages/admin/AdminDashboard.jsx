@@ -425,7 +425,9 @@ const AdminDashboard = () => {
   const [paymentFromDate, setPaymentFromDate] = useState('');
   const [paymentToDate, setPaymentToDate] = useState('');
   const [paymentFromTime, setPaymentFromTime] = useState('00:00');
+  const [paymentFromAmPm, setPaymentFromAmPm] = useState('AM');
   const [paymentToTime, setPaymentToTime] = useState('23:59');
+  const [paymentToAmPm, setPaymentToAmPm] = useState('PM');
   const [paymentSource, setPaymentSource] = useState('all'); // 'all' | 'lab' | 'opd' | 'pharmacy' | 'billing' | 'credit'
   const [ledgerSourceFilter, setLedgerSourceFilter] = useState('all');
   const [ledgerLabCatFilter, setLedgerLabCatFilter] = useState('all');
@@ -468,13 +470,17 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (activeTab === 'accounts') {
-      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime);
+      const f24 = to24HourTime(paymentFromTime, paymentFromAmPm) || paymentFromTime;
+      const t24 = to24HourTime(paymentToTime, paymentToAmPm) || paymentToTime;
+      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, f24, t24);
     }
-  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime]);
+  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentFromAmPm, paymentToTime, paymentToAmPm]);
 
   const getPaymentPeriodLabel = () => {
+    const f24 = to24HourTime(paymentFromTime, paymentFromAmPm) || paymentFromTime || '00:00';
+    const t24 = to24HourTime(paymentToTime, paymentToAmPm) || paymentToTime || '23:59';
     const timeSuffix = ['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod)
-      ? ` (${paymentFromTime || '00:00'} - ${paymentToTime || '23:59'})`
+      ? ` (${f24} - ${t24})`
       : '';
     if (paymentPeriod === 'today') return `Today (${new Date().toLocaleDateString('en-IN')})${timeSuffix}`;
     if (paymentPeriod === 'yesterday') {
@@ -1937,7 +1943,13 @@ const AdminDashboard = () => {
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setPaymentPeriod(p.id)}
+                      onClick={() => {
+                        setPaymentPeriod(p.id);
+                        if (p.id !== 'custom') {
+                          setPaymentFromDate('');
+                          setPaymentToDate('');
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                         paymentPeriod === p.id
                           ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
@@ -1949,7 +1961,7 @@ const AdminDashboard = () => {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
                     <label className="block text-[11px] font-bold text-gray-600 mb-1">Payment Source</label>
                     <select
@@ -1978,48 +1990,70 @@ const AdminDashboard = () => {
                     </div>
                   )}
 
-                  {paymentPeriod === 'custom' && (
-                    <>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-600 mb-1">From Date</label>
-                        <input
-                          type="date"
-                          value={paymentFromDate}
-                          onChange={(e) => setPaymentFromDate(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-gray-600 mb-1">To Date</label>
-                        <input
-                          type="date"
-                          value={paymentToDate}
-                          onChange={(e) => setPaymentToDate(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
-                      </div>
-                    </>
-                  )}
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      value={paymentFromDate}
+                      onChange={(e) => {
+                        setPaymentFromDate(e.target.value);
+                        setPaymentPeriod('custom');
+                      }}
+                      className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 mb-1">End Date</label>
+                    <input
+                      type="date"
+                      value={paymentToDate}
+                      onChange={(e) => {
+                        setPaymentToDate(e.target.value);
+                        setPaymentPeriod('custom');
+                      }}
+                      className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
 
                   {['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod) && (
                     <>
                       <div>
                         <label className="block text-[11px] font-bold text-gray-600 mb-1">From Time (Closing Start)</label>
-                        <input
-                          type="time"
-                          value={paymentFromTime}
-                          onChange={(e) => setPaymentFromTime(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            value={paymentFromTime}
+                            onChange={(e) => setPaymentFromTime(e.target.value)}
+                            className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                          />
+                          <select
+                            value={paymentFromAmPm}
+                            onChange={(e) => setPaymentFromAmPm(e.target.value)}
+                            className="h-10 px-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-800 bg-white focus:outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                        </div>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-gray-600 mb-1">To Time (Closing End)</label>
-                        <input
-                          type="time"
-                          value={paymentToTime}
-                          onChange={(e) => setPaymentToTime(e.target.value)}
-                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            value={paymentToTime}
+                            onChange={(e) => setPaymentToTime(e.target.value)}
+                            className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                          />
+                          <select
+                            value={paymentToAmPm}
+                            onChange={(e) => setPaymentToAmPm(e.target.value)}
+                            className="h-10 px-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-800 bg-white focus:outline-none focus:border-orange-500 cursor-pointer"
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                        </div>
                       </div>
                     </>
                   )}

@@ -183,8 +183,18 @@ const PatientList = () => {
   const [closingModalOpen, setClosingModalOpen] = useState(false);
   const [closingFromDate, setClosingFromDate] = useState(() => getTodayStr());
   const [closingFromTime, setClosingFromTime] = useState('00:00');
+  const [closingFromAmPm, setClosingFromAmPm] = useState('AM');
   const [closingToDate, setClosingToDate] = useState(() => getTodayStr());
   const [closingToTime, setClosingToTime] = useState('23:59');
+  const [closingToAmPm, setClosingToAmPm] = useState('PM');
+
+  const closingTo24Hour = (timeStr, amPm) => {
+    if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return timeStr;
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const h12 = hh % 12;
+    const finalH = amPm === 'PM' ? (h12 === 0 ? 12 : h12 + 12) : (h12 === 0 ? 0 : h12);
+    return `${String(finalH).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
   const [closingData, setClosingData] = useState(null);
   const [loadingClosing, setLoadingClosing] = useState(false);
 
@@ -388,7 +398,12 @@ const PatientList = () => {
 
   const handleOpenDailyClosing = () => {
     setClosingModalOpen(true);
-    fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime);
+    fetchDailyClosing(
+      closingFromDate,
+      closingTo24Hour(closingFromTime, closingFromAmPm),
+      closingToDate,
+      closingTo24Hour(closingToTime, closingToAmPm)
+    );
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -2180,46 +2195,71 @@ const PatientList = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-orange-50/40 p-3 rounded-2xl border border-orange-100">
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Date</label>
                 <input
                   type="date"
-                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
                   value={closingFromDate}
                   onChange={(e) => setClosingFromDate(e.target.value)}
                 />
               </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Time</label>
-                <input
-                  type="time"
-                  className="input py-1.5 px-2 text-xs font-bold w-full"
-                  value={closingFromTime}
-                  onChange={(e) => setClosingFromTime(e.target.value)}
-                />
-              </div>
               <div className="sm:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Time</label>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2 text-xs font-bold w-full"
+                    value={closingFromTime}
+                    onChange={(e) => setClosingFromTime(e.target.value)}
+                  />
+                  <select
+                    value={closingFromAmPm}
+                    onChange={(e) => setClosingFromAmPm(e.target.value)}
+                    className="input py-1.5 px-1.5 text-xs font-bold w-16 cursor-pointer"
+                  >
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Date</label>
                 <input
                   type="date"
-                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
                   value={closingToDate}
                   onChange={(e) => setClosingToDate(e.target.value)}
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Time</label>
-                <input
-                  type="time"
-                  className="input py-1.5 px-2 text-xs font-bold w-full"
-                  value={closingToTime}
-                  onChange={(e) => setClosingToTime(e.target.value)}
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="time"
+                    className="input py-1.5 px-2 text-xs font-bold w-full"
+                    value={closingToTime}
+                    onChange={(e) => setClosingToTime(e.target.value)}
+                  />
+                  <select
+                    value={closingToAmPm}
+                    onChange={(e) => setClosingToAmPm(e.target.value)}
+                    className="input py-1.5 px-1.5 text-xs font-bold w-16 cursor-pointer"
+                  >
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
               </div>
               <div className="sm:col-span-2">
                 <button
                   type="button"
-                  onClick={() => fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime)}
+                  onClick={() => fetchDailyClosing(
+                    closingFromDate,
+                    closingTo24Hour(closingFromTime, closingFromAmPm),
+                    closingToDate,
+                    closingTo24Hour(closingToTime, closingToAmPm)
+                  )}
                   className="btn w-full py-2 px-3 text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
                   Apply Filter
