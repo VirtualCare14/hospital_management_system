@@ -2407,11 +2407,13 @@ const getPaymentDetails = async (req, res) => {
       const m = String(modeStr || '').toLowerCase();
       if (m.includes('upi')) return 'upi';
       if (m.includes('cash')) return 'cash';
+      if (m.includes('debit')) return 'debitCard';
+      if (m.includes('credit')) return 'creditCard';
       return 'other';
     };
 
     const AdvancePayment = require('../models/AdvancePayment');
-    const [bills, allVisits, labBills, pharmacyBills, advancePayments] = await Promise.all([
+    const [bills, allVisits, labBills, pharmacyBills, advancePayments, labTestCatalog, hospitalDoctors] = await Promise.all([
       Billing.find({ ...filter, status: { $ne: 'Cancelled' } })
         .populate('patientId', 'patientName uhid mobile')
         .lean(),
@@ -2428,8 +2430,42 @@ const getPaymentDetails = async (req, res) => {
         .lean(),
       AdvancePayment.find(filter)
         .populate('patientId', 'patientName uhid mobile')
-        .lean()
+        .lean(),
+      LabTest.find(filter).select('testName category').lean(),
+      User.find({
+        ...filter,
+        isActive: { $ne: false },
+        $or: [
+          { role: { $in: ['doctor', 'nursing', 'clinic', 'Doctor'] } },
+          { doctorName: { $exists: true, $ne: '' } }
+        ]
+      }).select('doctorName username department role').sort({ doctorName: 1, username: 1 }).lean()
     ]);
+
+    const allDoctorsList = Array.from(new Set(
+      (hospitalDoctors || [])
+        .map((d) => {
+          const raw = String(d.doctorName || d.username || '').trim();
+          if (!raw) return '';
+          return /^dr\.?\s/i.test(raw) ? raw : `Dr. ${raw}`;
+        })
+        .filter(Boolean)
+    )).sort();
+
+    const labTestCategoryMap = new Map();
+    (labTestCatalog || []).forEach((lt) => {
+      const nameKey = String(lt.testName || '').trim().toLowerCase();
+      const cat = String(lt.category || '').trim().toUpperCase();
+      if (nameKey && cat) labTestCategoryMap.set(nameKey, cat);
+    });
+    const normalizeLabCat = (rawCat, itemName) => {
+      let cat = String(rawCat || '').trim().toUpperCase();
+      if (!cat && itemName) {
+        cat = labTestCategoryMap.get(String(itemName).trim().toLowerCase()) || '';
+      }
+      if (cat === 'DIGITAL X-RAY' || cat === 'DIGITAL X RAY') cat = 'DIGITAL XRAY';
+      return cat;
+    };
 
     const billedSourceIds = new Set();
     const billedLabNos = new Set();
@@ -2448,14 +2484,22 @@ const getPaymentDetails = async (req, res) => {
       if (lb.billNo) billedLabNos.add(String(lb.billNo));
       if (lb.labId) billedLabNos.add(String(lb.labId));
 
+      // Exclude credit bills for lab (unpaid / partial / due > 0) and IPD patient lab bills from Payment Collection Ledger
+      const isIpdLab = Boolean(lb.isIpd || lb.ipdNumber || lb.admissionId);
+      const isLabCreditBill = Number(lb.dueAmount || 0) > 0 || lb.paymentStatus === 'Unpaid' || lb.paymentStatus === 'Partial';
+      if (isLabCreditBill || (source !== 'credit' && isIpdLab)) return;
+
       const patName = lb.patientId?.patientName || 'Patient';
       const uhid = lb.patientId?.uhid || '';
       const docName = lb.doctorId?.doctorName || lb.doctorId?.username || '';
       const refNo = lb.billNo || (lb.labId ? `LAB${lb.labId}` : String(lb._id).slice(-6));
+      const rawItems = (Array.isArray(lb.testDetails) && lb.testDetails.length > 0)
+        ? lb.testDetails
+        : (Array.isArray(lb.items) ? lb.items : []);
       const serviceCategories = Array.from(
         new Set(
-          (Array.isArray(lb.items) ? lb.items : [])
-            .map(it => String(it?.category || '').trim().toUpperCase())
+          rawItems
+            .map(it => normalizeLabCat(it?.category, it?.name || it?.testName || it?.itemName))
             .filter(Boolean)
         )
       );
@@ -2482,6 +2526,8 @@ const getPaymentDetails = async (req, res) => {
             isCreditCollection: isCreditCol,
             cashAmount: bucket === 'cash' ? amt : 0,
             upiAmount: bucket === 'upi' ? amt : 0,
+            debitCardAmount: bucket === 'debitCard' ? amt : 0,
+            creditCardAmount: bucket === 'creditCard' ? amt : 0,
             otherAmount: bucket === 'other' ? amt : 0,
             totalAmount: amt
           });
@@ -2501,6 +2547,8 @@ const getPaymentDetails = async (req, res) => {
           isCreditCollection: Boolean(lb.isIpd),
           cashAmount: amt,
           upiAmount: 0,
+          debitCardAmount: 0,
+          creditCardAmount: 0,
           otherAmount: 0,
           totalAmount: amt
         });
@@ -2530,6 +2578,8 @@ const getPaymentDetails = async (req, res) => {
 
       let cashAmt = 0;
       let upiAmt = 0;
+      let debitCardAmt = 0;
+      let creditCardAmt = 0;
       let otherAmt = 0;
 
       if (Array.isArray(v.mixedPayments) && v.mixedPayments.length > 0) {
@@ -2539,6 +2589,8 @@ const getPaymentDetails = async (req, res) => {
           const b = classifyMode(mp.mode);
           if (b === 'cash') cashAmt += a;
           else if (b === 'upi') upiAmt += a;
+          else if (b === 'debitCard') debitCardAmt += a;
+          else if (b === 'creditCard') creditCardAmt += a;
           else otherAmt += a;
         });
       } else if (v.splitPayments && (Number(v.splitPayments.cash || 0) > 0 || Number(v.splitPayments.upi || 0) > 0)) {
@@ -2548,16 +2600,20 @@ const getPaymentDetails = async (req, res) => {
         const b = classifyMode(v.paymentMode || 'Cash');
         if (b === 'cash') cashAmt = netPaid;
         else if (b === 'upi') upiAmt = netPaid;
+        else if (b === 'debitCard') debitCardAmt = netPaid;
+        else if (b === 'creditCard') creditCardAmt = netPaid;
         else otherAmt = netPaid;
       }
 
-      const rawSum = cashAmt + upiAmt + otherAmt;
+      const rawSum = cashAmt + upiAmt + debitCardAmt + creditCardAmt + otherAmt;
       if (rawSum <= 0) {
         cashAmt = netPaid;
       } else if (Math.abs(rawSum - netPaid) > 0.01 && rawSum > 0) {
         const ratio = netPaid / rawSum;
         cashAmt = Number((cashAmt * ratio).toFixed(2));
         upiAmt = Number((upiAmt * ratio).toFixed(2));
+        debitCardAmt = Number((debitCardAmt * ratio).toFixed(2));
+        creditCardAmt = Number((creditCardAmt * ratio).toFixed(2));
         otherAmt = Number((otherAmt * ratio).toFixed(2));
       }
 
@@ -2573,6 +2629,8 @@ const getPaymentDetails = async (req, res) => {
         paymentMode: v.paymentMode || 'Cash',
         cashAmount: Number(cashAmt.toFixed(2)),
         upiAmount: Number(upiAmt.toFixed(2)),
+        debitCardAmount: Number(debitCardAmt.toFixed(2)),
+        creditCardAmount: Number(creditCardAmt.toFixed(2)),
         otherAmount: Number(otherAmt.toFixed(2)),
         totalAmount: Number(netPaid.toFixed(2))
       });
@@ -2587,6 +2645,18 @@ const getPaymentDetails = async (req, res) => {
       if (Number(b.amountPaid || 0) <= 0 && (!Array.isArray(b.payments) || b.payments.length === 0)) return;
 
       const mappedSource = b.billType === 'Lab' ? 'Lab' : (b.billType === 'OPD' ? 'OPD' : 'IPD / Billing');
+      if (mappedSource === 'Lab' && (
+        Number(b.dueAmount || 0) > 0 ||
+        b.paymentStatus === 'Unpaid' ||
+        b.paymentStatus === 'Partial' ||
+        (source !== 'credit' && (b.isIpd || b.ipdNumber || b.admissionId))
+      )) {
+        return;
+      }
+      const billLabCats = mappedSource === 'Lab'
+        ? Array.from(new Set((Array.isArray(b.items) ? b.items : []).map(it => normalizeLabCat(it?.category, it?.itemName || it?.name)).filter(Boolean)))
+        : [];
+      const effectiveBillLabCats = mappedSource === 'Lab' ? (billLabCats.length > 0 ? billLabCats : ['LAB']) : undefined;
       const patName = b.patientId?.patientName || b.patientDetails?.patientName || 'Patient';
       const uhid = b.patientId?.uhid || b.patientDetails?.uhid || '';
       const refNo = b.invoiceNo || b.billNo || String(b._id).slice(-6);
@@ -2602,6 +2672,7 @@ const getPaymentDetails = async (req, res) => {
             id: `bill_${b._id}_${idx}`,
             date: dt,
             source: mappedSource,
+            ...(effectiveBillLabCats ? { serviceCategories: effectiveBillLabCats } : {}),
             referenceNo: refNo,
             patientName: patName,
             uhid,
@@ -2609,6 +2680,8 @@ const getPaymentDetails = async (req, res) => {
             paymentMode: p.paymentMode || 'Cash',
             cashAmount: bucket === 'cash' ? amt : 0,
             upiAmount: bucket === 'upi' ? amt : 0,
+            debitCardAmount: bucket === 'debitCard' ? amt : 0,
+            creditCardAmount: bucket === 'creditCard' ? amt : 0,
             otherAmount: bucket === 'other' ? amt : 0,
             totalAmount: amt
           });
@@ -2620,6 +2693,8 @@ const getPaymentDetails = async (req, res) => {
         if (paid <= 0) return;
         let cashAmt = 0;
         let upiAmt = 0;
+        let debitCardAmt = 0;
+        let creditCardAmt = 0;
         let otherAmt = 0;
         if (Array.isArray(b.mixedPayments) && b.mixedPayments.length > 0) {
           b.mixedPayments.forEach((mp) => {
@@ -2627,18 +2702,23 @@ const getPaymentDetails = async (req, res) => {
             const bucket = classifyMode(mp.mode);
             if (bucket === 'cash') cashAmt += a;
             else if (bucket === 'upi') upiAmt += a;
+            else if (bucket === 'debitCard') debitCardAmt += a;
+            else if (bucket === 'creditCard') creditCardAmt += a;
             else otherAmt += a;
           });
         } else {
           const bucket = classifyMode(b.paymentMode || 'Cash');
           if (bucket === 'cash') cashAmt = paid;
           else if (bucket === 'upi') upiAmt = paid;
+          else if (bucket === 'debitCard') debitCardAmt = paid;
+          else if (bucket === 'creditCard') creditCardAmt = paid;
           else otherAmt = paid;
         }
         transactions.push({
           id: `bill_${b._id}`,
           date: dt,
           source: mappedSource,
+          ...(effectiveBillLabCats ? { serviceCategories: effectiveBillLabCats } : {}),
           referenceNo: refNo,
           patientName: patName,
           uhid,
@@ -2646,6 +2726,8 @@ const getPaymentDetails = async (req, res) => {
           paymentMode: b.paymentMode || 'Cash',
           cashAmount: Number(cashAmt.toFixed(2)),
           upiAmount: Number(upiAmt.toFixed(2)),
+          debitCardAmount: Number(debitCardAmt.toFixed(2)),
+          creditCardAmount: Number(creditCardAmt.toFixed(2)),
           otherAmount: Number(otherAmt.toFixed(2)),
           totalAmount: Number(paid.toFixed(2))
         });
@@ -2664,6 +2746,8 @@ const getPaymentDetails = async (req, res) => {
 
       let cashAmt = 0;
       let upiAmt = 0;
+      let debitCardAmt = 0;
+      let creditCardAmt = 0;
       let otherAmt = 0;
 
       if (Array.isArray(pb.mixedPayments) && pb.mixedPayments.length > 0) {
@@ -2673,22 +2757,28 @@ const getPaymentDetails = async (req, res) => {
           const b = classifyMode(mp.method);
           if (b === 'cash') cashAmt += a;
           else if (b === 'upi') upiAmt += a;
+          else if (b === 'debitCard') debitCardAmt += a;
+          else if (b === 'creditCard') creditCardAmt += a;
           else otherAmt += a;
         });
       } else {
         const b = classifyMode(pb.paymentMethod || 'Cash');
         if (b === 'cash') cashAmt = paid;
         else if (b === 'upi') upiAmt = paid;
+        else if (b === 'debitCard') debitCardAmt = paid;
+        else if (b === 'creditCard') creditCardAmt = paid;
         else otherAmt = paid;
       }
 
-      const rawSum = cashAmt + upiAmt + otherAmt;
+      const rawSum = cashAmt + upiAmt + debitCardAmt + creditCardAmt + otherAmt;
       if (rawSum <= 0) {
         cashAmt = paid;
       } else if (Math.abs(rawSum - paid) > 0.01 && rawSum > 0) {
         const ratio = paid / rawSum;
         cashAmt = Number((cashAmt * ratio).toFixed(2));
         upiAmt = Number((upiAmt * ratio).toFixed(2));
+        debitCardAmt = Number((debitCardAmt * ratio).toFixed(2));
+        creditCardAmt = Number((creditCardAmt * ratio).toFixed(2));
         otherAmt = Number((otherAmt * ratio).toFixed(2));
       }
 
@@ -2729,6 +2819,8 @@ const getPaymentDetails = async (req, res) => {
         paymentMode: pb.paymentMethod || 'Cash',
         cashAmount: Number(cashAmt.toFixed(2)),
         upiAmount: Number(upiAmt.toFixed(2)),
+        debitCardAmount: Number(debitCardAmt.toFixed(2)),
+        creditCardAmount: Number(creditCardAmt.toFixed(2)),
         otherAmount: Number(otherAmt.toFixed(2)),
         totalAmount: Number(paid.toFixed(2)),
         items: itemsList
@@ -2752,6 +2844,8 @@ const getPaymentDetails = async (req, res) => {
         paymentMode: adv.paymentMode || 'Cash',
         cashAmount: b === 'cash' ? amt : 0,
         upiAmount: b === 'upi' ? amt : 0,
+        debitCardAmount: b === 'debitCard' ? amt : 0,
+        creditCardAmount: b === 'creditCard' ? amt : 0,
         otherAmount: b === 'other' ? amt : 0,
         totalAmount: Number(amt.toFixed(2))
       });
@@ -2771,10 +2865,12 @@ const getPaymentDetails = async (req, res) => {
       })
       .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
-    const makeBucket = () => ({ count: 0, cash: 0, upi: 0, cashPlusUpi: 0, other: 0, total: 0 });
+    const makeBucket = () => ({ count: 0, cash: 0, upi: 0, debitCard: 0, creditCard: 0, cashPlusUpi: 0, other: 0, total: 0 });
     const summary = {
       cashTotal: 0,
       upiTotal: 0,
+      debitCardTotal: 0,
+      creditCardTotal: 0,
       cashPlusUpiTotal: 0,
       otherTotal: 0,
       grandTotal: 0,
@@ -2788,6 +2884,8 @@ const getPaymentDetails = async (req, res) => {
     filteredTransactions.forEach((tx) => {
       summary.cashTotal += tx.cashAmount;
       summary.upiTotal += tx.upiAmount;
+      summary.debitCardTotal += tx.debitCardAmount || 0;
+      summary.creditCardTotal += tx.creditCardAmount || 0;
       summary.otherTotal += tx.otherAmount;
       summary.grandTotal += tx.totalAmount;
 
@@ -2801,6 +2899,8 @@ const getPaymentDetails = async (req, res) => {
       target.count += 1;
       target.cash += tx.cashAmount;
       target.upi += tx.upiAmount;
+      target.debitCard += tx.debitCardAmount || 0;
+      target.creditCard += tx.creditCardAmount || 0;
       target.other += tx.otherAmount;
       target.total += tx.totalAmount;
     });
@@ -2808,6 +2908,8 @@ const getPaymentDetails = async (req, res) => {
     const roundBucket = (b) => {
       b.cash = Number(b.cash.toFixed(2));
       b.upi = Number(b.upi.toFixed(2));
+      b.debitCard = Number(b.debitCard.toFixed(2));
+      b.creditCard = Number(b.creditCard.toFixed(2));
       b.cashPlusUpi = Number((b.cash + b.upi).toFixed(2));
       b.other = Number(b.other.toFixed(2));
       b.total = Number(b.total.toFixed(2));
@@ -2935,7 +3037,8 @@ const getPaymentDetails = async (req, res) => {
       summary,
       transactions: filteredTransactions,
       ipdCreditBills,
-      pharmacyMedicinesSummary
+      pharmacyMedicinesSummary,
+      doctors: allDoctorsList
     });
   } catch (error) {
     console.error('Get Payment Details Error:', error);
