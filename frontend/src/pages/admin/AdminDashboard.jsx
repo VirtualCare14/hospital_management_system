@@ -1887,7 +1887,7 @@ const AdminDashboard = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-red-50">
-                              {(paymentDetailsData.ipdCreditBills || []).map((cb) => (
+                              {(paymentDetailsData?.ipdCreditBills || []).map((cb) => (
                                 <tr key={cb.id} className="hover:bg-red-50/20">
                                   <td className="p-2.5 font-bold text-red-700">{cb.source}</td>
                                   <td className="p-2.5 font-semibold text-gray-800">

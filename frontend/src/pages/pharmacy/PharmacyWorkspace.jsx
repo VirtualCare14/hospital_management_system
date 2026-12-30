@@ -2340,7 +2340,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
   const [billItems, setBillItems] = useState([]);
 
   // Billing calculation states
-  const [discountPercent, setDiscountPercent] = useState(0); 
+  const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [mixedPayments, setMixedPayments] = useState({ Cash: 0, UPI: 0, Card: 0, BankTransfer: 0 });
   const [paidAmount, setPaidAmount] = useState(0);
@@ -2718,12 +2718,15 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
       };
     });
 
+    const overallDiscount = grandTotal * (Math.min(100, Math.max(0, Number(discountPercent) || 0)) / 100);
     return {
       itemsCalculated,
       subTotal,
-      discount: totalDiscount,
+      itemDiscount: totalDiscount,
+      discount: totalDiscount + overallDiscount,
+      overallDiscount,
       gstAmount: totalGst,
-      grandTotal
+      grandTotal: Math.max(0, grandTotal - overallDiscount)
     };
   };
 
@@ -3296,7 +3299,25 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
             </div>
             <div className="flex justify-between items-center text-gray-500 font-semibold">
               <span>Item Discounts</span>
-              <span className="font-bold text-red-655">- ₹{totals.discount.toFixed(2)}</span>
+              <span className="font-bold text-red-655">- ₹{totals.itemDiscount.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-orange-100 bg-orange-50/40 p-3">
+              <label htmlFor="overall-pharmacy-discount" className="font-bold text-gray-700">Overall Discount</label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="overall-pharmacy-discount"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={discountPercent}
+                  onChange={e => setDiscountPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                  className="input w-20 py-1.5 text-right text-xs"
+                  aria-label="Overall discount percentage"
+                />
+                <span className="text-xs font-bold text-gray-500">%</span>
+                <span className="min-w-16 text-right font-bold text-red-600">-₹{totals.overallDiscount.toFixed(2)}</span>
+              </div>
             </div>
             {gstMode !== 'none' && (
               <div className="flex justify-between items-center text-gray-550 font-semibold">
