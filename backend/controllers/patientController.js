@@ -956,7 +956,41 @@ const getPatients = async (req, res) => {
     }
 
     if (req.query.page || req.query.limit) {
-      const currentPage = Math.max(1, parseInt(page) || 1);
+      if (serviceCategory && String(serviceCategory).trim()) {
+      const catTerm = String(serviceCategory).trim();
+      const catRegex = { $regex: `^${catTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+      const LabBill = require('../models/LabBill');
+      const matchingCatBills = await LabBill.find(tenantQuery(req, {
+        status: { $ne: 'Cancelled' },
+        'items.category': catRegex
+      })).select('billNo labId patientId').lean();
+
+      const catBillNos = matchingCatBills.flatMap(b => [b.billNo, b.labId].filter(Boolean));
+      const catPatientIds = matchingCatBills.map(b => b.patientId).filter(Boolean);
+      const catOr = [];
+      if (catBillNos.length > 0) catOr.push({ billNumber: { $in: catBillNos } });
+      if (catPatientIds.length > 0) catOr.push({ patientId: { $in: catPatientIds } });
+      if (catOr.length === 0) {
+        return res.status(200).json({
+          registrations: [],
+          totalRecords: 0,
+          totalPages: 1,
+          currentPage: 1,
+          stats: { totalToday: 0, totalMonth: 0, totalFiltered: 0 }
+        });
+      }
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }],
+        $or_cat: undefined
+      });
+      // Replace dummy $or_cat cleanly:
+      query.$and.pop();
+      query.$and.push({ $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }] });
+      query.$and.push({ $or: catOr });
+    }
+
+    const currentPage = Math.max(1, parseInt(page) || 1);
       const limitVal = Math.max(1, parseInt(limit) || 20);
       const totalRecords = result.length;
       const totalPages = Math.ceil(totalRecords / limitVal) || 1;
@@ -1092,7 +1126,7 @@ const getPatientVisits = async (req, res) => {
 // @access  Private
 const getRegistrations = async (req, res) => {
   try {
-    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, creditFilter, page = 1, limit = 20 } = req.query;
+    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, serviceCategory, referralSource, creditFilter, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
     const formatLocalYmd = (dt) => {
@@ -1277,6 +1311,40 @@ const getRegistrations = async (req, res) => {
       Visit.countDocuments({ ...query, revisitType: 'Revisit Billed' })
     ]);
 
+    if (serviceCategory && String(serviceCategory).trim()) {
+      const catTerm = String(serviceCategory).trim();
+      const catRegex = { $regex: `^${catTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+      const LabBill = require('../models/LabBill');
+      const matchingCatBills = await LabBill.find(tenantQuery(req, {
+        status: { $ne: 'Cancelled' },
+        'items.category': catRegex
+      })).select('billNo labId patientId').lean();
+
+      const catBillNos = matchingCatBills.flatMap(b => [b.billNo, b.labId].filter(Boolean));
+      const catPatientIds = matchingCatBills.map(b => b.patientId).filter(Boolean);
+      const catOr = [];
+      if (catBillNos.length > 0) catOr.push({ billNumber: { $in: catBillNos } });
+      if (catPatientIds.length > 0) catOr.push({ patientId: { $in: catPatientIds } });
+      if (catOr.length === 0) {
+        return res.status(200).json({
+          registrations: [],
+          totalRecords: 0,
+          totalPages: 1,
+          currentPage: 1,
+          stats: { totalToday: 0, totalMonth: 0, totalFiltered: 0 }
+        });
+      }
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }],
+        $or_cat: undefined
+      });
+      // Replace dummy $or_cat cleanly:
+      query.$and.pop();
+      query.$and.push({ $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }] });
+      query.$and.push({ $or: catOr });
+    }
+
     const currentPage = Math.max(1, parseInt(page) || 1);
     const limitVal = Math.max(1, parseInt(limit) || 20);
     const skip = (currentPage - 1) * limitVal;
@@ -1453,6 +1521,9 @@ const getRegistrations = async (req, res) => {
                 amount: Number(item.finalPrice ?? item.totalAmount ?? item.basePrice ?? item.price ?? item.amount ?? item.total ?? 0)
               };
             });
+            const labCategories = Array.from(new Set(
+              rawItems.map(it => (typeof it === 'object' && it?.category ? String(it.category).trim().toUpperCase() : '')).filter(Boolean)
+            ));
             labBillLookup[vKey] = {
               netFee: amt,
               grossFee: gross,
@@ -1465,6 +1536,7 @@ const getRegistrations = async (req, res) => {
               billNumber: resolvedBillNo,
               paymentMode: (resolvedPaid <= 0 && resolvedDue > 0) ? 'Credit' : (foundBill.paymentMode || null),
               investigations,
+              labCategories,
               billDetails: {
                 billNo: resolvedBillNo,
                 labBillId: matchedLb?._id || null,
@@ -1591,6 +1663,7 @@ const getRegistrations = async (req, res) => {
           ? 'Laboratory'
           : (v.department || (v.visitType === 'Emergency' ? 'Emergency' : 'General')),
         investigations: isLab ? (labInfo?.investigations || []) : [],
+        labCategories: isLab ? (labInfo?.labCategories || []) : [],
         labBillData: isLab ? (labInfo?.billDetails || null) : null,
         appointmentDate: v.appointmentDate,
         slot: v.slot,
@@ -2438,6 +2511,40 @@ const getFollowUpPatients = async (req, res) => {
     }
 
     result.sort((a, b) => new Date(a.followUpDate) - new Date(b.followUpDate));
+
+    if (serviceCategory && String(serviceCategory).trim()) {
+      const catTerm = String(serviceCategory).trim();
+      const catRegex = { $regex: `^${catTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+      const LabBill = require('../models/LabBill');
+      const matchingCatBills = await LabBill.find(tenantQuery(req, {
+        status: { $ne: 'Cancelled' },
+        'items.category': catRegex
+      })).select('billNo labId patientId').lean();
+
+      const catBillNos = matchingCatBills.flatMap(b => [b.billNo, b.labId].filter(Boolean));
+      const catPatientIds = matchingCatBills.map(b => b.patientId).filter(Boolean);
+      const catOr = [];
+      if (catBillNos.length > 0) catOr.push({ billNumber: { $in: catBillNos } });
+      if (catPatientIds.length > 0) catOr.push({ patientId: { $in: catPatientIds } });
+      if (catOr.length === 0) {
+        return res.status(200).json({
+          registrations: [],
+          totalRecords: 0,
+          totalPages: 1,
+          currentPage: 1,
+          stats: { totalToday: 0, totalMonth: 0, totalFiltered: 0 }
+        });
+      }
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }],
+        $or_cat: undefined
+      });
+      // Replace dummy $or_cat cleanly:
+      query.$and.pop();
+      query.$and.push({ $or: [{ visitType: 'Lab' }, { slot: 'Lab Walk-in' }, { department: { $regex: /lab/i } }] });
+      query.$and.push({ $or: catOr });
+    }
 
     const currentPage = Math.max(1, parseInt(page) || 1);
     const limitVal = Math.max(1, parseInt(limit) || 20);

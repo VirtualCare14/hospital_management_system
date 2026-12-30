@@ -1790,6 +1790,38 @@ const saveTest = async (req, res) => {
     return res.status(409).json({ message: 'Test already exists in this category' });
   }
 
+  const sanitizeParameters = (params) => {
+    if (!Array.isArray(params)) return [];
+    return params
+      .filter((p) => p && typeof p === 'object' && String(p.name || '').trim())
+      .map((p) => {
+        const rawOpts = Array.isArray(p.valueOptions) ? p.valueOptions : [];
+        const normalizedOpts = rawOpts
+          .map((opt) => {
+            if (typeof opt === 'string' || typeof opt === 'number') {
+              const v = String(opt).trim();
+              return v ? { value: v, isAbnormal: false } : null;
+            }
+            if (opt && typeof opt === 'object') {
+              const v = String(opt.value ?? opt.label ?? opt.name ?? '').trim();
+              return v ? { value: v, isAbnormal: Boolean(opt.isAbnormal) } : null;
+            }
+            return null;
+          })
+          .filter(Boolean);
+        const cleaned = {
+          ...p,
+          name: String(p.name).trim(),
+          valueOptions: normalizedOpts,
+          referenceRules: Array.isArray(p.referenceRules) ? p.referenceRules : []
+        };
+        if (cleaned._id && !mongoose.Types.ObjectId.isValid(String(cleaned._id))) {
+          delete cleaned._id;
+        }
+        return cleaned;
+      });
+  };
+
   await ensureCategory(req, category);
   const billing = calculateBilling({ basePrice: body.basePrice, taxPercentage: body.taxPercentage });
   const payload = {
@@ -1811,7 +1843,7 @@ const saveTest = async (req, res) => {
     revenueShare: body.revenueShare !== undefined ? Number(body.revenueShare) : 0,
     forGender: body.forGender || 'Both',
     isManualTotal: false,
-    parameters: body.parameters || [],
+    parameters: sanitizeParameters(body.parameters),
     signatoryId: body.signatoryId || null,
     status: body.status || 'Active'
   };
