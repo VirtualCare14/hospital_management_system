@@ -1927,9 +1927,9 @@ const updatePatientDiscount = async (req, res) => {
 // @access  Private
 const lookupPatient = async (req, res) => {
   try {
-    const { aadhaar, mobile, search, pid, patientName } = req.query;
+    const { aadhaar, mobile, search, pid, uhid, patientName } = req.query;
     const term = (search || '').trim();
-    const cleanPid = (pid || '').trim();
+    const cleanPid = (pid || uhid || '').trim();
     if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3) && (!cleanPid || cleanPid.length < 2)) {
       return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, PID, or Search term is required' });
     }

@@ -245,12 +245,14 @@ const reviewRequest = async (req, res) => {
       const reviewItem = items.find(i => i.itemName.toLowerCase() === origItem.itemName.toLowerCase());
       
       const isRejected = !reviewItem || reviewItem.isRejected || reviewItem.isAvailable === false;
-      
+      const altName = reviewItem?.alternateItemName ? String(reviewItem.alternateItemName).trim() : '';
+
       if (isRejected) {
         origItem.rejectedQty = origItem.requestedQty;
         origItem.approvedQty = 0;
         origItem.pendingQty = 0;
         origItem.isAvailable = reviewItem ? reviewItem.isAvailable : false;
+        origItem.alternateItemName = origItem.isAvailable === false ? altName : '';
       } else {
         allRejected = false;
         const appQty = parseInt(reviewItem.approvedQty) || 0;
@@ -259,6 +261,7 @@ const reviewRequest = async (req, res) => {
         origItem.rejectedQty = 0;
         origItem.pendingQty = Math.max(0, origItem.requestedQty - appQty);
         origItem.isAvailable = true;
+        origItem.alternateItemName = '';
         if (origItem.isCustom) {
           origItem.unitPrice = parseFloat(reviewItem.unitPrice) || 0;
           origItem.gst = parseFloat(reviewItem.gst) || 0;

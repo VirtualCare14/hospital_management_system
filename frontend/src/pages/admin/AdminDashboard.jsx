@@ -469,7 +469,8 @@ const AdminDashboard = () => {
         lab: 'Lab Collection Only',
         opd: 'OPD Collection Only',
         pharmacy: 'Pharmacy Billing Only',
-        billing: 'IPD / General Billing Only'
+        billing: 'IPD / General Billing Only',
+        credit: 'Credit Bill Collection Only'
       };
       const userObj = (() => {
         try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -1768,6 +1769,7 @@ const AdminDashboard = () => {
                       <option value="opd">OPD Collection Only</option>
                       <option value="pharmacy">Pharmacy Billing Only</option>
                       <option value="billing">IPD / General Billing Only</option>
+                      <option value="credit">Credit Bill Collection Only</option>
                     </select>
                   </div>
 
