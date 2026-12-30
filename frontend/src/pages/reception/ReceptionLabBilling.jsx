@@ -483,6 +483,12 @@ export default function ReceptionLabBilling() {
       }));
 
       setMatchedIpdNumber(foundAdm.ipdNumber || '');
+      setPaymentData((prev) => ({
+        ...prev,
+        paymentMode: 'Credit',
+        amountReceived: '0',
+        isManualAmountReceived: false
+      }));
       const docName = foundAdm.doctorInCharge?.doctorName || foundAdm.doctorInCharge?.username;
       if (docName) {
         setCaseData((prev) => ({
@@ -1104,10 +1110,10 @@ export default function ReceptionLabBilling() {
     if (!paymentData.isManualAmountReceived) {
       setPaymentData(prev => ({
         ...prev,
-        amountReceived: String(netTotal)
+        amountReceived: prev.paymentMode === 'Credit' ? '0' : String(netTotal)
       }));
     }
-  }, [netTotal, paymentData.isManualAmountReceived]);
+  }, [netTotal, paymentData.isManualAmountReceived, paymentData.paymentMode]);
 
   const amountReceivedNum = paymentData.amountReceived !== undefined && paymentData.amountReceived !== ''
     ? Number(paymentData.amountReceived)
@@ -1196,7 +1202,8 @@ export default function ReceptionLabBilling() {
         paymentMode: paymentData.paymentMode,
         discountPercent: effectiveDiscountPercent,
         discountAmount: Number(discountAmount.toFixed(2)),
-        amountReceived: Number(amountReceivedNum) || 0
+        amountReceived: Number(amountReceivedNum) || 0,
+        isIpd: Boolean(matchedIpdNumber)
       };
 
       const response = await client.post('/lab/requests/direct', billPayload);
@@ -2479,11 +2486,19 @@ export default function ReceptionLabBilling() {
               <div>
                 <label className="lab-label">Payment Mode</label>
                 <div className="grid grid-cols-3 gap-2">
-                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Bank Transfer'].map((mode) => (
+                  {['Cash', 'UPI', 'Credit Card', 'Debit Card', 'Bank Transfer', 'Credit'].map((mode) => (
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => setPaymentData({ ...paymentData, paymentMode: mode })}
+                      onClick={() => setPaymentData((prev) => ({
+                        ...prev,
+                        paymentMode: mode,
+                        ...(mode === 'Credit'
+                          ? { amountReceived: '0', isManualAmountReceived: false }
+                          : prev.paymentMode === 'Credit'
+                            ? { amountReceived: String(netTotal), isManualAmountReceived: false }
+                            : {})
+                      }))}
                       className={`
                         h-9 rounded-lg border text-xs font-medium transition-colors cursor-pointer
                         ${paymentData.paymentMode === mode
@@ -2492,7 +2507,7 @@ export default function ReceptionLabBilling() {
                         }
                       `}
                     >
-                      {mode}
+                      {mode === 'Credit' ? 'Credit (IPD)' : mode}
                     </button>
                   ))}
                 </div>

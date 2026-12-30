@@ -2925,8 +2925,8 @@ const BillingPage = () => {
                             </div>
                             {advanceReceived > 0 && (
                               <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-emerald-200/60">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[10px] text-emerald-700">Available: ₹{advanceReceived.toFixed(2)}</span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[10px] text-emerald-700 font-semibold">Available: ₹{advanceReceived.toFixed(2)}</span>
                                   <button
                                     type="button"
                                     onClick={() => handleOpenLatestAdvanceReceipt(selectedPatient)}
@@ -2935,6 +2935,16 @@ const BillingPage = () => {
                                   >
                                     (View Receipt)
                                   </button>
+                                  {advanceApplied < maxAllowedAdjustment && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setAdvanceToAdjust(maxAllowedAdjustment)}
+                                      className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                                      title="Apply available advance to this bill"
+                                    >
+                                      Apply ₹{maxAllowedAdjustment.toFixed(0)}
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="relative w-28">
                                   <span className="absolute left-2 top-1 text-gray-400 text-[10px] font-bold">₹</span>
@@ -3182,7 +3192,11 @@ const BillingPage = () => {
                                     setPaymentMode(fullBill.paymentMode || 'Cash');
                                     setTransactionRef(fullBill.transactionRef || '');
                                     setCustomPaidAmount(String(fullBill.amountPaid ?? 0));
-                                    setAdvanceToAdjust(Number(fullBill.advanceAdjusted || 0));
+                                    setAdvanceToAdjust(
+                                      Number(fullBill.advanceAdjusted || 0) > 0
+                                        ? Number(fullBill.advanceAdjusted)
+                                        : Number(totalAdvanceAvailable || 0)
+                                    );
                                     const mixed = Array.isArray(fullBill.mixedPayments) ? fullBill.mixedPayments : [];
                                     setCashSplit(mixed.find(m => m.method === 'Cash')?.amount || 0);
                                     setUpiSplit(mixed.find(m => m.method === 'UPI')?.amount || 0);

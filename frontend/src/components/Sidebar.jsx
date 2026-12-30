@@ -121,6 +121,7 @@ const Sidebar = () => {
     { to: '/reception/abha', label: 'ABHA Services', icon: Fingerprint },
     { to: '/reception/print-prescription', label: 'Print Prescription', icon: Printer },
     { to: '/reception/admit-patient', label: 'Admit Patient', icon: Bed },
+    { to: '/reception/advance-payment', label: 'IPD Advance Payment', icon: BadgeIndianRupee },
   ];
 
   const doctorLinks = [

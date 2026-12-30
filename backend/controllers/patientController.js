@@ -1092,7 +1092,7 @@ const getPatientVisits = async (req, res) => {
 // @access  Private
 const getRegistrations = async (req, res) => {
   try {
-    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, page = 1, limit = 20 } = req.query;
+    const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, referralSource, creditFilter, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
     const formatLocalYmd = (dt) => {
@@ -1138,6 +1138,15 @@ const getRegistrations = async (req, res) => {
     if (uhid) query.uhid = { $regex: uhid.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (registrationNumber) query.registrationNumber = { $regex: registrationNumber.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (department) query.department = department;
+    if (creditFilter === 'credit') {
+      query.paymentStatus = 'Not Paid';
+    } else if (creditFilter === 'partial') {
+      query.paymentStatus = 'Partial';
+    } else if (creditFilter === 'settled') {
+      query.paymentStatus = 'Paid';
+    } else if (creditFilter === 'collections') {
+      query.paymentStatus = { $in: ['Paid', 'Partial'] };
+    }
     if (visitType) {
       const vt = visitType.trim().toLowerCase();
       if (vt === 'lab') {
@@ -1413,6 +1422,19 @@ const getRegistrations = async (req, res) => {
             const amt = foundBill.grandTotal !== undefined ? foundBill.grandTotal : (foundBill.totalAmount !== undefined ? foundBill.totalAmount : (foundBill.amountPaid || 0));
             const gross = foundBill.subtotal !== undefined ? foundBill.subtotal : (foundBill.baseAmount || amt);
             const resolvedBillNo = foundBill.billNo || foundBill.invoiceNo || foundBill.labId || null;
+            const matchedLb = matchedLabBills.find(lb =>
+              lb._id.toString() === foundBill._id?.toString() ||
+              (resolvedBillNo && (lb.billNo === resolvedBillNo || lb.labId === resolvedBillNo))
+            );
+            const resolvedPaid = Number(
+              matchedLb?.paidAmount ?? foundBill.paidAmount ?? foundBill.amountPaid ?? (v.paidAmount !== undefined ? v.paidAmount : 0)
+            ) || 0;
+            const resolvedDue = Number(
+              matchedLb?.dueAmount !== undefined
+                ? matchedLb.dueAmount
+                : (foundBill.dueAmount !== undefined ? foundBill.dueAmount : Math.max(0, Number(amt || 0) - resolvedPaid))
+            ) || 0;
+            const resolvedPayStatus = resolvedDue <= 0 ? 'Paid' : (resolvedPaid > 0 ? 'Partial' : 'Unpaid');
             const rawItems = Array.isArray(foundBill.testDetails) && foundBill.testDetails.length > 0
               ? foundBill.testDetails
               : (Array.isArray(foundBill.tests) && foundBill.tests.length > 0
@@ -1434,18 +1456,26 @@ const getRegistrations = async (req, res) => {
             labBillLookup[vKey] = {
               netFee: amt,
               grossFee: gross,
+              paidAmount: resolvedPaid,
+              dueAmount: resolvedDue,
+              paymentStatus: resolvedPayStatus,
+              labBillId: matchedLb?._id || null,
+              isIpd: Boolean(matchedLb?.isIpd),
+              ipdNumber: matchedLb?.ipdNumber || '',
               billNumber: resolvedBillNo,
-              paymentMode: foundBill.paymentMode || null,
+              paymentMode: (resolvedPaid <= 0 && resolvedDue > 0) ? 'Credit' : (foundBill.paymentMode || null),
               investigations,
               billDetails: {
                 billNo: resolvedBillNo,
+                labBillId: matchedLb?._id || null,
                 tests: itemizedTests,
                 totalAmount: Number(amt) || 0,
                 grossAmount: Number(gross) || 0,
                 discountAmount: Number(foundBill.discountAmount ?? foundBill.discount ?? 0),
-                amountPaid: Number(foundBill.amountPaid ?? amt ?? 0),
-                balanceDue: Number(foundBill.dueAmount ?? 0),
-                paymentMode: foundBill.paymentMode || 'Cash',
+                amountPaid: resolvedPaid,
+                balanceDue: resolvedDue,
+                paymentStatus: resolvedPayStatus,
+                paymentMode: (resolvedPaid <= 0 && resolvedDue > 0) ? 'Credit' : (foundBill.paymentMode || 'Cash'),
                 referredBy: foundBill.referredBy || v.doctorName || 'Self',
                 receivedBy: foundBill.receivedByName || foundBill.createdByName || '',
                 billDate: foundBill.createdAt || foundBill.billDate || v.registrationDate
@@ -1519,9 +1549,29 @@ const getRegistrations = async (req, res) => {
         if (grossFee <= 0) grossFee = labInfo.grossFee;
       }
 
-      const paymentModeVal = (isLab && labInfo?.paymentMode && (!v.paymentMode || v.paymentMode === 'Pending'))
-        ? labInfo.paymentMode
-        : (v.paymentMode || 'Cash');
+      const resolvedPaidAmount = isLab && labInfo
+        ? labInfo.paidAmount
+        : (v.paymentStatus === 'Paid'
+            ? netFee
+            : v.paymentStatus === 'Partial'
+              ? Number(v.paidAmount || 0)
+              : 0);
+      const resolvedBillDueAmount = isLab && labInfo
+        ? labInfo.dueAmount
+        : (v.paymentStatus === 'Not Paid'
+            ? netFee
+            : v.paymentStatus === 'Partial'
+              ? Math.max(0, netFee - resolvedPaidAmount)
+              : 0);
+      const resolvedBillPayStatus = (v.isRefunded || v.paymentStatus === 'Refunded')
+        ? 'Refunded'
+        : (resolvedBillDueAmount <= 0 ? 'Paid' : (resolvedPaidAmount > 0 ? 'Partial' : 'Unpaid'));
+
+      const paymentModeVal = (resolvedPaidAmount <= 0 && resolvedBillDueAmount > 0)
+        ? 'Credit'
+        : ((isLab && labInfo?.paymentMode && (!v.paymentMode || v.paymentMode === 'Pending' || v.paymentMode === 'Credit'))
+            ? labInfo.paymentMode
+            : (v.paymentMode || 'Cash'));
 
       const billNoVal = v.billNumber || (isLab && labInfo?.billNumber) || null;
 
@@ -1565,6 +1615,12 @@ const getRegistrations = async (req, res) => {
         discountAmount: discountAmount,
         netOpdFee: netFee,
         labFee: netFee,
+        paidAmount: resolvedPaidAmount,
+        billDueAmount: resolvedBillDueAmount,
+        billPaymentStatus: resolvedBillPayStatus,
+        labBillId: isLab ? (labInfo?.labBillId || null) : null,
+        isIpdLab: isLab ? Boolean(labInfo?.isIpd) : false,
+        ipdNumber: isLab ? (labInfo?.ipdNumber || '') : '',
         paymentStatus: v.paymentStatus || 'Paid',
         paymentMode: paymentModeVal,
         splitPayments: v.splitPayments || null,
@@ -2605,6 +2661,150 @@ const refundPatientRegistration = async (req, res) => {
   }
 };
 
+// @desc    Get Daily Cash Closing summary (actual received money only; unpaid credit excluded)
+// @route   GET /api/patients/daily-cash-closing
+// @access  Private
+const getDailyCashClosing = async (req, res) => {
+  try {
+    const AdvancePayment = require('../models/AdvancePayment');
+    const LabBill = require('../models/LabBill');
+
+    const dateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
+      ? req.query.date
+      : new Date().toLocaleDateString('sv-SE');
+    const [yy, mm, dd] = dateStr.split('-').map(Number);
+    const startOfDay = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
+    const endOfDay = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+
+    const baseTenant = tenantQuery(req);
+
+    const [opdVisits, advances, labBills] = await Promise.all([
+      Visit.find({
+        ...baseTenant,
+        visitType: { $ne: 'Lab' },
+        registrationDate: { $gte: startOfDay, $lte: endOfDay }
+      }).lean(),
+      AdvancePayment.find({
+        ...baseTenant,
+        $or: [
+          { date: dateStr },
+          { createdAt: { $gte: startOfDay, $lte: endOfDay } }
+        ]
+      }).lean(),
+      LabBill.find({
+        ...baseTenant,
+        status: { $ne: 'Cancelled' },
+        $or: [
+          { createdAt: { $gte: startOfDay, $lte: endOfDay } },
+          { 'payments.date': { $gte: startOfDay, $lte: endOfDay } }
+        ]
+      }).lean()
+    ]);
+
+    const classify = (mode) => {
+      const m = String(mode || '').toLowerCase();
+      if (m.includes('upi')) return 'upi';
+      if (m.includes('cash')) return 'cash';
+      return 'other';
+    };
+
+    const makeBucket = () => ({ cash: 0, upi: 0, other: 0, total: 0 });
+    const opd = makeBucket();
+    const advance = makeBucket();
+    const lab = makeBucket();
+
+    const addToBucket = (bucket, mode, amt) => {
+      const val = Number(amt || 0);
+      if (val <= 0) return;
+      const key = classify(mode);
+      bucket[key] += val;
+      bucket.total += val;
+    };
+
+    opdVisits.forEach((v) => {
+      if (v.slot === 'Lab Walk-in' || (v.department && v.department.toLowerCase().includes('lab'))) return;
+      let netPaid = 0;
+      if (v.paymentStatus === 'Paid') {
+        netPaid = Number(v.netOpdFee || 0);
+      } else if (v.paymentStatus === 'Partial') {
+        netPaid = Number(v.paidAmount || 0);
+      } else if (v.paymentStatus === 'Refunded' || v.isRefunded) {
+        const paidFee = Number(v.netOpdFee || 0);
+        const refAmt = v.refundAmount !== undefined && v.refundAmount !== null ? Number(v.refundAmount) : paidFee;
+        netPaid = Math.max(0, paidFee - refAmt);
+      }
+      if (netPaid <= 0) return;
+
+      if (v.splitPayments && (Number(v.splitPayments.cash || 0) > 0 || Number(v.splitPayments.upi || 0) > 0)) {
+        addToBucket(opd, 'Cash', v.splitPayments.cash);
+        addToBucket(opd, 'UPI', v.splitPayments.upi);
+      } else {
+        addToBucket(opd, v.paymentMode || 'Cash', netPaid);
+      }
+    });
+
+    advances.forEach((adv) => {
+      addToBucket(advance, adv.paymentMode || 'Cash', adv.amount);
+    });
+
+    let creditPendingTotal = 0;
+    let creditBillsCount = 0;
+
+    labBills.forEach((lb) => {
+      const createdInDay = lb.createdAt && new Date(lb.createdAt) >= startOfDay && new Date(lb.createdAt) <= endOfDay;
+      if (createdInDay && Number(lb.dueAmount || 0) > 0) {
+        creditPendingTotal += Number(lb.dueAmount || 0);
+        creditBillsCount += 1;
+      }
+
+      if (Array.isArray(lb.payments) && lb.payments.length > 0) {
+        lb.payments.forEach((p) => {
+          const pDate = p.date ? new Date(p.date) : new Date(lb.createdAt);
+          if (pDate >= startOfDay && pDate <= endOfDay) {
+            addToBucket(lab, p.paymentMethod || 'Cash', p.amount);
+          }
+        });
+      } else if (createdInDay && Number(lb.paidAmount || 0) > 0) {
+        addToBucket(lab, 'Cash', lb.paidAmount);
+      }
+    });
+
+    const roundBucket = (b) => ({
+      cash: Number(b.cash.toFixed(2)),
+      upi: Number(b.upi.toFixed(2)),
+      other: Number(b.other.toFixed(2)),
+      total: Number(b.total.toFixed(2))
+    });
+
+    const rOpd = roundBucket(opd);
+    const rAdv = roundBucket(advance);
+    const rLab = roundBucket(lab);
+
+    const byMode = {
+      cash: Number((rOpd.cash + rAdv.cash + rLab.cash).toFixed(2)),
+      upi: Number((rOpd.upi + rAdv.upi + rLab.upi).toFixed(2)),
+      other: Number((rOpd.other + rAdv.other + rLab.other).toFixed(2))
+    };
+    const actualCollectionTotal = Number((rOpd.total + rAdv.total + rLab.total).toFixed(2));
+
+    res.json({
+      date: dateStr,
+      actualCollectionTotal,
+      creditPendingTotal: Number(creditPendingTotal.toFixed(2)),
+      creditBillsCount,
+      byMode,
+      breakdown: {
+        opd: rOpd,
+        advance: rAdv,
+        lab: rLab
+      }
+    });
+  } catch (error) {
+    console.error('Daily Cash Closing Error:', error);
+    res.status(500).json({ message: error.message || 'Server error calculating daily cash closing' });
+  }
+};
+
 module.exports = {
   createPatient,
   getPatients,
@@ -2624,6 +2824,7 @@ module.exports = {
   getPatientAbdmCareContexts,
   triggerPatientAbdmLink,
   refundPatientRegistration,
+  getDailyCashClosing,
   resolveHospitalId
 };
 

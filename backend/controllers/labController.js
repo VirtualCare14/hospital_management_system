@@ -2800,6 +2800,14 @@ const createDirectLabRequest = async (req, res) => {
       await labReq.save();
     }
 
+    // Detect if patient is currently admitted in IPD
+    const IpdAdmission = require('../models/IpdAdmission');
+    const activeAdmission = await IpdAdmission.findOne({
+      ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {}),
+      ...(req.body.ipdAdmissionId ? { _id: req.body.ipdAdmissionId } : { patientId: patient._id, status: 'Admitted' })
+    }).select('_id ipdNumber status').lean();
+    const isIpdPatient = Boolean(req.body.isIpd || req.body.ipdAdmissionId || activeAdmission);
+
     // Map Payment Mode string to schema enum
     let mappedPaymentMethod = 'Cash';
     if (paymentMode === 'Card') mappedPaymentMethod = 'Credit Card';
@@ -2816,8 +2824,15 @@ const createDirectLabRequest = async (req, res) => {
       : (Number(discountPercent) || 0);
     const discountAmount = explicitDiscAmt !== null ? explicitDiscAmt : (baseTotal * discPct) / 100;
     const netTotal = Math.max(0, baseTotal - discountAmount);
-    const paid = Number(amountReceived) || 0;
-    const due = Math.max(0, netTotal - paid);
+
+    // Default IPD lab bills to Credit (Unpaid, paid = 0) unless an explicit amountReceived > 0 is provided
+    const hasExplicitReceived = amountReceived !== undefined && amountReceived !== null && amountReceived !== '';
+    let paid = hasExplicitReceived ? Math.max(0, Number(amountReceived) || 0) : (isIpdPatient ? 0 : netTotal);
+    if (paymentMode === 'Credit' && !hasExplicitReceived) {
+      paid = 0;
+    }
+    paid = Math.min(netTotal, paid);
+    const due = Math.max(0, Number((netTotal - paid).toFixed(2)));
     const paymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
 
     let bill;
@@ -2837,6 +2852,9 @@ const createDirectLabRequest = async (req, res) => {
         paidAmount: paid,
         dueAmount: due,
         paymentStatus,
+        isIpd: isIpdPatient,
+        admissionId: activeAdmission?._id || req.body.ipdAdmissionId || null,
+        ipdNumber: activeAdmission?.ipdNumber || req.body.ipdNumber || '',
         payments: paid > 0 ? [{
           amount: paid,
           paymentMethod: mappedPaymentMethod,
@@ -2888,7 +2906,7 @@ const createDirectLabRequest = async (req, res) => {
             discountPercentage: discPct,
             discountAmount: discountAmount,
             grandTotal: netTotal,
-            paymentMode: mappedPaymentMethod || 'Cash',
+            paymentMode: (paid <= 0 && due > 0) ? 'Credit' : (mappedPaymentMethod || 'Cash'),
             remarks: remarks || `Lab Invoice for ${labReq.labId}`,
             amountPaid: paid,
             dueAmount: due,
@@ -2950,9 +2968,12 @@ const createDirectLabRequest = async (req, res) => {
         ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {})
       });
 
-      const visitPaymentMode = ['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Split', 'Mixed Payment'].includes(mappedPaymentMethod)
-        ? mappedPaymentMethod
-        : 'Cash';
+      const visitPaymentMode = (paid <= 0 && due > 0)
+        ? 'Credit'
+        : (['Cash', 'UPI', 'Card', 'Credit Card', 'Debit Card', 'Net Banking', 'Split', 'Mixed Payment'].includes(mappedPaymentMethod)
+            ? mappedPaymentMethod
+            : 'Cash');
+      const visitPaymentStatus = due <= 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Not Paid');
 
       const labFee = typeof netTotal === 'number' && !isNaN(netTotal) ? netTotal : (baseTotal || 0);
       const labGross = typeof baseTotal === 'number' && !isNaN(baseTotal) ? baseTotal : labFee;
@@ -2974,7 +2995,9 @@ const createDirectLabRequest = async (req, res) => {
         existingPendingLabVisit.discountType = labDiscount > 0 ? (discPct > 0 ? 'percent' : 'amount') : 'none';
         existingPendingLabVisit.discountValue = labDiscount > 0 ? (discPct > 0 ? discPct : labDiscount) : 0;
         existingPendingLabVisit.netOpdFee = labFee;
-        existingPendingLabVisit.paymentStatus = due <= 0 ? 'Paid' : 'Not Paid';
+        existingPendingLabVisit.paidAmount = paid;
+        existingPendingLabVisit.dueAmount = due;
+        existingPendingLabVisit.paymentStatus = visitPaymentStatus;
         existingPendingLabVisit.paymentMode = visitPaymentMode;
         existingPendingLabVisit.billNumber = labBillNumber;
         await existingPendingLabVisit.save();
@@ -3004,7 +3027,9 @@ const createDirectLabRequest = async (req, res) => {
           discountType: labDiscount > 0 ? (discPct > 0 ? 'percent' : 'amount') : 'none',
           discountValue: labDiscount > 0 ? (discPct > 0 ? discPct : labDiscount) : 0,
           netOpdFee: labFee,
-          paymentStatus: due <= 0 ? 'Paid' : 'Not Paid',
+          paidAmount: paid,
+          dueAmount: due,
+          paymentStatus: visitPaymentStatus,
           paymentMode: visitPaymentMode,
           billNumber: labBillNumber
         });
@@ -3149,6 +3174,49 @@ const receivePayment = async (req, res) => {
 
     bill.updatedBy = req.user._id;
     await bill.save();
+
+    // Sync payment to Billing invoice & Reception Visit record
+    try {
+      const billNos = [bill.billNo, bill.labId].filter(Boolean);
+      const syncedBilling = await Billing.findOne(tenantQuery(req, {
+        $or: [{ billNo: { $in: billNos } }, { invoiceNo: { $in: billNos } }],
+        billType: 'Lab'
+      }));
+      if (syncedBilling) {
+        const dueBefore = Number(syncedBilling.dueAmount || bill.totalAmount || 0);
+        syncedBilling.amountPaid = bill.paidAmount;
+        syncedBilling.dueAmount = bill.dueAmount;
+        syncedBilling.paymentStatus = bill.dueAmount <= 0 ? 'Paid' : (bill.paidAmount > 0 ? 'Partially Paid' : 'Unpaid');
+        syncedBilling.paymentMode = paymentMethod;
+        syncedBilling.payments.push({
+          paymentNo: `PMT-${(syncedBilling.payments?.length || 0) + 1}`,
+          amount: receiveAmt,
+          paymentMode: paymentMethod,
+          paidAt: now,
+          receivedBy: req.user._id,
+          receivedByName: req.user.doctorName || req.user.username || 'Staff',
+          dueBeforePayment: dueBefore,
+          dueAfterPayment: bill.dueAmount,
+          remarks: remarks || 'Credit collection'
+        });
+        syncedBilling.updatedBy = req.user._id;
+        await syncedBilling.save();
+      }
+
+      const syncedVisit = await Visit.findOne(tenantQuery(req, {
+        billNumber: { $in: billNos },
+        visitType: 'Lab'
+      }));
+      if (syncedVisit) {
+        syncedVisit.paidAmount = bill.paidAmount;
+        syncedVisit.dueAmount = bill.dueAmount;
+        syncedVisit.paymentStatus = bill.dueAmount <= 0 ? 'Paid' : (bill.paidAmount > 0 ? 'Partial' : 'Not Paid');
+        syncedVisit.paymentMode = paymentMethod;
+        await syncedVisit.save();
+      }
+    } catch (syncErr) {
+      console.warn('Lab receivePayment sync notice:', syncErr.message);
+    }
 
     const populated = await LabBill.findById(bill._id)
       .populate('patientId', 'uhid patientName mobile gender dob address')
