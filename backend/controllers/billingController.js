@@ -173,8 +173,8 @@ const getEligiblePatients = async (req, res) => {
     const currentPage = Math.max(1, parseInt(page) || 1);
     const limitVal = Math.max(1, parseInt(limit) || 20);
 
-    const startDateObj = fromDate ? new Date(`${fromDate}T00:00:00.000`) : null;
-    const endDateObj = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
+    const startDateObj = fromDate ? new Date(`${fromDate}T00:00:00.000+05:30`) : null;
+    const endDateObj = toDate ? new Date(`${toDate}T23:59:59.999+05:30`) : null;
 
     const tf = tenantFilter(req);
 
@@ -212,7 +212,7 @@ const getEligiblePatients = async (req, res) => {
       ].filter(Boolean));
       candidatePatientIds = Array.from(set);
     } else if (module === 'IPD') {
-      const admissions = await IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean();
+      const admissions = await IpdAdmission.find(tenantFilter(req, { status: { $in: ['Admitted', 'Shifted'] } }), 'patientId').lean();
       candidatePatientIds = [...new Set(admissions.map(a => a.patientId?.toString()).filter(Boolean))];
     } else if (module === 'Lab') {
       const [labs, labBills] = await Promise.all([
@@ -255,7 +255,7 @@ const getEligiblePatients = async (req, res) => {
         LabBill.find(tenantFilter(req, { status: { $ne: 'Cancelled' } }), 'patientId').sort({ createdAt: -1 }).limit(300).lean(),
         IpdOtRecord.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
         SameDayTreatment.find(tenantFilter(req, { isBilled: false }), 'patientId').lean(),
-        IpdAdmission.find(tenantFilter(req, { status: 'Admitted' }), 'patientId').lean(),
+        IpdAdmission.find(tenantFilter(req, { status: { $in: ['Admitted', 'Shifted'] } }), 'patientId').lean(),
         Patient.find(patientFilter, '_id').sort({ createdAt: -1 }).limit(100).lean()
       ]);
 
@@ -274,8 +274,15 @@ const getEligiblePatients = async (req, res) => {
       candidatePatientIds = Array.from(set);
     }
 
-    if (!(search && search.trim()) && candidatePatientIds.length > 0) {
-      patientFilter._id = { $in: candidatePatientIds };
+    if (!(search && search.trim())) {
+      if (module && candidatePatientIds.length === 0) {
+        return req.query.page || req.query.limit
+          ? res.json({ patients: [], page: currentPage, limit: limitVal, totalRecords: 0, totalPages: 1 })
+          : res.json([]);
+      }
+      if (candidatePatientIds.length > 0) {
+        patientFilter._id = { $in: candidatePatientIds };
+      }
     }
 
     // Fetch matching patients (sorted newest first) and deduplicate by UHID
@@ -309,6 +316,11 @@ const getEligiblePatients = async (req, res) => {
         }
 
         if (startDateObj || endDateObj) {
+          const isActiveIpdInRange = Boolean(
+            ipdAdmission &&
+            ['Admitted', 'Shifted'].includes(ipdAdmission.status) &&
+            (!endDateObj || new Date(ipdAdmission.admissionDate || ipdAdmission.createdAt) <= endDateObj)
+          );
           const candidateDates = [
             visit?.registrationDate,
             visit?.createdAt,
@@ -317,7 +329,7 @@ const getEligiblePatients = async (req, res) => {
             otRecord?.createdAt,
             patient.createdAt
           ].filter(Boolean).map(d => new Date(d));
-          const hasActivityInRange = candidateDates.some(d => {
+          const hasActivityInRange = isActiveIpdInRange || candidateDates.some(d => {
             if (Number.isNaN(d.getTime())) return false;
             if (startDateObj && d < startDateObj) return false;
             if (endDateObj && d > endDateObj) return false;
@@ -526,6 +538,7 @@ const checkBillableItems = async (patientId, uhid = null, hospitalId = null) => 
   const admissions = await IpdAdmission.find({ patientId });
   const activeAdmissions = admissions.filter(admission => !billedSourceIds.has(admission._id.toString()));
   if (activeAdmissions.length > 0) {
+    if (!categories.includes('IPD')) categories.push('IPD');
     for (const admission of activeAdmissions) {
       // Bed charges
       if (admission.bedHistory && admission.bedHistory.length > 0) {
