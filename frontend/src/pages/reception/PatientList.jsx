@@ -168,7 +168,10 @@ const PatientList = () => {
   const [collectRemarks, setCollectRemarks] = useState('');
   const [collectingCredit, setCollectingCredit] = useState(false);
   const [closingModalOpen, setClosingModalOpen] = useState(false);
-  const [closingDate, setClosingDate] = useState(() => getTodayStr());
+  const [closingFromDate, setClosingFromDate] = useState(() => getTodayStr());
+  const [closingFromTime, setClosingFromTime] = useState('00:00');
+  const [closingToDate, setClosingToDate] = useState(() => getTodayStr());
+  const [closingToTime, setClosingToTime] = useState('23:59');
   const [closingData, setClosingData] = useState(null);
   const [loadingClosing, setLoadingClosing] = useState(false);
 
@@ -349,10 +352,17 @@ const PatientList = () => {
     }
   };
 
-  const fetchDailyClosing = async (targetDate = closingDate) => {
+  const fetchDailyClosing = async (
+    fDate = closingFromDate,
+    fTime = closingFromTime,
+    tDate = closingToDate,
+    tTime = closingToTime
+  ) => {
     setLoadingClosing(true);
     try {
-      const { data } = await client.get('/patients/daily-cash-closing', { params: { date: targetDate } });
+      const { data } = await client.get('/patients/daily-cash-closing', {
+        params: { fromDate: fDate, fromTime: fTime, toDate: tDate, toTime: tTime }
+      });
       setClosingData(data);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load daily cash closing');
@@ -363,7 +373,7 @@ const PatientList = () => {
 
   const handleOpenDailyClosing = () => {
     setClosingModalOpen(true);
-    fetchDailyClosing(closingDate);
+    fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime);
   };
 
   const handleDeletePatient = async (patientId) => {
@@ -2128,24 +2138,61 @@ const PatientList = () => {
       {/* Daily Cash Closing Modal */}
       {closingModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full border border-orange-100 shadow-2xl space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-3 border-b border-orange-100 pb-3">
+          <div className="bg-white rounded-3xl p-6 max-w-3xl w-full border border-orange-100 shadow-2xl space-y-4">
+            <div className="flex flex-wrap justify-between items-start gap-3 border-b border-orange-100 pb-3">
               <div>
                 <h2 className="font-extrabold text-gray-900 text-lg">Daily Cash Closing Summary</h2>
                 <p className="text-xs text-gray-500">Only actual received money is included in Cash Closing; unpaid credit bills are separated.</p>
               </div>
-              <div className="flex items-center gap-2">
+              <button onClick={() => setClosingModalOpen(false)} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-orange-50/40 p-3 rounded-2xl border border-orange-100">
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Date</label>
                 <input
                   type="date"
-                  className="input py-1.5 px-2.5 text-xs font-bold"
-                  value={closingDate}
-                  onChange={(e) => {
-                    setClosingDate(e.target.value);
-                    fetchDailyClosing(e.target.value);
-                  }}
+                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  value={closingFromDate}
+                  onChange={(e) => setClosingFromDate(e.target.value)}
                 />
-                <button onClick={() => setClosingModalOpen(false)} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg">
-                  <X className="h-5 w-5" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">From Time</label>
+                <input
+                  type="time"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
+                  value={closingFromTime}
+                  onChange={(e) => setClosingFromTime(e.target.value)}
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Date</label>
+                <input
+                  type="date"
+                  className="input py-1.5 px-2.5 text-xs font-bold w-full"
+                  value={closingToDate}
+                  onChange={(e) => setClosingToDate(e.target.value)}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">To Time</label>
+                <input
+                  type="time"
+                  className="input py-1.5 px-2 text-xs font-bold w-full"
+                  value={closingToTime}
+                  onChange={(e) => setClosingToTime(e.target.value)}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => fetchDailyClosing(closingFromDate, closingFromTime, closingToDate, closingToTime)}
+                  className="btn w-full py-2 px-3 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  Apply Filter
                 </button>
               </div>
             </div>
