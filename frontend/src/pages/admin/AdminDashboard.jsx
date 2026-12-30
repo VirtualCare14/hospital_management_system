@@ -469,7 +469,8 @@ const AdminDashboard = () => {
         lab: 'Lab Collection Only',
         opd: 'OPD Collection Only',
         pharmacy: 'Pharmacy Billing Only',
-        billing: 'IPD / General Billing Only'
+        billing: 'IPD / General Billing Only',
+        credit: 'Credit Bill Collection Only'
       };
       const userObj = (() => {
         try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -1768,6 +1769,7 @@ const AdminDashboard = () => {
                       <option value="opd">OPD Collection Only</option>
                       <option value="pharmacy">Pharmacy Billing Only</option>
                       <option value="billing">IPD / General Billing Only</option>
+                      <option value="credit">Credit Bill Collection Only</option>
                     </select>
                   </div>
 
@@ -1869,7 +1871,7 @@ const AdminDashboard = () => {
                           </span>
                         </div>
                       </div>
-                      {(paymentDetails?.ipdCreditBills || []).length === 0 ? (
+                      {(paymentDetailsData?.ipdCreditBills || []).length === 0 ? (
                         <p className="text-xs text-gray-400 italic">No pending IPD credit bills for this period.</p>
                       ) : (
                         <div className="overflow-x-auto max-h-64">
@@ -1885,7 +1887,7 @@ const AdminDashboard = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-red-50">
-                              {(paymentDetails.ipdCreditBills || []).map((cb) => (
+                              {(paymentDetailsData.ipdCreditBills || []).map((cb) => (
                                 <tr key={cb.id} className="hover:bg-red-50/20">
                                   <td className="p-2.5 font-bold text-red-700">{cb.source}</td>
                                   <td className="p-2.5 font-semibold text-gray-800">

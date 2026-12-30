@@ -60,6 +60,11 @@ const requestItemSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  alternateItemName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   receivedQty: {
     type: Number,
     default: 0

@@ -1210,7 +1210,8 @@ const RequestsView = () => {
         batch: item.isCustom ? 'CUSTOM' : '',
         isRejected: false,
         isCustom: item.isCustom || false,
-        isAvailable: true,
+        isAvailable: item.isAvailable !== false,
+        alternateItemName: item.alternateItemName || '',
         unitPrice: '',
         gst: ''
       }));
@@ -1701,7 +1702,7 @@ const RequestsView = () => {
                     </thead>
                     <tbody className="divide-y divide-orange-50">
                       {reviewItems.map((item, idx) => (
-                        <tr key={idx} className={`hover:bg-orange-50/10 ${item.isRejected || item.isAvailable === false ? 'bg-red-50/25 opacity-70' : ''}`}>
+                        <tr key={idx} className={`hover:bg-orange-50/10 ${item.isRejected || item.isAvailable === false ? 'bg-red-50/25' : ''}`}>
                           <td className="p-3 pl-4 font-bold text-gray-800">
                             {item.itemName}
                             {item.isCustom && (
@@ -1714,6 +1715,24 @@ const RequestsView = () => {
                                 ? 'Custom request - Set price details' 
                                 : (batchesMap[item.itemName]?.length ? `${batchesMap[item.itemName].length} batch(es) found` : 'No available stock in inventory')}
                             </span>
+                            {item.isAvailable === false && (
+                              <div className="mt-2">
+                                <label className="block text-[10px] font-bold uppercase text-emerald-700 mb-1">
+                                  Medicine Given by Pharmacy (Instead)
+                                </label>
+                                <input
+                                  type="text"
+                                  className="input py-1.5 px-2.5 text-xs font-semibold border-emerald-300 bg-white focus:border-emerald-500 w-full max-w-xs"
+                                  placeholder="Write medicine name given by pharmacy..."
+                                  value={item.alternateItemName || ''}
+                                  onChange={(e) => {
+                                    const updated = [...reviewItems];
+                                    updated[idx].alternateItemName = e.target.value;
+                                    setReviewItems(updated);
+                                  }}
+                                />
+                              </div>
+                            )}
                           </td>
                           <td className="p-3 font-semibold text-gray-600">{item.requestedQty}</td>
                           <td className="p-3">
@@ -1808,29 +1827,28 @@ const RequestsView = () => {
                                 Reject
                               </label>
 
-                              {item.isCustom && (
-                                <label className="flex items-center gap-1 font-semibold text-[10px] text-red-500 cursor-pointer">
-                                  <input 
-                                    type="checkbox"
-                                    checked={item.isAvailable === false}
-                                    className="rounded border-red-200 text-red-500 focus:ring-red-500 h-4 w-4 cursor-pointer"
-                                    onChange={(e) => {
-                                      const checked = e.target.checked;
-                                      const updated = [...reviewItems];
-                                      updated[idx].isAvailable = !checked;
-                                      if (checked) {
-                                        updated[idx].approvedQty = 0;
-                                        updated[idx].batch = '';
-                                      } else {
-                                        updated[idx].approvedQty = item.requestedQty;
-                                        updated[idx].batch = 'CUSTOM';
-                                      }
-                                      setReviewItems(updated);
-                                    }}
-                                  />
-                                  Not Available
-                                </label>
-                              )}
+                              <label className="flex items-center gap-1 font-semibold text-[10px] text-red-500 cursor-pointer">
+                                <input 
+                                  type="checkbox"
+                                  checked={item.isAvailable === false}
+                                  className="rounded border-red-200 text-red-500 focus:ring-red-500 h-4 w-4 cursor-pointer"
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    const updated = [...reviewItems];
+                                    updated[idx].isAvailable = !checked;
+                                    if (checked) {
+                                      updated[idx].approvedQty = 0;
+                                      updated[idx].batch = '';
+                                    } else {
+                                      updated[idx].approvedQty = item.requestedQty;
+                                      updated[idx].alternateItemName = '';
+                                      if (item.isCustom) updated[idx].batch = 'CUSTOM';
+                                    }
+                                    setReviewItems(updated);
+                                  }}
+                                />
+                                Not Available
+                              </label>
                             </div>
                           </td>
                         </tr>

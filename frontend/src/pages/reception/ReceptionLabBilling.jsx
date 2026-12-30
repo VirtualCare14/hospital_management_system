@@ -421,6 +421,10 @@ export default function ReceptionLabBilling() {
   const [ipdSearchNo, setIpdSearchNo] = useState('');
   const [searchingIpd, setSearchingIpd] = useState(false);
   const [matchedIpdNumber, setMatchedIpdNumber] = useState('');
+  const [ipdLookupError, setIpdLookupError] = useState('');
+  const [uhidSearchNo, setUhidSearchNo] = useState('');
+  const [searchingUhid, setSearchingUhid] = useState(false);
+  const [uhidLookupError, setUhidLookupError] = useState('');
 
   useEffect(() => {
     client.get('/ipd/settings').then(({ data }) => {
@@ -435,17 +439,67 @@ export default function ReceptionLabBilling() {
   const handleIpdLookup = async (overrideIpd) => {
     const query = (typeof overrideIpd === 'string' ? overrideIpd : ipdSearchNo).trim().toLowerCase();
     if (!query) return;
+    setIpdLookupError('');
     setSearchingIpd(true);
     try {
       const { data } = await client.get('/ipd/patients');
       const admissions = Array.isArray(data) ? data : [];
       const foundAdm =
         admissions.find((a) => String(a.ipdNumber || '').trim().toLowerCase() === query) ||
+        admissions.find((a) => String(a.pidNumber || '').trim().toLowerCase() === query) ||
         admissions.find((a) => String(a.ipdNumber || '').trim().toLowerCase().includes(query)) ||
-        admissions.find((a) => String(a.pidNumber || '').trim().toLowerCase() === query);
+        admissions.find((a) => String(a.pidNumber || '').trim().toLowerCase().includes(query)) ||
+        admissions.find((a) => String(a.patientId?.uhid || '').trim().toLowerCase() === query);
 
       if (!foundAdm || !foundAdm.patientId) {
-        toast.error('No IPD patient found with this IPD No');
+        // Fallback to /patients/lookup by PID/IPD in case admission is discharged or older
+        try {
+          const { data: lookupRes } = await client.get('/patients/lookup', { params: { pid: query } });
+          if (lookupRes?.found && lookupRes?.patient) {
+            const pat = lookupRes.patient;
+            const rawName = (pat.patientName || '').trim();
+            let title = 'Mr.';
+            let cleanName = rawName;
+            const titleMatch = rawName.match(/^(Mr\.|Mrs\.|Ms\.|Dr\.|Master)\s+/i);
+            if (titleMatch) {
+              title = titleMatch[1];
+              cleanName = rawName.slice(titleMatch[0].length).trim();
+            } else if (pat.gender === 'Female') {
+              title = 'Mrs.';
+            }
+            const parts = cleanName.split(' ').filter(Boolean);
+            let ageStr = '';
+            if (pat.age !== undefined && pat.age !== null && pat.age !== '') ageStr = String(pat.age);
+            else if (pat.dob) {
+              const cAge = new Date().getFullYear() - new Date(pat.dob).getFullYear();
+              if (cAge >= 0 && cAge <= 150) ageStr = String(cAge);
+            }
+            setPatientData((prev) => ({
+              ...prev,
+              patientId: pat._id,
+              uhid: pat.uhid || '',
+              mobileNumber: pat.mobile || prev.mobileNumber || '',
+              lookedUpPatientName: rawName,
+              title,
+              firstName: parts[0] || '',
+              lastName: parts.slice(1).join(' ') || '',
+              gender: pat.gender || prev.gender || 'Male',
+              ageYears: ageStr || prev.ageYears || ''
+            }));
+            if (pat.isAdmitted && pat.ipdNumber) {
+              setMatchedIpdNumber(pat.ipdNumber);
+              setPaymentData((prev) => ({ ...prev, paymentMode: 'Credit', amountReceived: '0', isManualAmountReceived: false }));
+            } else {
+              setMatchedIpdNumber('');
+            }
+            toast.success(`Fetched patient: ${rawName}${pat.ipdNumber ? ` (${pat.ipdNumber})` : ''}`);
+            return;
+          }
+        } catch {
+          // Ignore fallback error and show not found
+        }
+        setIpdLookupError('Patient not found for this IPD / PID No');
+        toast.error('Patient not found');
         return;
       }
 
@@ -502,6 +556,81 @@ export default function ReceptionLabBilling() {
       toast.error(err?.response?.data?.message || 'Failed to fetch IPD patient');
     } finally {
       setSearchingIpd(false);
+    }
+  };
+
+  const handleUhidLookup = async (overrideUhid) => {
+    const query = (typeof overrideUhid === 'string' ? overrideUhid : uhidSearchNo).trim();
+    if (!query) return;
+    setUhidLookupError('');
+    setSearchingUhid(true);
+    try {
+      const { data } = await client.get('/patients/lookup', { params: { pid: query, uhid: query } });
+      if (!data?.found || !data?.patient) {
+        setUhidLookupError('Patient not found for this UHID');
+        toast.error('Patient not found');
+        return;
+      }
+      const pat = data.patient;
+      const rawName = (pat.patientName || '').trim();
+      let title = 'Mr.';
+      let cleanName = rawName;
+      const titleMatch = rawName.match(/^(Mr\.|Mrs\.|Ms\.|Dr\.|Master)\s+/i);
+      if (titleMatch) {
+        title = titleMatch[1];
+        cleanName = rawName.slice(titleMatch[0].length).trim();
+      } else if (pat.gender === 'Female') {
+        title = 'Mrs.';
+      }
+      const parts = cleanName.split(' ').filter(Boolean);
+
+      let ageStr = '';
+      if (pat.age !== undefined && pat.age !== null && pat.age !== '') {
+        ageStr = String(pat.age);
+      } else if (pat.dob) {
+        const bYear = new Date(pat.dob).getFullYear();
+        const cAge = new Date().getFullYear() - bYear;
+        if (cAge >= 0 && cAge <= 150) ageStr = String(cAge);
+      }
+
+      setPatientData((prev) => ({
+        ...prev,
+        patientId: pat._id,
+        uhid: pat.uhid || query,
+        mobileNumber: pat.mobile || prev.mobileNumber || '',
+        lookedUpPatientName: rawName,
+        title,
+        firstName: parts[0] || '',
+        lastName: parts.slice(1).join(' ') || '',
+        gender: pat.gender || prev.gender || 'Male',
+        ageYears: ageStr || prev.ageYears || ''
+      }));
+
+      if (pat.isAdmitted && pat.ipdNumber) {
+        setMatchedIpdNumber(pat.ipdNumber);
+        setPaymentData((prev) => ({
+          ...prev,
+          paymentMode: 'Credit',
+          amountReceived: '0',
+          isManualAmountReceived: false
+        }));
+      } else {
+        setMatchedIpdNumber('');
+      }
+
+      const docName = data.latestVisit?.doctorName || data.latestVisit?.doctorId?.doctorName || data.latestVisit?.doctorId?.username;
+      if (docName) {
+        setCaseData((prev) => ({
+          ...prev,
+          referredBy: docName.toLowerCase().startsWith('dr') ? docName : `Dr. ${docName}`
+        }));
+      }
+
+      toast.success(`Fetched patient: ${rawName} (${pat.uhid || query})${pat.isAdmitted && pat.ipdNumber ? ` • IPD: ${pat.ipdNumber}` : ''}`);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to fetch patient by UHID');
+    } finally {
+      setSearchingUhid(false);
     }
   };
 
@@ -1508,34 +1637,90 @@ export default function ReceptionLabBilling() {
           </div>
         </div>
 
-        {/* IPD No Quick Fetch */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 rounded-xl bg-indigo-50/50 border border-indigo-100">
-          <label className="text-xs font-bold text-indigo-950 whitespace-nowrap">
-            IPD Patient? Enter IPD No:
-          </label>
-          <div className="flex items-center gap-2 flex-1 max-w-md">
-            <input
-              type="text"
-              value={ipdSearchNo}
-              onChange={(e) => setIpdSearchNo(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleIpdLookup();
-                }
-              }}
-              placeholder="e.g. IPD2026000002"
-              className="flex-1 h-9 px-3 bg-white border border-indigo-200 rounded-lg text-xs font-bold text-slate-800 outline-none focus:border-indigo-500"
-            />
-            <button
-              type="button"
-              disabled={searchingIpd}
-              onClick={() => handleIpdLookup()}
-              className="h-9 px-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              {searchingIpd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-              <span>Fetch IPD Patient</span>
-            </button>
+        {/* Quick Fetch by IPD / PID No or UHID */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 rounded-xl bg-indigo-50/50 border border-indigo-100">
+          <div className="space-y-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <label className="text-xs font-bold text-indigo-950 whitespace-nowrap">
+                IPD / PID No:
+              </label>
+              <div className="flex items-center gap-2 flex-1">
+                <input
+                  type="text"
+                  value={ipdSearchNo}
+                  onChange={(e) => {
+                    setIpdSearchNo(e.target.value);
+                    if (ipdLookupError) setIpdLookupError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleIpdLookup();
+                    }
+                  }}
+                  placeholder="e.g. IPD2026000002 or PID000036"
+                  className={`flex-1 h-9 px-3 bg-white border rounded-lg text-xs font-bold text-slate-800 outline-none ${
+                    ipdLookupError
+                      ? 'border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                      : 'border-indigo-200 focus:border-indigo-500'
+                  }`}
+                />
+                <button
+                  type="button"
+                  disabled={searchingIpd}
+                  onClick={() => handleIpdLookup()}
+                  className="h-9 px-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {searchingIpd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  <span>Fetch IPD / PID</span>
+                </button>
+              </div>
+            </div>
+            {ipdLookupError && (
+              <p className="text-xs font-bold text-red-600">{ipdLookupError}</p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <label className="text-xs font-bold text-indigo-950 whitespace-nowrap">
+                UHID:
+              </label>
+              <div className="flex items-center gap-2 flex-1">
+                <input
+                  type="text"
+                  value={uhidSearchNo}
+                  onChange={(e) => {
+                    setUhidSearchNo(e.target.value);
+                    if (uhidLookupError) setUhidLookupError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleUhidLookup();
+                    }
+                  }}
+                  placeholder="e.g. UHID548425"
+                  className={`flex-1 h-9 px-3 bg-white border rounded-lg text-xs font-bold text-slate-800 outline-none ${
+                    uhidLookupError
+                      ? 'border-red-500 ring-2 ring-red-200 focus:border-red-600'
+                      : 'border-indigo-200 focus:border-indigo-500'
+                  }`}
+                />
+                <button
+                  type="button"
+                  disabled={searchingUhid}
+                  onClick={() => handleUhidLookup()}
+                  className="h-9 px-3.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {searchingUhid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  <span>Fetch UHID</span>
+                </button>
+              </div>
+            </div>
+            {uhidLookupError && (
+              <p className="text-xs font-bold text-red-600">{uhidLookupError}</p>
+            )}
           </div>
         </div>
 

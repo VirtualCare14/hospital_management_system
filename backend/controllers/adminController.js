@@ -2350,6 +2350,7 @@ const getPaymentDetails = async (req, res) => {
           const dt = p.date || lb.createdAt;
           if (!inDateRange(dt)) return;
           const bucket = classifyMode(p.paymentMethod);
+          const isCreditCol = Boolean(lb.isIpd || idx > 0 || /credit|due/i.test(p.remarks || ''));
           transactions.push({
             id: `lab_${lb._id}_${idx}`,
             date: dt,
@@ -2359,6 +2360,7 @@ const getPaymentDetails = async (req, res) => {
             uhid,
             doctorName: docName ? `Dr. ${docName}` : '-',
             paymentMode: p.paymentMethod || 'Cash',
+            isCreditCollection: isCreditCol,
             cashAmount: bucket === 'cash' ? amt : 0,
             upiAmount: bucket === 'upi' ? amt : 0,
             otherAmount: bucket === 'other' ? amt : 0,
@@ -2376,6 +2378,7 @@ const getPaymentDetails = async (req, res) => {
           uhid,
           doctorName: docName ? `Dr. ${docName}` : '-',
           paymentMode: 'Cash',
+          isCreditCollection: Boolean(lb.isIpd),
           cashAmount: amt,
           upiAmount: 0,
           otherAmount: 0,
@@ -2643,6 +2646,7 @@ const getPaymentDetails = async (req, res) => {
         if (source === 'opd') return tx.source === 'OPD';
         if (source === 'pharmacy') return tx.source === 'Pharmacy';
         if (source === 'billing') return tx.source === 'IPD / Billing';
+        if (source === 'credit') return Boolean(tx.isCreditCollection);
         return true;
       })
       .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
