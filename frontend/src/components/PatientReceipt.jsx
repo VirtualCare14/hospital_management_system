@@ -1357,7 +1357,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
         justifyContent: 'space-between',
         boxSizing: 'border-box',
         paddingTop: isCustomLetterhead ? `${customHeaderHeight}mm` : 0,
-        paddingBottom: isCustomLetterhead ? `${customFooterHeight}mm` : 0,
+        paddingBottom: isCustomLetterhead ? (footerDeclaration && isPatientSlipOnly ? '2mm' : `${customFooterHeight}mm`) : 0,
         paddingLeft: isCustomLetterhead ? `${customLeftMargin}mm` : 0,
         paddingRight: isCustomLetterhead ? `${customRightMargin}mm` : 0
       }}>
