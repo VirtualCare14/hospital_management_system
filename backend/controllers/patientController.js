@@ -2000,9 +2000,9 @@ const updatePatientDiscount = async (req, res) => {
 // @access  Private
 const lookupPatient = async (req, res) => {
   try {
-    const { aadhaar, mobile, search, pid, patientName } = req.query;
+    const { aadhaar, mobile, search, pid, uhid, patientName } = req.query;
     const term = (search || '').trim();
-    const cleanPid = (pid || '').trim();
+    const cleanPid = (pid || uhid || '').trim();
     if ((!aadhaar || aadhaar.trim().length < 4) && (!mobile || mobile.trim().length < 4) && (!term || term.length < 3) && (!cleanPid || cleanPid.length < 2)) {
       return res.status(400).json({ message: 'Valid Aadhaar, Mobile number, PID, or Search term is required' });
     }
@@ -2776,12 +2776,29 @@ const getDailyCashClosing = async (req, res) => {
     const AdvancePayment = require('../models/AdvancePayment');
     const LabBill = require('../models/LabBill');
 
-    const dateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
-      ? req.query.date
-      : new Date().toLocaleDateString('sv-SE');
-    const [yy, mm, dd] = dateStr.split('-').map(Number);
-    const startOfDay = new Date(yy, mm - 1, dd, 0, 0, 0, 0);
-    const endOfDay = new Date(yy, mm - 1, dd, 23, 59, 59, 999);
+    const todayStr = new Date().toLocaleDateString('sv-SE');
+    const fromDateStr = (req.query.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate))
+      ? req.query.fromDate
+      : ((req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)) ? req.query.date : todayStr);
+    const toDateStr = (req.query.toDate && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate))
+      ? req.query.toDate
+      : fromDateStr;
+
+    const parseTime = (tStr, defH, defM) => {
+      if (tStr && /^\d{1,2}:\d{2}$/.test(String(tStr).trim())) {
+        const [h, m] = String(tStr).trim().split(':').map(Number);
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return [h, m];
+      }
+      return [defH, defM];
+    };
+
+    const [fH, fM] = parseTime(req.query.fromTime, 0, 0);
+    const [tH, tM] = parseTime(req.query.toTime, 23, 59);
+
+    const [fy, fm, fd] = fromDateStr.split('-').map(Number);
+    const [ty, tm, td] = toDateStr.split('-').map(Number);
+    const startOfDay = new Date(fy, fm - 1, fd, fH, fM, 0, 0);
+    const endOfDay = new Date(ty, tm - 1, td, tH, tM, 59, 999);
 
     const baseTenant = tenantQuery(req);
 
@@ -2793,10 +2810,7 @@ const getDailyCashClosing = async (req, res) => {
       }).lean(),
       AdvancePayment.find({
         ...baseTenant,
-        $or: [
-          { date: dateStr },
-          { createdAt: { $gte: startOfDay, $lte: endOfDay } }
-        ]
+        createdAt: { $gte: startOfDay, $lte: endOfDay }
       }).lean(),
       LabBill.find({
         ...baseTenant,
@@ -2895,7 +2909,9 @@ const getDailyCashClosing = async (req, res) => {
     const actualCollectionTotal = Number((rOpd.total + rAdv.total + rLab.total).toFixed(2));
 
     res.json({
-      date: dateStr,
+      date: fromDateStr,
+      fromDate: fromDateStr,
+      toDate: toDateStr,
       actualCollectionTotal,
       creditPendingTotal: Number(creditPendingTotal.toFixed(2)),
       creditBillsCount,

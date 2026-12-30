@@ -1210,7 +1210,8 @@ const RequestsView = () => {
         batch: item.isCustom ? 'CUSTOM' : '',
         isRejected: false,
         isCustom: item.isCustom || false,
-        isAvailable: true,
+        isAvailable: item.isAvailable !== false,
+        alternateItemName: item.alternateItemName || '',
         unitPrice: '',
         gst: ''
       }));
@@ -1701,7 +1702,7 @@ const RequestsView = () => {
                     </thead>
                     <tbody className="divide-y divide-orange-50">
                       {reviewItems.map((item, idx) => (
-                        <tr key={idx} className={`hover:bg-orange-50/10 ${item.isRejected || item.isAvailable === false ? 'bg-red-50/25 opacity-70' : ''}`}>
+                        <tr key={idx} className={`hover:bg-orange-50/10 ${item.isRejected || item.isAvailable === false ? 'bg-red-50/25' : ''}`}>
                           <td className="p-3 pl-4 font-bold text-gray-800">
                             {item.itemName}
                             {item.isCustom && (
@@ -1714,6 +1715,24 @@ const RequestsView = () => {
                                 ? 'Custom request - Set price details' 
                                 : (batchesMap[item.itemName]?.length ? `${batchesMap[item.itemName].length} batch(es) found` : 'No available stock in inventory')}
                             </span>
+                            {item.isAvailable === false && (
+                              <div className="mt-2">
+                                <label className="block text-[10px] font-bold uppercase text-emerald-700 mb-1">
+                                  Medicine Given by Pharmacy (Instead)
+                                </label>
+                                <input
+                                  type="text"
+                                  className="input py-1.5 px-2.5 text-xs font-semibold border-emerald-300 bg-white focus:border-emerald-500 w-full max-w-xs"
+                                  placeholder="Write medicine name given by pharmacy..."
+                                  value={item.alternateItemName || ''}
+                                  onChange={(e) => {
+                                    const updated = [...reviewItems];
+                                    updated[idx].alternateItemName = e.target.value;
+                                    setReviewItems(updated);
+                                  }}
+                                />
+                              </div>
+                            )}
                           </td>
                           <td className="p-3 font-semibold text-gray-600">{item.requestedQty}</td>
                           <td className="p-3">
@@ -1808,29 +1827,28 @@ const RequestsView = () => {
                                 Reject
                               </label>
 
-                              {item.isCustom && (
-                                <label className="flex items-center gap-1 font-semibold text-[10px] text-red-500 cursor-pointer">
-                                  <input 
-                                    type="checkbox"
-                                    checked={item.isAvailable === false}
-                                    className="rounded border-red-200 text-red-500 focus:ring-red-500 h-4 w-4 cursor-pointer"
-                                    onChange={(e) => {
-                                      const checked = e.target.checked;
-                                      const updated = [...reviewItems];
-                                      updated[idx].isAvailable = !checked;
-                                      if (checked) {
-                                        updated[idx].approvedQty = 0;
-                                        updated[idx].batch = '';
-                                      } else {
-                                        updated[idx].approvedQty = item.requestedQty;
-                                        updated[idx].batch = 'CUSTOM';
-                                      }
-                                      setReviewItems(updated);
-                                    }}
-                                  />
-                                  Not Available
-                                </label>
-                              )}
+                              <label className="flex items-center gap-1 font-semibold text-[10px] text-red-500 cursor-pointer">
+                                <input 
+                                  type="checkbox"
+                                  checked={item.isAvailable === false}
+                                  className="rounded border-red-200 text-red-500 focus:ring-red-500 h-4 w-4 cursor-pointer"
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    const updated = [...reviewItems];
+                                    updated[idx].isAvailable = !checked;
+                                    if (checked) {
+                                      updated[idx].approvedQty = 0;
+                                      updated[idx].batch = '';
+                                    } else {
+                                      updated[idx].approvedQty = item.requestedQty;
+                                      updated[idx].alternateItemName = '';
+                                      if (item.isCustom) updated[idx].batch = 'CUSTOM';
+                                    }
+                                    setReviewItems(updated);
+                                  }}
+                                />
+                                Not Available
+                              </label>
                             </div>
                           </td>
                         </tr>
@@ -2322,7 +2340,7 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
   const [billItems, setBillItems] = useState([]);
 
   // Billing calculation states
-  const [discountPercent, setDiscountPercent] = useState(0); 
+  const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [mixedPayments, setMixedPayments] = useState({ Cash: 0, UPI: 0, Card: 0, BankTransfer: 0 });
   const [paidAmount, setPaidAmount] = useState(0);
@@ -2700,12 +2718,15 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
       };
     });
 
+    const overallDiscount = grandTotal * (Math.min(100, Math.max(0, Number(discountPercent) || 0)) / 100);
     return {
       itemsCalculated,
       subTotal,
-      discount: totalDiscount,
+      itemDiscount: totalDiscount,
+      discount: totalDiscount + overallDiscount,
+      overallDiscount,
       gstAmount: totalGst,
-      grandTotal
+      grandTotal: Math.max(0, grandTotal - overallDiscount)
     };
   };
 
@@ -3278,7 +3299,25 @@ const NewBillView = ({ isWalkIn = false, selectedPrescription = null, clearPresc
             </div>
             <div className="flex justify-between items-center text-gray-500 font-semibold">
               <span>Item Discounts</span>
-              <span className="font-bold text-red-655">- ₹{totals.discount.toFixed(2)}</span>
+              <span className="font-bold text-red-655">- ₹{totals.itemDiscount.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-orange-100 bg-orange-50/40 p-3">
+              <label htmlFor="overall-pharmacy-discount" className="font-bold text-gray-700">Overall Discount</label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="overall-pharmacy-discount"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={discountPercent}
+                  onChange={e => setDiscountPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                  className="input w-20 py-1.5 text-right text-xs"
+                  aria-label="Overall discount percentage"
+                />
+                <span className="text-xs font-bold text-gray-500">%</span>
+                <span className="min-w-16 text-right font-bold text-red-600">-₹{totals.overallDiscount.toFixed(2)}</span>
+              </div>
             </div>
             {gstMode !== 'none' && (
               <div className="flex justify-between items-center text-gray-550 font-semibold">

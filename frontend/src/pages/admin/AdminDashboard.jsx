@@ -424,7 +424,9 @@ const AdminDashboard = () => {
   const [paymentSingleDate, setPaymentSingleDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [paymentFromDate, setPaymentFromDate] = useState('');
   const [paymentToDate, setPaymentToDate] = useState('');
-  const [paymentSource, setPaymentSource] = useState('all'); // 'all' | 'lab' | 'opd' | 'billing'
+  const [paymentFromTime, setPaymentFromTime] = useState('00:00');
+  const [paymentToTime, setPaymentToTime] = useState('23:59');
+  const [paymentSource, setPaymentSource] = useState('all'); // 'all' | 'lab' | 'opd' | 'pharmacy' | 'billing' | 'credit'
   const [ledgerSourceFilter, setLedgerSourceFilter] = useState('all');
   const [ledgerLabCatFilter, setLedgerLabCatFilter] = useState('all');
   const [ledgerDoctorFilter, setLedgerDoctorFilter] = useState('all');
@@ -437,7 +439,9 @@ const AdminDashboard = () => {
     singleVal = paymentSingleDate,
     fromVal = paymentFromDate,
     toVal = paymentToDate,
-    sourceVal = paymentSource
+    sourceVal = paymentSource,
+    fromTimeVal = paymentFromTime,
+    toTimeVal = paymentToTime
   ) => {
     setPaymentDetailsLoading(true);
     try {
@@ -447,6 +451,10 @@ const AdminDashboard = () => {
       if (periodVal === 'custom') {
         if (fromVal) params.set('startDate', fromVal);
         if (toVal) params.set('endDate', toVal);
+      }
+      if (['today', 'yesterday', 'single', 'custom'].includes(periodVal)) {
+        if (fromTimeVal) params.set('startTime', fromTimeVal);
+        if (toTimeVal) params.set('endTime', toTimeVal);
       }
       if (sourceVal) params.set('source', sourceVal);
       const { data } = await client.get(`/admin/payment-details?${params.toString()}`);
@@ -460,21 +468,24 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (activeTab === 'accounts') {
-      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource);
+      fetchPaymentDetails(paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime);
     }
-  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource]);
+  }, [activeTab, paymentPeriod, paymentSingleDate, paymentFromDate, paymentToDate, paymentSource, paymentFromTime, paymentToTime]);
 
   const getPaymentPeriodLabel = () => {
-    if (paymentPeriod === 'today') return `Today (${new Date().toLocaleDateString('en-IN')})`;
+    const timeSuffix = ['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod)
+      ? ` (${paymentFromTime || '00:00'} - ${paymentToTime || '23:59'})`
+      : '';
+    if (paymentPeriod === 'today') return `Today (${new Date().toLocaleDateString('en-IN')})${timeSuffix}`;
     if (paymentPeriod === 'yesterday') {
       const y = new Date();
       y.setDate(y.getDate() - 1);
-      return `Yesterday (${y.toLocaleDateString('en-IN')})`;
+      return `Yesterday (${y.toLocaleDateString('en-IN')})${timeSuffix}`;
     }
-    if (paymentPeriod === 'single') return `Date (${paymentSingleDate || '-'})`;
+    if (paymentPeriod === 'single') return `Date (${paymentSingleDate || '-'})${timeSuffix}`;
     if (paymentPeriod === 'weekly') return 'Weekly (Last 7 Days)';
     if (paymentPeriod === 'monthly') return 'Monthly (Current Month)';
-    if (paymentPeriod === 'custom') return `Custom (${paymentFromDate || 'Start'} to ${paymentToDate || 'Today'})`;
+    if (paymentPeriod === 'custom') return `Custom (${paymentFromDate || 'Start'} ${paymentFromTime || '00:00'} to ${paymentToDate || 'Today'} ${paymentToTime || '23:59'})`;
     return 'All Time';
   };
 
@@ -489,7 +500,8 @@ const AdminDashboard = () => {
         lab: 'Lab Collection Only',
         opd: 'OPD Collection Only',
         pharmacy: 'Pharmacy Billing Only',
-        billing: 'IPD / General Billing Only'
+        billing: 'IPD / General Billing Only',
+        credit: 'Credit Bill Collection Only'
       };
       const userObj = (() => {
         try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; }
@@ -1950,6 +1962,7 @@ const AdminDashboard = () => {
                       <option value="opd">OPD Collection Only</option>
                       <option value="pharmacy">Pharmacy Billing Only</option>
                       <option value="billing">IPD / General Billing Only</option>
+                      <option value="credit">Credit Bill Collection Only</option>
                     </select>
                   </div>
 
@@ -1982,6 +1995,29 @@ const AdminDashboard = () => {
                           type="date"
                           value={paymentToDate}
                           onChange={(e) => setPaymentToDate(e.target.value)}
+                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {['today', 'yesterday', 'single', 'custom'].includes(paymentPeriod) && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-600 mb-1">From Time (Closing Start)</label>
+                        <input
+                          type="time"
+                          value={paymentFromTime}
+                          onChange={(e) => setPaymentFromTime(e.target.value)}
+                          className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-600 mb-1">To Time (Closing End)</label>
+                        <input
+                          type="time"
+                          value={paymentToTime}
+                          onChange={(e) => setPaymentToTime(e.target.value)}
                           className="w-full h-10 px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold leading-normal text-gray-800 bg-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
                         />
                       </div>
