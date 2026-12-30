@@ -1869,7 +1869,7 @@ const AdminDashboard = () => {
                           </span>
                         </div>
                       </div>
-                      {(paymentDetails?.ipdCreditBills || []).length === 0 ? (
+                      {(paymentDetailsData?.ipdCreditBills || []).length === 0 ? (
                         <p className="text-xs text-gray-400 italic">No pending IPD credit bills for this period.</p>
                       ) : (
                         <div className="overflow-x-auto max-h-64">
@@ -1885,7 +1885,7 @@ const AdminDashboard = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-red-50">
-                              {(paymentDetails.ipdCreditBills || []).map((cb) => (
+                              {(paymentDetailsData?.ipdCreditBills || []).map((cb) => (
                                 <tr key={cb.id} className="hover:bg-red-50/20">
                                   <td className="p-2.5 font-bold text-red-700">{cb.source}</td>
                                   <td className="p-2.5 font-semibold text-gray-800">
