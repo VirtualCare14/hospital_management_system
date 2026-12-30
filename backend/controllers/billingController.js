@@ -2124,7 +2124,11 @@ const createBill = async (req, res) => {
     // Mark adjusted advance payments
     if (status === 'Final' && advanceAdjusted > 0) {
       let remainingToAdjust = parseFloat(advanceAdjusted);
-      const advances = await AdvancePayment.find({ patientId, isAdjusted: false }).sort({ createdAt: 1 });
+      const advances = await AdvancePayment.find({
+        ...(req.user?.hospitalId ? { hospitalId: req.user.hospitalId } : {}),
+        patientId,
+        isAdjusted: false
+      }).sort({ createdAt: 1 });
       for (const adv of advances) {
         if (remainingToAdjust <= 0) break;
         if (adv.amount <= remainingToAdjust) {
@@ -2472,13 +2476,27 @@ const getAllBills = async (req, res) => {
 // @access  Private
 const createAdvance = async (req, res) => {
   try {
-    const { patientId, uhid, amount, paymentMode, remarks, date, time } = req.body;
-    if (!patientId || !uhid || !amount || !paymentMode) {
-      return res.status(400).json({ message: 'Patient ID, UHID, amount, and payment mode are required' });
+    const { patientId, uhid, admissionId, ipdNumber, amount, paymentMode, remarks, date, time } = req.body;
+    const numericAmount = Number(amount);
+    if (!patientId || !uhid || !numericAmount || numericAmount <= 0 || !paymentMode) {
+      return res.status(400).json({ message: 'Patient ID, UHID, valid positive amount, and payment mode are required' });
     }
 
-    const patient = await Patient.findById(patientId);
+    const patient = await Patient.findOne(tenantFilter(req, { _id: patientId }));
     if (!patient) return res.status(404).json({ message: 'Patient not found' });
+
+    let resolvedAdmissionId = admissionId || null;
+    let resolvedIpdNumber = ipdNumber ? String(ipdNumber).trim() : '';
+    if (!resolvedAdmissionId) {
+      const activeAdm = await IpdAdmission.findOne(tenantFilter(req, { patientId: patient._id, status: 'Admitted' }))
+        .sort({ createdAt: -1 })
+        .select('_id ipdNumber')
+        .lean();
+      if (activeAdm) {
+        resolvedAdmissionId = activeAdm._id;
+        resolvedIpdNumber = resolvedIpdNumber || activeAdm.ipdNumber || '';
+      }
+    }
 
     const now = new Date();
     // Auto-detect from system (prefer client-passed value, fall back to backend local date/time)
@@ -2499,8 +2517,10 @@ const createAdvance = async (req, res) => {
       hospitalId: req.user.hospitalId,
       patientId,
       uhid,
+      admissionId: resolvedAdmissionId,
+      ipdNumber: resolvedIpdNumber,
       receiptNo,
-      amount: Number(amount),
+      amount: numericAmount,
       date: localDate,
       time: localTime,
       paymentMode,
@@ -2519,6 +2539,7 @@ const createAdvance = async (req, res) => {
       uhid: patient.uhid,
       mobile: patient.mobile,
       gender: patient.gender,
+      ipdNumber: resolvedIpdNumber,
       patientAge: patient.patientAge || (patient.dob ? Math.floor((new Date() - new Date(patient.dob)) / (365.25 * 24 * 60 * 60 * 1000)) : ''),
       doctorName: patient.doctorName || ''
     };

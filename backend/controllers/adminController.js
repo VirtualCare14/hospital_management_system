@@ -589,7 +589,14 @@ const getHospitalTracking = async (req, res) => {
       }
     });
 
-    totalPaid = Math.max(0, totalPaid + opdReceptionNet);
+    const AdvancePayment = require('../models/AdvancePayment');
+    const unadjustedAdvAgg = await AdvancePayment.aggregate([
+      { $match: { ...filter, isAdjusted: false } },
+      { $group: { _id: null, total: { $sum: '$amount' } } }
+    ]);
+    const unadjustedAdvTotal = unadjustedAdvAgg[0]?.total || 0;
+
+    totalPaid = Math.max(0, totalPaid + opdReceptionNet + unadjustedAdvTotal);
 
     // 2. Total Patient
     const totalPatients = await Patient.countDocuments(filter);
@@ -2293,7 +2300,8 @@ const getPaymentDetails = async (req, res) => {
       return 'other';
     };
 
-    const [bills, allVisits, labBills, pharmacyBills] = await Promise.all([
+    const AdvancePayment = require('../models/AdvancePayment');
+    const [bills, allVisits, labBills, pharmacyBills, advancePayments] = await Promise.all([
       Billing.find({ ...filter, status: { $ne: 'Cancelled' } })
         .populate('patientId', 'patientName uhid mobile')
         .lean(),
@@ -2306,6 +2314,9 @@ const getPaymentDetails = async (req, res) => {
         .populate('doctorId', 'doctorName username')
         .lean(),
       PharmacyBill.find({ ...filter, status: { $ne: 'Cancelled' } })
+        .populate('patientId', 'patientName uhid mobile')
+        .lean(),
+      AdvancePayment.find(filter)
         .populate('patientId', 'patientName uhid mobile')
         .lean()
     ]);
@@ -2373,8 +2384,11 @@ const getPaymentDetails = async (req, res) => {
       }
     });
 
-    // 2. Reception OPD Visit payments (not already counted inside Billing)
+    // 2. Reception OPD Visit payments (not already counted inside Billing, and excluding Lab visits counted via LabBill)
     allVisits.forEach((v) => {
+      if (v.visitType === 'Lab' || v.slot === 'Lab Walk-in' || (v.department && v.department.toLowerCase().includes('lab'))) {
+        return;
+      }
       const isAlreadyInBill = billedSourceIds.has(String(v._id)) || (v.billNumber && billedSourceIds.has(String(v.billNumber)));
       if (isAlreadyInBill) return;
 
@@ -2598,6 +2612,28 @@ const getPaymentDetails = async (req, res) => {
       });
     });
 
+    advancePayments.forEach((adv) => {
+      const amt = Number(adv.amount || 0);
+      if (amt <= 0) return;
+      const dt = adv.createdAt || adv.date;
+      if (!inDateRange(dt)) return;
+      const b = classifyMode(adv.paymentMode || 'Cash');
+      transactions.push({
+        id: `adv_${adv._id}`,
+        date: dt,
+        source: 'IPD / Billing',
+        referenceNo: adv.receiptNo || (adv.ipdNumber ? `ADV (${adv.ipdNumber})` : 'ADV'),
+        patientName: adv.patientId?.patientName || 'Patient',
+        uhid: adv.patientId?.uhid || adv.uhid || '',
+        doctorName: adv.collectedByName ? `By ${adv.collectedByName}` : 'IPD Advance',
+        paymentMode: adv.paymentMode || 'Cash',
+        cashAmount: b === 'cash' ? amt : 0,
+        upiAmount: b === 'upi' ? amt : 0,
+        otherAmount: b === 'other' ? amt : 0,
+        totalAmount: Number(amt.toFixed(2))
+      });
+    });
+
     const pharmacyMedicinesSummary = Array.from(pharmacyMedicineMap.values())
       .sort((a, b) => b.totalAmount - a.totalAmount || b.totalQty - a.totalQty);
 
@@ -2657,15 +2693,124 @@ const getPaymentDetails = async (req, res) => {
     roundBucket(summary.pharmacy);
     roundBucket(summary.otherBilling);
 
+    const IpdMedicine = require('../models/IpdMedicine');
+    const IpdConsumable = require('../models/IpdConsumable');
+    const IpdLabTest = require('../models/IpdLabTest');
+
+    const [unbilledIpdMeds, unbilledIpdConsumables, unbilledIpdLabs] = await Promise.all([
+      IpdMedicine.find({ ...filter, billed: false }).populate('patientId', 'patientName uhid').lean(),
+      IpdConsumable.find({ ...filter, billed: false }).populate('patientId', 'patientName uhid').lean(),
+      IpdLabTest.find({ ...filter, billed: false }).populate('patientId', 'patientName uhid').lean()
+    ]);
+
+    const ipdCreditBills = [];
+
+    labBills.forEach((lb) => {
+      const due = Math.max(0, Number(lb.dueAmount || 0));
+      if (due <= 0 || !inDateRange(lb.createdAt)) return;
+      ipdCreditBills.push({
+        id: `credit_lab_${lb._id}`,
+        date: lb.createdAt,
+        source: lb.isIpd ? 'IPD Lab Credit' : 'Lab Credit',
+        referenceNo: lb.billNo || lb.labId || '-',
+        patientName: lb.patientId?.patientName || 'Patient',
+        uhid: lb.patientId?.uhid || '',
+        ipdNumber: lb.ipdNumber || '',
+        totalAmount: Number(lb.totalAmount || 0),
+        paidAmount: Number(lb.paidAmount || 0),
+        dueAmount: due,
+        status: lb.paymentStatus || 'Unpaid'
+      });
+    });
+
+    bills.forEach((b) => {
+      if (b.billType !== 'IPD' && b.billType !== 'BedCharge') return;
+      const due = Math.max(0, Number(b.dueAmount || 0));
+      if (due <= 0 || !inDateRange(b.createdAt)) return;
+      ipdCreditBills.push({
+        id: `credit_bill_${b._id}`,
+        date: b.createdAt,
+        source: 'IPD Billing Credit',
+        referenceNo: b.invoiceNo || b.billNo || '-',
+        patientName: b.patientName || b.patientId?.patientName || 'Patient',
+        uhid: b.uhid || b.patientId?.uhid || '',
+        ipdNumber: '',
+        totalAmount: Number(b.grandTotal || 0),
+        paidAmount: Number(b.amountPaid || 0),
+        dueAmount: due,
+        status: b.paymentStatus || 'Unpaid'
+      });
+    });
+
+    unbilledIpdMeds.forEach((m) => {
+      const amt = Number(m.totalPrice || (Number(m.unitPrice || 0) * Number(m.quantity || 1)) || 0);
+      if (amt <= 0 || !inDateRange(m.createdAt)) return;
+      ipdCreditBills.push({
+        id: `credit_med_${m._id}`,
+        date: m.createdAt,
+        source: 'IPD Medicine',
+        referenceNo: m.medicineName || 'Medicine',
+        patientName: m.patientId?.patientName || 'Patient',
+        uhid: m.patientId?.uhid || '',
+        ipdNumber: '',
+        totalAmount: amt,
+        paidAmount: 0,
+        dueAmount: amt,
+        status: 'Unpaid'
+      });
+    });
+
+    unbilledIpdConsumables.forEach((c) => {
+      const amt = Number(c.totalPrice || (Number(c.unitPrice || 0) * Number(c.quantity || 1)) || 0);
+      if (amt <= 0 || !inDateRange(c.createdAt)) return;
+      ipdCreditBills.push({
+        id: `credit_srv_${c._id}`,
+        date: c.createdAt,
+        source: 'IPD Service / Consumable',
+        referenceNo: c.itemName || 'Service',
+        patientName: c.patientId?.patientName || 'Patient',
+        uhid: c.patientId?.uhid || '',
+        ipdNumber: '',
+        totalAmount: amt,
+        paidAmount: 0,
+        dueAmount: amt,
+        status: 'Unpaid'
+      });
+    });
+
+    unbilledIpdLabs.forEach((t) => {
+      const amt = Number(t.testPrice || 0);
+      if (amt <= 0 || !inDateRange(t.createdAt)) return;
+      ipdCreditBills.push({
+        id: `credit_ipdlab_${t._id}`,
+        date: t.createdAt,
+        source: 'IPD Lab Order',
+        referenceNo: t.testName || 'Lab Test',
+        patientName: t.patientId?.patientName || 'Patient',
+        uhid: t.patientId?.uhid || '',
+        ipdNumber: '',
+        totalAmount: amt,
+        paidAmount: 0,
+        dueAmount: amt,
+        status: 'Unpaid'
+      });
+    });
+
+    ipdCreditBills.sort((a, b) => new Date(b.date) - new Date(a.date));
+    const creditPendingTotal = ipdCreditBills.reduce((sum, item) => sum + Number(item.dueAmount || 0), 0);
+
     summary.cashTotal = Number(summary.cashTotal.toFixed(2));
     summary.upiTotal = Number(summary.upiTotal.toFixed(2));
     summary.cashPlusUpiTotal = Number((summary.cashTotal + summary.upiTotal).toFixed(2));
     summary.otherTotal = Number(summary.otherTotal.toFixed(2));
     summary.grandTotal = Number(summary.grandTotal.toFixed(2));
+    summary.creditPendingTotal = Number(creditPendingTotal.toFixed(2));
+    summary.creditBillsCount = ipdCreditBills.length;
 
     res.json({
       summary,
       transactions: filteredTransactions,
+      ipdCreditBills,
       pharmacyMedicinesSummary
     });
   } catch (error) {

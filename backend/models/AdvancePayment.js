@@ -15,6 +15,15 @@ const advancePaymentSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  admissionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'IpdAdmission',
+    default: null
+  },
+  ipdNumber: {
+    type: String,
+    default: ''
+  },
   receiptNo: {
     type: String,
     default: ''
