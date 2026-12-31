@@ -30,7 +30,8 @@ import {
   Loader2,
   Pencil,
   Save,
-  Truck
+  Truck,
+  Trash2
 } from 'lucide-react';
 
 /* ─── Standard Category & Master Lists matching Labs Portal ─── */
@@ -1219,6 +1220,38 @@ export default function ReceptionLabBilling() {
     } catch (err) {
       console.error('Failed to update price:', err);
       toast.error(err.response?.data?.message || 'Failed to update test price');
+    } finally {
+      setSavingPrice(false);
+    }
+  };
+
+  const handleDeleteMasterTest = async (testToDelete) => {
+    if (!testToDelete) return;
+    const confirmed = window.confirm(`Delete "${testToDelete.title}" (${testToDelete.category || 'LAB'}) from the catalog?`);
+    if (!confirmed) return;
+    setSavingPrice(true);
+    try {
+      const idStr = String(testToDelete.id || '');
+      if (/^[0-9a-fA-F]{24}$/.test(idStr)) {
+        await client.delete(`/lab/tests/${idStr}`);
+      }
+      setAllTests(prev => prev.filter(t => !(
+        (t.id && t.id === testToDelete.id) || (
+          t.title?.toLowerCase() === testToDelete.title?.toLowerCase() &&
+          String(t.category || '').toUpperCase() === String(testToDelete.category || '').toUpperCase()
+        )
+      )));
+      setSelectedServices(prev => prev.filter(s => !(
+        (s.id && s.id === testToDelete.id) ||
+        s.title?.toLowerCase() === testToDelete.title?.toLowerCase()
+      )));
+      if (editingTestPrice && editingTestPrice.id === testToDelete.id) {
+        setEditingTestPrice(null);
+      }
+      toast.success(`Deleted "${testToDelete.title}"`);
+    } catch (err) {
+      console.error('Failed to delete test:', err);
+      toast.error(err.response?.data?.message || 'Failed to delete test');
     } finally {
       setSavingPrice(false);
     }
@@ -2505,6 +2538,17 @@ export default function ReceptionLabBilling() {
                             >
                               <Pencil className="w-3 h-3" />
                             </button>
+                            <button
+                              type="button"
+                              title="Delete Investigation"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteMasterTest(t);
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-100/70 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -2874,21 +2918,31 @@ export default function ReceptionLabBilling() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 disabled={savingPrice}
-                onClick={() => setEditingTestPrice(null)}
-                className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                onClick={() => handleDeleteMasterTest(editingTestPrice)}
+                className="px-3 py-1.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
-                Cancel
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
               </button>
-              <button
-                type="button"
-                disabled={savingPrice}
-                onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput, newTitleInput)}
-                className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
-              >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingPrice}
+                  onClick={() => setEditingTestPrice(null)}
+                  className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingPrice}
+                  onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput, newTitleInput)}
+                  className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
                 {savingPrice ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2901,6 +2955,7 @@ export default function ReceptionLabBilling() {
                   </>
                 )}
               </button>
+              </div>
             </div>
           </div>
         </div>
