@@ -66,7 +66,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       gstEnabled, gstPercentage, gstRules,
       discountEnabled, discountReasons,
       discountPercentage, discountFixedAmount, patientSpecificDiscounts,
-      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, dueModificationEnabled, allowInvoiceEdit,
+      sdtPricingInBilling, accessDiscount, receptionSeePatientDue, receptionAccountsEnabled, dueModificationEnabled, allowInvoiceEdit,
       slipValidityDays,
       medicationGracePeriod, medicationMissedThreshold,
       letterheadImageUrl, letterheadImagePublicId, letterheadHeaderHeight, letterheadFooterHeight,
@@ -151,6 +151,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
       sdtPricingInBilling: sdtPricingInBilling !== undefined ? Boolean(sdtPricingInBilling) : true,
       accessDiscount: accessDiscount !== undefined ? Boolean(accessDiscount) : false,
       receptionSeePatientDue: receptionSeePatientDue !== undefined ? Boolean(receptionSeePatientDue) : false,
+      receptionAccountsEnabled: receptionAccountsEnabled !== undefined ? Boolean(receptionAccountsEnabled) : true,
       dueModificationEnabled: dueModificationEnabled !== undefined ? Boolean(dueModificationEnabled) : false,
       allowInvoiceEdit: allowInvoiceEdit !== undefined ? Boolean(allowInvoiceEdit) : false,
       slipValidityDays: slipValidityDays !== undefined ? Math.max(0, parseInt(slipValidityDays, 10) || 0) : 0,
@@ -169,6 +170,7 @@ const createOrUpdateHospitalSettings = asyncHandler(async (req, res) => {
         { key: 'gstEnabled', label: 'GST Active Status' },
         { key: 'gstPercentage', label: 'GST Percentage Rate' },
         { key: 'accessDiscount', label: 'Direct Access Discount Permission' },
+        { key: 'receptionAccountsEnabled', label: 'Reception Accounts & Closing Access' },
         { key: 'allowInvoiceEdit', label: 'Edit Finalized Invoice Permission' },
         { key: 'slipValidityDays', label: 'OPD Slip Validity (Days)' }
       ];

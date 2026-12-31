@@ -233,3 +233,144 @@ export const generatePaymentDetailsPdf = ({
   const safePeriod = String(periodLabel || 'Report').replace(/[^a-zA-Z0-9_-]/g, '_');
   doc.save(`Hospital_Payment_Details_${safePeriod}.pdf`);
 };
+
+export const generateDoctorWiseCollectionPdf = ({
+  rows = [],
+  totals = {},
+  periodLabel = 'Today',
+  sourceLabel = 'All Sources',
+  hospitalName = 'Hospital'
+}) => {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297
+  const margin = 12;
+  const tableWidth = pageWidth - margin * 2; // 186
+
+  const fmtAmt = (val) => Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const colWidths = [52, 22, 22, 22, 22, 22, 24]; // sum = 186
+  const headers = ['Doctor', 'Cash', 'Credit Card', 'Debit Card', 'UPI', 'Net Banking', 'Total'];
+
+  const drawPageHeader = () => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(234, 88, 12);
+    doc.text(String(hospitalName || 'Hospital').toUpperCase(), margin, 13);
+
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text('DOCTOR / PAYMENT MODE WISE COLLECTION', pageWidth / 2, 21, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Period: ${periodLabel}   |   Source: ${sourceLabel}`, pageWidth / 2, 27, { align: 'center' });
+  };
+
+  const drawTableHeader = (startY) => {
+    const rowH = 8;
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.25);
+    doc.rect(margin, startY, tableWidth, rowH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    let x = margin;
+    headers.forEach((h, i) => {
+      if (i > 0) doc.line(x, startY, x, startY + rowH);
+      if (i === 0) {
+        doc.text(h, x + 2, startY + 5.5);
+      } else {
+        doc.text(h, x + colWidths[i] - 2, startY + 5.5, { align: 'right' });
+      }
+      x += colWidths[i];
+    });
+    return startY + rowH;
+  };
+
+  drawPageHeader();
+  let y = drawTableHeader(32);
+
+  rows.forEach((r) => {
+    const rowH = 7;
+    if (y + rowH > pageHeight - 20) {
+      doc.addPage();
+      drawPageHeader();
+      y = drawTableHeader(32);
+    }
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.2);
+    doc.rect(margin, y, tableWidth, rowH);
+
+    const vals = [
+      String(r.doctorName || 'SELF').slice(0, 28),
+      fmtAmt(r.cash),
+      fmtAmt(r.creditCard),
+      fmtAmt(r.debitCard),
+      fmtAmt(r.upi),
+      fmtAmt(r.netBanking),
+      fmtAmt(r.total)
+    ];
+
+    let x = margin;
+    vals.forEach((v, i) => {
+      if (i > 0) doc.line(x, y, x, y + rowH);
+      doc.setFont('helvetica', i === 0 || i === 6 ? 'bold' : 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 23, 42);
+      if (i === 0) {
+        doc.text(v, x + 2, y + 4.8);
+      } else {
+        doc.text(v, x + colWidths[i] - 2, y + 4.8, { align: 'right' });
+      }
+      x += colWidths[i];
+    });
+    y += rowH;
+  });
+
+  // Grand Total row
+  const totH = 8;
+  if (y + totH > pageHeight - 15) {
+    doc.addPage();
+    drawPageHeader();
+    y = drawTableHeader(32);
+  }
+  doc.setFillColor(236, 253, 245);
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.3);
+  doc.rect(margin, y, tableWidth, totH, 'FD');
+
+  const totVals = [
+    'Total',
+    fmtAmt(totals.cash),
+    fmtAmt(totals.creditCard),
+    fmtAmt(totals.debitCard),
+    fmtAmt(totals.upi),
+    fmtAmt(totals.netBanking),
+    fmtAmt(totals.total)
+  ];
+  let x = margin;
+  totVals.forEach((v, i) => {
+    if (i > 0) doc.line(x, y, x, y + totH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    if (i === 0) {
+      doc.text(v, x + 2, y + 5.5);
+    } else {
+      doc.text(v, x + colWidths[i] - 2, y + 5.5, { align: 'right' });
+    }
+    x += colWidths[i];
+  });
+
+  const safePeriod = String(periodLabel || 'Report').replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`Doctor_Payment_Mode_Collection_${safePeriod}.pdf`);
+};

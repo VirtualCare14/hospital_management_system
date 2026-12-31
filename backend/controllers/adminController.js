@@ -3046,6 +3046,357 @@ const getPaymentDetails = async (req, res) => {
   }
 };
 
+const getPatientPaymentTrail = async (req, res) => {
+  try {
+    const filter = hospitalFilter(req);
+    const { query = '', patientId = '', uhid = '' } = req.query;
+
+    // 1. Search patients when query is provided without specific patientId/uhid
+    if (!patientId && !uhid) {
+      const q = String(query || '').trim();
+      if (!q) {
+        return res.status(200).json({ patients: [] });
+      }
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+
+      const matchedAdmissions = await IpdAdmission.find({ ...filter, ipdNumber: regex })
+        .select('patientId')
+        .limit(10)
+        .lean();
+      const admPatientIds = matchedAdmissions.map((a) => a.patientId).filter(Boolean);
+
+      const orConds = [
+        { patientName: regex },
+        { uhid: regex },
+        { mobile: regex }
+      ];
+      if (admPatientIds.length > 0) {
+        orConds.push({ _id: { $in: admPatientIds } });
+      }
+
+      const patients = await Patient.find({ ...filter, $or: orConds })
+        .select('patientName uhid mobile age gender')
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean();
+
+      return res.status(200).json({ patients });
+    }
+
+    // 2. Load specific patient
+    const patQuery = { ...filter };
+    if (patientId) patQuery._id = patientId;
+    else if (uhid) patQuery.uhid = String(uhid).trim();
+
+    const patient = await Patient.findOne(patQuery)
+      .select('patientName uhid mobile age gender address')
+      .lean();
+
+    if (!patient) {
+      return res.status(404).json({ message: 'Patient not found' });
+    }
+
+    const AdvancePayment = require('../models/AdvancePayment');
+    const [admissions, bills, visits, labBills, pharmacyBills, advancePayments] = await Promise.all([
+      IpdAdmission.find({ ...filter, patientId: patient._id })
+        .select('ipdNumber status admissionDate dischargeDate ward bedNumber')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Billing.find({ ...filter, patientId: patient._id, status: { $ne: 'Cancelled' } }).lean(),
+      Visit.find({ ...filter, patientId: patient._id })
+        .populate('doctorId', 'doctorName username')
+        .lean(),
+      LabBill.find({ ...filter, patientId: patient._id }).lean(),
+      PharmacyBill.find({ ...filter, patientId: patient._id, status: { $ne: 'Cancelled' } }).lean(),
+      AdvancePayment.find({ ...filter, patientId: patient._id }).lean()
+    ]);
+
+    const billedSourceIds = new Set();
+    const billedBillNos = new Set();
+    bills.forEach((b) => {
+      (b.items || []).forEach((it) => {
+        if (it.sourceId) billedSourceIds.add(String(it.sourceId));
+      });
+      if (b.billNo) billedBillNos.add(String(b.billNo));
+      if (b.invoiceNo) billedBillNos.add(String(b.invoiceNo));
+    });
+
+    const trail = [];
+    let totalBilled = 0;
+    let totalPaid = 0;
+    let totalAdvance = 0;
+
+    // A. IPD Advance Payments
+    advancePayments.forEach((adv) => {
+      const amt = Number(adv.amount || 0);
+      if (amt <= 0) return;
+      totalAdvance += amt;
+      totalPaid += amt;
+      trail.push({
+        id: `adv_${adv._id}`,
+        sortOrder: 2,
+        date: adv.createdAt || adv.date,
+        stage: 'Record Advance',
+        source: 'IPD Advance',
+        referenceNo: adv.receiptNo || adv.ipdNumber || 'ADV',
+        paymentMode: adv.paymentMode || 'Cash',
+        billedAmount: 0,
+        paidAmount: Number(amt.toFixed(2)),
+        remarks: adv.remarks || (adv.ipdNumber ? `IPD: ${adv.ipdNumber}` : ''),
+        recordedBy: adv.collectedByName || 'Reception'
+      });
+    });
+
+    // B. Consolidated / General Billing Invoices
+    bills.forEach((b) => {
+      const refNo = b.invoiceNo || b.billNo || String(b._id).slice(-6);
+      const billCharge = Number(b.grandTotal ?? b.totalAmount ?? 0);
+      if (billCharge > 0) {
+        totalBilled += billCharge;
+        trail.push({
+          id: `bill_charge_${b._id}`,
+          sortOrder: 1,
+          date: b.billDate || b.createdAt,
+          stage: b.billType === 'IPD' ? 'IPD Bill Generated' : `${b.billType || 'General'} Bill Generated`,
+          source: b.billType || 'Billing',
+          referenceNo: refNo,
+          paymentMode: '-',
+          billedAmount: Number(billCharge.toFixed(2)),
+          paidAmount: 0,
+          remarks: b.remarks || '',
+          recordedBy: b.createdByName || '-'
+        });
+      }
+
+      if (Array.isArray(b.payments) && b.payments.length > 0) {
+        b.payments.forEach((p, idx) => {
+          const amt = Number(p.amount || 0);
+          if (amt <= 0) return;
+          totalPaid += amt;
+          const isFinal = b.billType === 'IPD' && idx === b.payments.length - 1 && Number(b.dueAmount || 0) <= 0;
+          trail.push({
+            id: `bill_pay_${b._id}_${idx}`,
+            sortOrder: 2,
+            date: p.date || b.billDate || b.createdAt,
+            stage: isFinal ? 'Final Closing Payment' : 'Bill Payment',
+            source: b.billType || 'Billing',
+            referenceNo: refNo,
+            paymentMode: p.paymentMode || 'Cash',
+            billedAmount: 0,
+            paidAmount: Number(amt.toFixed(2)),
+            remarks: p.remarks || '',
+            recordedBy: p.collectedByName || '-'
+          });
+        });
+      } else if (Number(b.amountPaid || 0) > 0) {
+        const amt = Number(b.amountPaid || 0);
+        totalPaid += amt;
+        const isFinal = b.billType === 'IPD' && Number(b.dueAmount || 0) <= 0;
+        trail.push({
+          id: `bill_pay_${b._id}`,
+          sortOrder: 2,
+          date: b.billDate || b.createdAt,
+          stage: isFinal ? 'Final Closing Payment' : 'Bill Payment',
+          source: b.billType || 'Billing',
+          referenceNo: refNo,
+          paymentMode: b.paymentMode || 'Cash',
+          billedAmount: 0,
+          paidAmount: Number(amt.toFixed(2)),
+          remarks: '',
+          recordedBy: '-'
+        });
+      }
+    });
+
+    // C. Standalone OPD Visits (not already consolidated into Billing)
+    visits.forEach((v) => {
+      if (v.visitType === 'Lab' || v.slot === 'Lab Walk-in' || (v.department && v.department.toLowerCase().includes('lab'))) {
+        return;
+      }
+      if (billedSourceIds.has(String(v._id)) || (v.billNumber && billedBillNos.has(String(v.billNumber)))) {
+        return;
+      }
+      const fee = Number(v.netOpdFee || 0);
+      const refNo = v.billNumber || v.registrationNumber || '-';
+      const dt = v.registrationDate || v.createdAt;
+      if (fee > 0) {
+        totalBilled += fee;
+        trail.push({
+          id: `opd_charge_${v._id}`,
+          sortOrder: 1,
+          date: dt,
+          stage: 'OPD Registration Fee',
+          source: 'OPD',
+          referenceNo: refNo,
+          paymentMode: '-',
+          billedAmount: Number(fee.toFixed(2)),
+          paidAmount: 0,
+          remarks: v.doctorId?.doctorName ? `Dr. ${v.doctorId.doctorName}` : '',
+          recordedBy: 'Reception'
+        });
+      }
+      let netPaid = 0;
+      if (v.paymentStatus === 'Paid') {
+        netPaid = fee;
+      } else if (v.paymentStatus === 'Refunded' || v.isRefunded) {
+        const refAmt = v.refundAmount !== undefined && v.refundAmount !== null ? Number(v.refundAmount) : fee;
+        netPaid = Math.max(0, fee - refAmt);
+      }
+      if (netPaid > 0) {
+        totalPaid += netPaid;
+        trail.push({
+          id: `opd_pay_${v._id}`,
+          sortOrder: 2,
+          date: dt,
+          stage: 'OPD Payment',
+          source: 'OPD',
+          referenceNo: refNo,
+          paymentMode: v.paymentMode || 'Cash',
+          billedAmount: 0,
+          paidAmount: Number(netPaid.toFixed(2)),
+          remarks: '',
+          recordedBy: 'Reception'
+        });
+      }
+    });
+
+    // D. Standalone Lab Bills (not already consolidated into Billing)
+    labBills.forEach((lb) => {
+      if ((lb.billNo && billedBillNos.has(String(lb.billNo))) || (lb.labId && billedBillNos.has(String(lb.labId)))) {
+        return;
+      }
+      const refNo = lb.billNo || (lb.labId ? `LAB${lb.labId}` : String(lb._id).slice(-6));
+      const charge = Number(lb.totalAmount ?? lb.grandTotal ?? 0);
+      if (charge > 0) {
+        totalBilled += charge;
+        trail.push({
+          id: `lab_charge_${lb._id}`,
+          sortOrder: 1,
+          date: lb.createdAt,
+          stage: lb.isIpd ? 'Lab Bill (IPD)' : 'Lab Bill',
+          source: 'Lab',
+          referenceNo: refNo,
+          paymentMode: '-',
+          billedAmount: Number(charge.toFixed(2)),
+          paidAmount: 0,
+          remarks: lb.paymentStatus === 'Unpaid' ? 'Credit / Unpaid' : '',
+          recordedBy: 'Lab'
+        });
+      }
+      if (Array.isArray(lb.payments) && lb.payments.length > 0) {
+        lb.payments.forEach((p, idx) => {
+          const amt = Number(p.amount || 0);
+          if (amt <= 0) return;
+          totalPaid += amt;
+          trail.push({
+            id: `lab_pay_${lb._id}_${idx}`,
+            sortOrder: 2,
+            date: p.date || lb.createdAt,
+            stage: idx === 0 ? 'Lab Payment' : 'Lab Credit Settlement',
+            source: 'Lab',
+            referenceNo: refNo,
+            paymentMode: p.paymentMethod || 'Cash',
+            billedAmount: 0,
+            paidAmount: Number(amt.toFixed(2)),
+            remarks: p.remarks || '',
+            recordedBy: 'Reception/Lab'
+          });
+        });
+      } else if (Number(lb.paidAmount || 0) > 0) {
+        const amt = Number(lb.paidAmount || 0);
+        totalPaid += amt;
+        trail.push({
+          id: `lab_pay_${lb._id}`,
+          sortOrder: 2,
+          date: lb.createdAt,
+          stage: 'Lab Payment',
+          source: 'Lab',
+          referenceNo: refNo,
+          paymentMode: 'Cash',
+          billedAmount: 0,
+          paidAmount: Number(amt.toFixed(2)),
+          remarks: '',
+          recordedBy: 'Reception/Lab'
+        });
+      }
+    });
+
+    // E. Pharmacy Bills
+    pharmacyBills.forEach((pb) => {
+      const refNo = pb.billNumber || String(pb._id).slice(-6);
+      const dt = pb.billDate || pb.createdAt;
+      const charge = Number(pb.grandTotal ?? pb.totalAmount ?? 0);
+      if (charge > 0) {
+        totalBilled += charge;
+        trail.push({
+          id: `pharm_charge_${pb._id}`,
+          sortOrder: 1,
+          date: dt,
+          stage: pb.isIpd ? 'Pharmacy Bill (IPD)' : 'Pharmacy Bill',
+          source: 'Pharmacy',
+          referenceNo: refNo,
+          paymentMode: '-',
+          billedAmount: Number(charge.toFixed(2)),
+          paidAmount: 0,
+          remarks: `${(pb.items || []).length} item(s)`,
+          recordedBy: 'Pharmacy'
+        });
+      }
+      const paid = Number(pb.paidAmount || 0);
+      if (paid > 0) {
+        totalPaid += paid;
+        trail.push({
+          id: `pharm_pay_${pb._id}`,
+          sortOrder: 2,
+          date: dt,
+          stage: 'Pharmacy Payment',
+          source: 'Pharmacy',
+          referenceNo: refNo,
+          paymentMode: pb.paymentMethod || 'Cash',
+          billedAmount: 0,
+          paidAmount: Number(paid.toFixed(2)),
+          remarks: '',
+          recordedBy: 'Pharmacy'
+        });
+      }
+    });
+
+    // Sort chronologically (charges before payments at identical timestamp)
+    trail.sort((a, b) => {
+      const tDiff = new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime();
+      if (tDiff !== 0) return tDiff;
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+
+    let runningBalance = 0;
+    const trailWithBalance = trail.map((row) => {
+      runningBalance = Number((runningBalance + Number(row.billedAmount || 0) - Number(row.paidAmount || 0)).toFixed(2));
+      return {
+        ...row,
+        runningBalance
+      };
+    });
+
+    const remainingDue = Number((totalBilled - totalPaid).toFixed(2));
+
+    res.status(200).json({
+      patient,
+      admissions,
+      summary: {
+        totalBilled: Number(totalBilled.toFixed(2)),
+        totalPaid: Number(totalPaid.toFixed(2)),
+        totalAdvance: Number(totalAdvance.toFixed(2)),
+        remainingDue
+      },
+      trail: trailWithBalance
+    });
+  } catch (error) {
+    console.error('getPatientPaymentTrail error:', error);
+    res.status(500).json({ message: 'Failed to load patient payment trail', error: error.message });
+  }
+};
+
 module.exports = {
   getHospitalSettings,
   createOrUpdateHospitalSettings,
@@ -3064,6 +3415,7 @@ module.exports = {
   getDoctorAvailability,
   getHospitalTracking,
   getPaymentDetails,
+  getPatientPaymentTrail,
   getDoctorTracking,
   getDoctorDetailedTracking,
   getDeleteDataPermission,

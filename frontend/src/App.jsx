@@ -18,6 +18,7 @@ import ReceptionLabBilling from './pages/reception/ReceptionLabBilling.jsx';
 import VisitingSpecialists from './pages/reception/VisitingSpecialists.jsx';
 import ReceptionPrintPrescription from './pages/reception/ReceptionPrintPrescription.jsx';
 import ReceptionAdvancePayment from './pages/reception/ReceptionAdvancePayment.jsx';
+import ReceptionAccounts from './pages/reception/ReceptionAccounts.jsx';
 import DoctorDashboard from './pages/doctor/DoctorDashboard.jsx';
 import DoctorPatientList from './pages/doctor/DoctorPatientList.jsx';
 import CompletedConsultations from './pages/doctor/CompletedConsultations.jsx';
@@ -115,6 +116,7 @@ function App() {
             <Route path="/reception/print-prescription" element={<ReceptionPrintPrescription />} />
             <Route path="/reception/admit-patient" element={<IpdAdmission />} />
             <Route path="/reception/advance-payment" element={<ReceptionAdvancePayment />} />
+            <Route path="/reception/accounts" element={<ReceptionAccounts />} />
             <Route path="/reception/lab-billing" element={<ReceptionLabBilling />} />
             <Route path="/reception/visiting-specialists" element={<VisitingSpecialists />} />
           </Route>
