@@ -11,7 +11,8 @@ import toast from 'react-hot-toast';
 import client from '../api/client';
 import SkeletonCard from './Skeleton/SkeletonCard';
 import PatientPaymentTrailModal from './PatientPaymentTrailModal';
-import { generatePaymentDetailsPdf, generateDoctorWiseCollectionPdf } from '../utils/paymentDetailsPdf';
+import DoctorWisePrintModal from './DoctorWisePrintModal';
+import { generatePaymentDetailsPdf } from '../utils/paymentDetailsPdf';
 
 const to24HourTime = (timeStr, amPm) => {
   if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '';
@@ -43,6 +44,8 @@ const AccountsCollectionView = ({
   const [paymentDetailsLoading, setPaymentDetailsLoading] = useState(false);
   const [trailModalOpen, setTrailModalOpen] = useState(false);
   const [trailInitialUhid, setTrailInitialUhid] = useState('');
+  const [doctorWisePrintOpen, setDoctorWisePrintOpen] = useState(false);
+  const [doctorWisePrintPayload, setDoctorWisePrintPayload] = useState({ rows: [], totals: {}, sourceLabel: 'All Sources' });
 
   const trailEndpoint = endpoint.includes('/patients/')
     ? '/patients/payment-trail'
@@ -865,13 +868,12 @@ const AccountsCollectionView = ({
                           billing: 'IPD / General Billing Only',
                           credit: 'Credit Bill Collection Only'
                         };
-                        generateDoctorWiseCollectionPdf({
+                        setDoctorWisePrintPayload({
                           rows: doctorWiseRows,
                           totals: doctorWiseTotals,
-                          periodLabel: getPaymentPeriodLabel(),
-                          sourceLabel: sourceNames[paymentSource] || 'All Sources',
-                          hospitalName: resolveHospitalName()
+                          sourceLabel: sourceNames[paymentSource] || 'All Sources'
                         });
+                        setDoctorWisePrintOpen(true);
                       }}
                       className="px-3.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-40 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                     >
@@ -935,6 +937,16 @@ const AccountsCollectionView = ({
         onClose={() => setTrailModalOpen(false)}
         trailEndpoint={trailEndpoint}
         initialUhid={trailInitialUhid}
+        hospitalName={resolveHospitalName()}
+      />
+
+      <DoctorWisePrintModal
+        isOpen={doctorWisePrintOpen}
+        onClose={() => setDoctorWisePrintOpen(false)}
+        rows={doctorWisePrintPayload.rows}
+        totals={doctorWisePrintPayload.totals}
+        periodLabel={getPaymentPeriodLabel()}
+        sourceLabel={doctorWisePrintPayload.sourceLabel}
         hospitalName={resolveHospitalName()}
       />
     </div>

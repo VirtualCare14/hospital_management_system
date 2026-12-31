@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Search, Bed, Coins, Printer, RefreshCw, UserCheck, Calendar, Stethoscope, CheckCircle2, Clock
+  Search, Bed, Coins, Printer, RefreshCw, UserCheck, Calendar, Stethoscope, CheckCircle2, Clock, FileText, AlertCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import client from '../../api/client';
@@ -13,10 +13,22 @@ const ReceptionAdvancePayment = () => {
   const [admissions, setAdmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All'); // 'All' | 'Admitted' | 'Discharged'
   const [selectedAdmission, setSelectedAdmission] = useState(null);
+
+  const [paymentType, setPaymentType] = useState('advance'); // 'advance' | 'final'
 
   const [advances, setAdvances] = useState([]);
   const [loadingAdvances, setLoadingAdvances] = useState(false);
+
+  // Final Bill State
+  const [finalBillLoading, setFinalBillLoading] = useState(false);
+  const [generatedBillData, setGeneratedBillData] = useState(null);
+  const [existingFinalBill, setExistingFinalBill] = useState(null);
+  const [finalPayAmount, setFinalPayAmount] = useState('');
+  const [finalPayMode, setFinalPayMode] = useState('Cash');
+  const [finalPayRemarks, setFinalPayRemarks] = useState('');
+  const [submittingFinal, setSubmittingFinal] = useState(false);
 
   const [amount, setAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
@@ -29,12 +41,11 @@ const ReceptionAdvancePayment = () => {
   const fetchAdmittedPatients = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await client.get('/ipd/patients', { params: { status: 'Admitted', limit: 200 } });
+      const { data } = await client.get('/ipd/patients', { params: { limit: 250 } });
       const list = Array.isArray(data) ? data : (Array.isArray(data?.admissions) ? data.admissions : []);
-      const admitted = list.filter((a) => a.status !== 'Discharged');
-      setAdmissions(admitted);
+      setAdmissions(list);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to load admitted IPD patients');
+      toast.error(err.response?.data?.message || 'Failed to load IPD patients');
       setAdmissions([]);
     } finally {
       setLoading(false);
@@ -62,6 +73,45 @@ const ReceptionAdvancePayment = () => {
     }
   }, []);
 
+  const fetchFinalBillDetails = useCallback(async (uhid) => {
+    if (!uhid) {
+      setGeneratedBillData(null);
+      setExistingFinalBill(null);
+      return;
+    }
+    setFinalBillLoading(true);
+    try {
+      const [genRes, billsRes] = await Promise.all([
+        client.get(`/billing/generate/${encodeURIComponent(uhid)}?billType=IPD`),
+        client.get(`/billing/patient/${encodeURIComponent(uhid)}`)
+      ]);
+      const genData = genRes.data || null;
+      setGeneratedBillData(genData);
+
+      const billsList = Array.isArray(billsRes.data) ? billsRes.data : [];
+      const ipdFinal = billsList.find((b) => b.billType === 'IPD' && b.status === 'Final');
+      setExistingFinalBill(ipdFinal || null);
+
+      if (ipdFinal) {
+        const due = Math.max(0, Number(ipdFinal.dueAmount || 0));
+        setFinalPayAmount(due > 0 ? String(due.toFixed(2)) : '');
+      } else if (genData) {
+        const sub = Number(genData.subtotal || 0);
+        const adv = Number(genData.totalAdvance || 0);
+        const net = Math.max(0, sub - adv);
+        setFinalPayAmount(net > 0 ? String(net.toFixed(2)) : '0');
+      }
+      setFinalPayMode('Cash');
+      setFinalPayRemarks('');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load final IPD bill details');
+      setGeneratedBillData(null);
+      setExistingFinalBill(null);
+    } finally {
+      setFinalBillLoading(false);
+    }
+  }, []);
+
   const handleSelectAdmission = (adm) => {
     setSelectedAdmission(adm);
     setAmount('');
@@ -69,12 +119,25 @@ const ReceptionAdvancePayment = () => {
     setRemarks('');
     const uhid = adm?.patientId?.uhid || adm?.uhid || '';
     fetchPatientAdvances(uhid);
+    if (paymentType === 'final') {
+      fetchFinalBillDetails(uhid);
+    }
   };
+
+  useEffect(() => {
+    if (paymentType === 'final' && selectedAdmission) {
+      const uhid = selectedAdmission?.patientId?.uhid || selectedAdmission?.uhid || '';
+      fetchFinalBillDetails(uhid);
+    }
+  }, [paymentType, selectedAdmission, fetchFinalBillDetails]);
 
   const filteredAdmissions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return admissions;
     return admissions.filter((a) => {
+      const isDischarged = a.status === 'Discharged';
+      if (statusFilter === 'Admitted' && isDischarged) return false;
+      if (statusFilter === 'Discharged' && !isDischarged) return false;
+      if (!q) return true;
       const p = a.patientId || {};
       return (
         (p.patientName || '').toLowerCase().includes(q) ||
@@ -84,7 +147,7 @@ const ReceptionAdvancePayment = () => {
         (a.pidNumber || '').toLowerCase().includes(q)
       );
     });
-  }, [admissions, search]);
+  }, [admissions, search, statusFilter]);
 
   const totalActiveAdvance = useMemo(
     () => advances.filter((a) => !a.isAdjusted).reduce((sum, a) => sum + (Number(a.amount) || 0), 0),
@@ -94,7 +157,7 @@ const ReceptionAdvancePayment = () => {
   const handleCollectAdvance = async (e) => {
     e.preventDefault();
     if (!selectedAdmission) {
-      toast.error('Please select an admitted IPD patient first');
+      toast.error('Please select an IPD patient first');
       return;
     }
     const numAmount = Number(amount);
@@ -138,6 +201,111 @@ const ReceptionAdvancePayment = () => {
     }
   };
 
+  const handleSubmitFinalBillPayment = async (e) => {
+    e.preventDefault();
+    if (!selectedAdmission) return;
+    const patient = selectedAdmission.patientId || {};
+    const patientId = patient._id || selectedAdmission.patientId;
+    const uhid = patient.uhid || selectedAdmission.uhid;
+    const payAmt = Number(finalPayAmount || 0);
+
+    if (payAmt < 0) {
+      toast.error('Payment amount cannot be negative');
+      return;
+    }
+
+    setSubmittingFinal(true);
+    try {
+      if (existingFinalBill) {
+        if (payAmt <= 0) {
+          toast.error('Please enter a valid positive payment amount');
+          setSubmittingFinal(false);
+          return;
+        }
+        const { data } = await client.post('/billing/dues/pay', {
+          billId: existingFinalBill._id,
+          amountPaid: payAmt,
+          paymentMode: finalPayMode,
+          remarks: finalPayRemarks.trim() || 'Final Closing Payment (Reception)'
+        });
+        toast.success(`Final bill payment of ₹${payAmt.toLocaleString('en-IN')} recorded`);
+        const updatedBill = data?.bill || existingFinalBill;
+        setReceiptData({
+          isFinalBill: true,
+          grandTotal: Number(updatedBill.grandTotal || 0),
+          advanceAdjusted: Number(updatedBill.advanceAdjusted || 0),
+          remainingDue: Math.max(0, Number(updatedBill.dueAmount ?? 0)),
+          receiptNo: updatedBill.invoiceNo || updatedBill.billNo || 'FINAL-BILL',
+          amount: payAmt,
+          paymentMode: finalPayMode,
+          remarks: finalPayRemarks.trim() || `Final Bill Payment (${updatedBill.invoiceNo || updatedBill.billNo || ''})`,
+          date: new Date().toLocaleDateString('en-GB'),
+          time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+          patient: {
+            _id: patient._id,
+            patientName: patient.patientName || '',
+            uhid: patient.uhid || uhid,
+            mobile: patient.mobile || '',
+            gender: patient.gender || '',
+            ipdNumber: selectedAdmission.ipdNumber || ''
+          }
+        });
+        setReceiptModalOpen(true);
+      } else {
+        const items = generatedBillData?.items || [];
+        const totalAdv = Number(generatedBillData?.totalAdvance || 0);
+        const { data } = await client.post('/billing', {
+          patientId,
+          uhid,
+          patientName: patient.patientName || '',
+          patientMobile: patient.mobile || '',
+          patientGender: patient.gender || '',
+          patientAge: generatedBillData?.patient?.patientAge,
+          doctorName: generatedBillData?.patient?.doctorName || selectedAdmission.doctorInCharge?.doctorName || '',
+          billType: 'IPD',
+          items,
+          gstPercentage: 0,
+          discountPercentage: 0,
+          status: 'Final',
+          paymentMode: finalPayMode,
+          remarks: finalPayRemarks.trim() || 'Final IPD Bill (Reception)',
+          advanceAdjusted: totalAdv,
+          amountPaid: payAmt
+        });
+        const created = data?.bill || data;
+        toast.success(`Final IPD Bill generated (${created?.invoiceNo || created?.billNo || 'Finalized'})`);
+        if (payAmt > 0) {
+          setReceiptData({
+            isFinalBill: true,
+            grandTotal: Number(created?.grandTotal || 0),
+            advanceAdjusted: Number(created?.advanceAdjusted || totalAdv || 0),
+            remainingDue: Math.max(0, Number(created?.dueAmount ?? 0)),
+            receiptNo: created?.invoiceNo || created?.billNo || 'FINAL-BILL',
+            amount: payAmt,
+            paymentMode: finalPayMode,
+            remarks: finalPayRemarks.trim() || `Final IPD Bill Payment (${created?.invoiceNo || created?.billNo || ''})`,
+            date: new Date().toLocaleDateString('en-GB'),
+            time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+            patient: {
+              _id: patient._id,
+              patientName: patient.patientName || '',
+              uhid: patient.uhid || uhid,
+              mobile: patient.mobile || '',
+              gender: patient.gender || '',
+              ipdNumber: selectedAdmission.ipdNumber || ''
+            }
+          });
+          setReceiptModalOpen(true);
+        }
+      }
+      await Promise.all([fetchPatientAdvances(uhid), fetchFinalBillDetails(uhid)]);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to process final bill payment');
+    } finally {
+      setSubmittingFinal(false);
+    }
+  };
+
   const handleOpenReceipt = (adv) => {
     const p = selectedAdmission?.patientId || {};
     setReceiptData({
@@ -162,10 +330,10 @@ const ReceptionAdvancePayment = () => {
             <span className="p-2 rounded-xl bg-orange-100 text-orange-600">
               <Coins className="h-6 w-6" />
             </span>
-            IPD Advance Payment (Reception)
+            IPD Advance &amp; Final Payment (Reception)
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Collect IPD advance payments from admitted patients. Receipts sync automatically with Billing and deduct once at discharge.
+            Collect IPD advance payments or process Final IPD Bill settlements. Receipts sync automatically with Billing &amp; Accounts.
           </p>
         </div>
         <button
@@ -174,12 +342,12 @@ const ReceptionAdvancePayment = () => {
           className="btn-secondary text-xs py-2 px-3.5 inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Admitted Patients
+          Refresh IPD Patients
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Search & Select Admitted IPD Patient */}
+        {/* Left: Search & Select IPD Patient */}
         <div className="lg:col-span-5 card p-4 space-y-3 flex flex-col max-h-[680px]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
@@ -192,20 +360,38 @@ const ReceptionAdvancePayment = () => {
             />
           </div>
 
+          <div className="flex items-center gap-1.5">
+            {['All', 'Admitted', 'Discharged'].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                  statusFilter === st
+                    ? 'bg-orange-500 text-white border-orange-500'
+                    : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
           <div className="text-xs font-bold text-gray-500 uppercase tracking-wide flex justify-between px-1">
-            <span>Admitted IPD Patients</span>
+            <span>IPD Patients ({statusFilter})</span>
             <span>{filteredAdmissions.length} found</span>
           </div>
 
           <div className="overflow-y-auto space-y-2 flex-1 pr-1">
             {loading ? (
-              <div className="p-8 text-center text-xs text-gray-400">Loading admitted IPD patients...</div>
+              <div className="p-8 text-center text-xs text-gray-400">Loading IPD patients...</div>
             ) : filteredAdmissions.length === 0 ? (
-              <div className="p-8 text-center text-xs text-gray-400">No admitted IPD patients match your search.</div>
+              <div className="p-8 text-center text-xs text-gray-400">No IPD patients match your search.</div>
             ) : (
               filteredAdmissions.map((adm) => {
                 const p = adm.patientId || {};
                 const isSelected = selectedAdmission?._id === adm._id;
+                const isDischarged = adm.status === 'Discharged';
                 return (
                   <button
                     key={adm._id}
@@ -219,9 +405,16 @@ const ReceptionAdvancePayment = () => {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold text-sm text-gray-900">{p.patientName || 'Unknown'}</span>
-                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-orange-100 text-orange-800">
-                        {adm.ipdNumber || 'IPD'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          isDischarged ? 'bg-gray-100 text-gray-700' : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {adm.status || 'Admitted'}
+                        </span>
+                        <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-orange-100 text-orange-800">
+                          {adm.ipdNumber || 'IPD'}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-xs text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                       <span className="font-mono font-semibold text-gray-700">{formatUhid(p.uhid)}</span>
@@ -240,13 +433,13 @@ const ReceptionAdvancePayment = () => {
           </div>
         </div>
 
-        {/* Right: Admission Summary + Advance Entry Form + History */}
+        {/* Right: Admission Summary + Advance / Final Bill Toggle + Form + History */}
         <div className="lg:col-span-7 space-y-5">
           {!selectedAdmission ? (
             <div className="card p-12 text-center text-gray-400">
               <Bed className="h-12 w-12 mx-auto mb-3 opacity-40 text-orange-400" />
-              <p className="font-bold text-gray-600">Select an Admitted IPD Patient</p>
-              <p className="text-xs mt-1">Choose a patient from the left panel to collect an advance payment and print a receipt.</p>
+              <p className="font-bold text-gray-600">Select an IPD Patient</p>
+              <p className="text-xs mt-1">Choose a patient from the left panel to collect an advance payment or process a Final Bill.</p>
             </div>
           ) : (
             <>
@@ -260,7 +453,7 @@ const ReceptionAdvancePayment = () => {
                         {selectedAdmission.patientId?.patientName}
                       </h2>
                       <p className="text-xs text-gray-500 font-semibold">
-                        UHID: <span className="font-mono text-gray-800">{formatUhid(selectedAdmission.patientId?.uhid)}</span> • IPD: <span className="font-mono text-orange-700">{selectedAdmission.ipdNumber}</span>
+                        UHID: <span className="font-mono text-gray-800">{formatUhid(selectedAdmission.patientId?.uhid)}</span> • IPD: <span className="font-mono text-orange-700">{selectedAdmission.ipdNumber}</span> • <span className="font-bold">{selectedAdmission.status}</span>
                       </p>
                     </div>
                   </div>
@@ -300,67 +493,350 @@ const ReceptionAdvancePayment = () => {
                 </div>
               </div>
 
-              {/* Collect Advance Form */}
-              <form onSubmit={handleCollectAdvance} className="card p-5 space-y-4">
-                <h3 className="font-extrabold text-gray-900 text-sm uppercase tracking-wider border-b border-orange-100 pb-2">
-                  Collect Advance Payment
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
-                      Advance Amount (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      required
-                      className="input py-2.5 text-sm font-bold text-gray-900"
-                      placeholder="e.g. 5000"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
+              {/* Payment Type Selector: Advance Payment vs Final Bill */}
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPaymentType('advance')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
+                    paymentType === 'advance'
+                      ? 'border-orange-500 bg-orange-50 shadow-xs'
+                      : 'border-gray-200 bg-white hover:border-orange-300'
+                  }`}
+                >
+                  <div className={`p-2 rounded-xl ${paymentType === 'advance' ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                    <Coins className="h-5 w-5" />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
-                      Payment Mode *
-                    </label>
-                    <select
-                      className="input py-2.5 text-sm font-bold text-gray-900 cursor-pointer"
-                      value={paymentMode}
-                      onChange={(e) => setPaymentMode(e.target.value)}
-                    >
-                      {PAYMENT_MODES.map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
+                    <div className="text-sm font-black text-gray-900">Advance Payment</div>
+                    <div className="text-[11px] text-gray-500 font-medium">Collect deposit / interim advance</div>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
-                      Remarks
-                    </label>
-                    <input
-                      type="text"
-                      className="input py-2.5 text-sm text-gray-900"
-                      placeholder="e.g. Admission deposit / Room & treatment advance..."
-                      value={remarks}
-                      onChange={(e) => setRemarks(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="btn py-2.5 px-6 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Coins className="h-4 w-4" />
-                    {submitting ? 'Recording Advance...' : 'Save & Generate Receipt'}
-                  </button>
-                </div>
-              </form>
+                </button>
 
-              {/* Advance Payment History */}
+                <button
+                  type="button"
+                  onClick={() => setPaymentType('final')}
+                  className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
+                    paymentType === 'final'
+                      ? 'border-indigo-500 bg-indigo-50 shadow-xs'
+                      : 'border-gray-200 bg-white hover:border-indigo-300'
+                  }`}
+                >
+                  <div className={`p-2 rounded-xl ${paymentType === 'final' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
+                    <FileText className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-gray-900">Final Bill</div>
+                    <div className="text-[11px] text-gray-500 font-medium">View &amp; pay final IPD closing bill</div>
+                  </div>
+                </button>
+              </div>
+
+              {paymentType === 'advance' ? (
+                  <form onSubmit={handleCollectAdvance} className="card p-5 space-y-4">
+                    <h3 className="font-extrabold text-gray-900 text-sm uppercase tracking-wider border-b border-orange-100 pb-2">
+                      Collect Advance Payment
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                          Advance Amount (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          required
+                          className="input py-2.5 text-sm font-bold text-gray-900"
+                          placeholder="e.g. 5000"
+                          value={amount}
+                          onChange={(e) => setAmount(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                          Payment Mode *
+                        </label>
+                        <select
+                          className="input py-2.5 text-sm font-bold text-gray-900 cursor-pointer"
+                          value={paymentMode}
+                          onChange={(e) => setPaymentMode(e.target.value)}
+                        >
+                          {PAYMENT_MODES.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                          Remarks
+                        </label>
+                        <input
+                          type="text"
+                          className="input py-2.5 text-sm text-gray-900"
+                          placeholder="e.g. Admission deposit / Room & treatment advance..."
+                          value={remarks}
+                          onChange={(e) => setRemarks(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="btn py-2.5 px-6 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <Coins className="h-4 w-4" />
+                        {submitting ? 'Recording Advance...' : 'Save & Generate Receipt'}
+                      </button>
+                    </div>
+                  </form>
+              ) : (
+                /* Final Bill Section */
+                <div className="card p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-indigo-100 pb-2">
+                    <h3 className="font-extrabold text-gray-900 text-sm uppercase tracking-wider flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-indigo-600" />
+                      <span>Final IPD Bill &amp; Settlement</span>
+                    </h3>
+                    {existingFinalBill && (
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">
+                          Bill #{existingFinalBill.invoiceNo || existingFinalBill.billNo} • {existingFinalBill.paymentStatus}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const p = selectedAdmission?.patientId || {};
+                            setReceiptData({
+                              isFinalBill: true,
+                              grandTotal: Number(existingFinalBill.grandTotal || 0),
+                              advanceAdjusted: Number(existingFinalBill.advanceAdjusted || 0),
+                              remainingDue: Math.max(0, Number(existingFinalBill.dueAmount || 0)),
+                              receiptNo: existingFinalBill.invoiceNo || existingFinalBill.billNo || 'FINAL-BILL',
+                              amount: Number(existingFinalBill.amountPaid || 0),
+                              paymentMode: existingFinalBill.paymentMode || 'Cash',
+                              remarks: `Final IPD Bill (${existingFinalBill.invoiceNo || existingFinalBill.billNo || ''})`,
+                              date: existingFinalBill.billDate ? new Date(existingFinalBill.billDate).toLocaleDateString('en-GB') : new Date().toLocaleDateString('en-GB'),
+                              time: existingFinalBill.createdAt ? new Date(existingFinalBill.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '',
+                              patient: {
+                                _id: p._id,
+                                patientName: p.patientName || '',
+                                uhid: p.uhid || selectedAdmission?.uhid || '',
+                                mobile: p.mobile || '',
+                                gender: p.gender || '',
+                                ipdNumber: selectedAdmission?.ipdNumber || ''
+                              }
+                            });
+                            setReceiptModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-bold cursor-pointer"
+                        >
+                          <Printer className="h-3.5 w-3.5" /> Print Final Receipt
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {finalBillLoading ? (
+                    <div className="p-8 text-center text-xs text-gray-400">Loading final IPD bill details...</div>
+                  ) : existingFinalBill ? (
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Grand Total</span>
+                          <span className="text-base font-black text-slate-900">₹{Number(existingFinalBill.grandTotal || 0).toFixed(2)}</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                          <span className="text-[10px] font-bold uppercase text-blue-700 block">Advance Adjusted</span>
+                          <span className="text-base font-black text-blue-900">₹{Number(existingFinalBill.advanceAdjusted || 0).toFixed(2)}</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                          <span className="text-[10px] font-bold uppercase text-emerald-700 block">Already Paid</span>
+                          <span className="text-base font-black text-emerald-900">₹{Number(existingFinalBill.amountPaid || 0).toFixed(2)}</span>
+                        </div>
+                        <div className={`p-3 rounded-xl border ${Number(existingFinalBill.dueAmount || 0) > 0 ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
+                          <span className={`text-[10px] font-bold uppercase block ${Number(existingFinalBill.dueAmount || 0) > 0 ? 'text-red-700' : 'text-emerald-700'}`}>Remaining Due</span>
+                          <span className={`text-base font-black ${Number(existingFinalBill.dueAmount || 0) > 0 ? 'text-red-800' : 'text-emerald-800'}`}>₹{Number(existingFinalBill.dueAmount || 0).toFixed(2)}</span>
+                        </div>
+                      </div>
+
+                      {Number(existingFinalBill.dueAmount || 0) > 0 ? (
+                        <form onSubmit={handleSubmitFinalBillPayment} className="space-y-4 pt-2 border-t border-gray-100">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Final Payment Amount (₹) *
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max={Number(existingFinalBill.dueAmount || 0)}
+                                step="0.01"
+                                required
+                                className="input py-2.5 text-sm font-bold text-gray-900"
+                                value={finalPayAmount}
+                                onChange={(e) => setFinalPayAmount(e.target.value)}
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Payment Mode *
+                              </label>
+                              <select
+                                className="input py-2.5 text-sm font-bold text-gray-900 cursor-pointer"
+                                value={finalPayMode}
+                                onChange={(e) => setFinalPayMode(e.target.value)}
+                              >
+                                {PAYMENT_MODES.map((m) => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Remarks
+                              </label>
+                              <input
+                                type="text"
+                                className="input py-2.5 text-sm text-gray-900"
+                                placeholder="e.g. Final closing payment at discharge..."
+                                value={finalPayRemarks}
+                                onChange={(e) => setFinalPayRemarks(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={submittingFinal}
+                              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              {submittingFinal ? 'Recording Payment...' : 'Collect Final Payment & Print Receipt'}
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>This patient&apos;s Final IPD Bill is already fully settled.</span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {generatedBillData?.patient?.dischargeBlocked && (
+                        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+                          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                          <span>{generatedBillData.patient.dischargeBlockReason}</span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Charges</span>
+                          <span className="text-base font-black text-slate-900">₹{Number(generatedBillData?.subtotal || 0).toFixed(2)}</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                          <span className="text-[10px] font-bold uppercase text-blue-700 block">Advance Deducted</span>
+                          <span className="text-base font-black text-blue-900">₹{Number(generatedBillData?.totalAdvance || 0).toFixed(2)}</span>
+                        </div>
+                        <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                          <span className="text-[10px] font-bold uppercase text-indigo-700 block">Net Payable</span>
+                          <span className="text-base font-black text-indigo-900">
+                            ₹{Math.max(0, Number(generatedBillData?.subtotal || 0) - Number(generatedBillData?.totalAdvance || 0)).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {Array.isArray(generatedBillData?.items) && generatedBillData.items.length > 0 && (
+                        <div className="border border-gray-200 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-gray-50 text-[10px] font-bold uppercase text-gray-500 border-b border-gray-200 sticky top-0">
+                              <tr>
+                                <th className="p-2.5">Category</th>
+                                <th className="p-2.5">Description</th>
+                                <th className="p-2.5 text-center">Qty</th>
+                                <th className="p-2.5 text-right">Amount (₹)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                              {generatedBillData.items.map((it, idx) => (
+                                <tr key={idx}>
+                                  <td className="p-2.5 font-bold text-gray-700">{it.category}</td>
+                                  <td className="p-2.5 text-gray-800">{it.description}</td>
+                                  <td className="p-2.5 text-center">{it.quantity || 1}</td>
+                                  <td className="p-2.5 text-right font-bold">₹{Number(it.total || 0).toFixed(2)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {!generatedBillData?.patient?.dischargeBlocked && (
+                        <form onSubmit={handleSubmitFinalBillPayment} className="space-y-4 pt-2 border-t border-gray-100">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Final Payment Amount (₹) *
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                required
+                                className="input py-2.5 text-sm font-bold text-gray-900"
+                                value={finalPayAmount}
+                                onChange={(e) => setFinalPayAmount(e.target.value)}
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Payment Mode *
+                              </label>
+                              <select
+                                className="input py-2.5 text-sm font-bold text-gray-900 cursor-pointer"
+                                value={finalPayMode}
+                                onChange={(e) => setFinalPayMode(e.target.value)}
+                              >
+                                {PAYMENT_MODES.map((m) => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
+                                Remarks
+                              </label>
+                              <input
+                                type="text"
+                                className="input py-2.5 text-sm text-gray-900"
+                                placeholder="e.g. Final IPD bill payment at discharge..."
+                                value={finalPayRemarks}
+                                onChange={(e) => setFinalPayRemarks(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={submittingFinal}
+                              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              {submittingFinal ? 'Finalizing Bill...' : 'Finalize Bill & Generate Receipt'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Advance Payment History (Always visible for both Advance & Final Bill) */}
               <div className="card overflow-hidden">
                 <div className="p-4 border-b border-orange-100 flex items-center justify-between bg-orange-50/30">
                   <h3 className="font-extrabold text-gray-900 text-sm">Advance Payment History</h3>
