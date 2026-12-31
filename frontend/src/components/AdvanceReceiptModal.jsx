@@ -190,7 +190,7 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
             </div>
             <div>
               <h3 className="text-base font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
-                Advance Payment Receipt
+                {advanceData?.isFinalBill ? 'Final Bill Payment Receipt' : 'Advance Payment Receipt'}
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full border border-emerald-200">
                   Payment Recorded
                 </span>
@@ -307,7 +307,7 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
             <div className="text-center my-4">
               <div className="inline-block border-2 border-black px-6 py-1 rounded-sm bg-gray-50/50">
                 <h2 className="text-sm font-black uppercase tracking-widest text-black">
-                  ADVANCE PAYMENT RECEIPT
+                  {advanceData?.isFinalBill ? 'IPD FINAL BILL RECEIPT' : 'ADVANCE PAYMENT RECEIPT'}
                 </h2>
               </div>
               <p className="text-[10px] text-gray-500 font-semibold mt-1">
@@ -379,7 +379,13 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
                 </div>
                 <div className="flex justify-between">
                   <span className="font-bold text-gray-600">Ledger Status:</span>
-                  <span className="font-extrabold text-emerald-800">Unadjusted (Active)</span>
+                  <span className="font-extrabold text-emerald-800">
+                    {advanceData?.isFinalBill
+                      ? (Number(advanceData?.remainingDue || 0) <= 0
+                        ? 'Final Bill Settled'
+                        : `Partially Paid (Due: ₹${Number(advanceData?.remainingDue || 0).toFixed(2)})`)
+                      : 'Unadjusted (Active)'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -399,7 +405,16 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
                   <tr>
                     <td className="border border-black p-2.5 text-center font-bold">1</td>
                     <td className="border border-black p-2.5">
-                      <p className="font-black text-black">Advance Deposit towards Hospital Medical & Healthcare Services</p>
+                      <p className="font-black text-black">
+                        {advanceData?.isFinalBill
+                          ? 'Final IPD Bill Settlement towards Hospital Medical & Healthcare Services'
+                          : 'Advance Deposit towards Hospital Medical & Healthcare Services'}
+                      </p>
+                      {advanceData?.isFinalBill && advanceData?.grandTotal !== undefined && (
+                        <p className="text-[11px] text-gray-700 mt-1 font-semibold">
+                          Bill Total: ₹{Number(advanceData.grandTotal || 0).toFixed(2)} | Advance Adjusted: ₹{Number(advanceData.advanceAdjusted || 0).toFixed(2)} | Remaining Due: ₹{Number(advanceData.remainingDue || 0).toFixed(2)}
+                        </p>
+                      )}
                       {remarks && (
                         <p className="text-[11px] text-gray-600 mt-1 italic">
                           Notes / Reference: {remarks}
@@ -417,7 +432,7 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
                 <tfoot>
                   <tr className="font-black bg-gray-50 border-t-2 border-black">
                     <td colSpan={3} className="border border-black p-2.5 text-right text-xs uppercase tracking-wider">
-                      Total Advance Received:
+                      {advanceData?.isFinalBill ? 'Final Payment Received:' : 'Total Advance Received:'}
                     </td>
                     <td className="border border-black p-2.5 text-right font-mono font-black text-base text-black">
                       ₹{amount.toFixed(2)}
@@ -438,9 +453,19 @@ export default function AdvanceReceiptModal({ isOpen, onClose, advanceData, hosp
             {/* 6. ADVANCE LEDGER DECLARATION */}
             <div className="border border-dashed border-gray-400 p-2.5 rounded text-[10px] text-gray-600 space-y-0.5 my-4">
               <p className="font-bold text-gray-800 uppercase tracking-wider">Important Notes / Terms:</p>
-              <p>• This official receipt acknowledges advance deposit payment towards patient care and medical services.</p>
-              <p>• The advance deposit will be automatically credited and adjusted against the final hospital bill at the time of invoice settlement/discharge.</p>
-              <p>• Please preserve this receipt for final settlement reference.</p>
+              {advanceData?.isFinalBill ? (
+                <>
+                  <p>• This official receipt acknowledges final IPD bill payment towards patient care and hospital services.</p>
+                  <p>• All prior adjusted advance deposits are accounted for in the final bill settlement above.</p>
+                  <p>• Please preserve this receipt for your hospital records.</p>
+                </>
+              ) : (
+                <>
+                  <p>• This official receipt acknowledges advance deposit payment towards patient care and medical services.</p>
+                  <p>• The advance deposit will be automatically credited and adjusted against the final hospital bill at the time of invoice settlement/discharge.</p>
+                  <p>• Please preserve this receipt for final settlement reference.</p>
+                </>
+              )}
             </div>
 
             {/* 7. SIGNATURES & FOOTER */}
