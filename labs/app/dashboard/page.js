@@ -1948,8 +1948,18 @@ Clinical Interpretation:
 
       let rowsHtml = '';
       if (String(tName || '').toLowerCase().includes('widal')) {
-        const dilutions = getWidalDilutions(tName);
+        const widalTplRows = Array.isArray(matchedTest?.parameters) ? matchedTest.parameters.filter(p => p.fieldType === 'WidalRow') : [];
+        const dilutions = widalTplRows.length > 0 && widalTplRows[0].group
+          ? widalTplRows[0].group.split(',').map(s => s.trim()).filter(Boolean)
+          : getWidalDilutions(tName);
         let widalGrid = getWidalDefaultGrid(tName);
+        if (widalTplRows.length > 0) {
+          const tplGrid = {};
+          widalTplRows.forEach(r => {
+            try { tplGrid[r.name] = JSON.parse(r.referenceRange || '{}'); } catch { tplGrid[r.name] = {}; }
+          });
+          widalGrid = tplGrid;
+        }
         const widalJsonParam = reportData.report?.parameters?.find(rp => rp.name === 'widal_matrix_json');
         if (widalJsonParam && widalJsonParam.value) {
           try {
@@ -3406,7 +3416,16 @@ Clinical Interpretation:
     const widalTestName = testNames.find(t => normalizeString(t).includes('widal'));
     if (widalTestName) {
       const isTube = normalizeString(widalTestName).includes('tube');
-      const defaultGrid = getWidalDefaultGrid(widalTestName);
+      const widalMatched = findMatchedTest(widalTestName);
+      const widalTplRows = Array.isArray(widalMatched?.parameters) ? widalMatched.parameters.filter(p => p.fieldType === 'WidalRow') : [];
+      let defaultGrid = getWidalDefaultGrid(widalTestName);
+      if (widalTplRows.length > 0) {
+        const tplGrid = {};
+        widalTplRows.forEach(r => {
+          try { tplGrid[r.name] = JSON.parse(r.referenceRange || '{}'); } catch { tplGrid[r.name] = {}; }
+        });
+        defaultGrid = tplGrid;
+      }
       if (!initialParams['widal_matrix_json']) {
         initialParams['widal_matrix_json'] = JSON.stringify(defaultGrid);
       }

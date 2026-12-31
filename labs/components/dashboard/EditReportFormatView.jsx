@@ -14,6 +14,14 @@ import {
   Save
 } from 'lucide-react';
 
+const DEFAULT_WIDAL_ANTIGENS = [
+  'SALMONELLA TYPHI,O',
+  'SALMONELLA TYPHI,H',
+  'SALMONELLA PARATYPHI AH',
+  'SALMONELLA PARATYPHI BH'
+];
+const DEFAULT_WIDAL_DILUTIONS = ['1:20', '1:40', '1:80', '1:160', '1:320'];
+
 export default function EditReportFormatView({
   availableLabTests,
   setAvailableLabTests,
@@ -48,6 +56,37 @@ export default function EditReportFormatView({
     if (!testObj) return;
     setSelectedFormatTestId(testObj._id);
     setActiveFormatFormulaIdx(null);
+    const isWidal = String(testObj.title || testObj.test || '').toLowerCase().includes('widal');
+    const rawParams = Array.isArray(testObj.parameters) ? testObj.parameters : [];
+    const hasWidalRows = rawParams.some(p => p.fieldType === 'WidalRow');
+    let mappedParams;
+    if (isWidal && !hasWidalRows && rawParams.length === 0) {
+      const defRow = { '1:20': '+', '1:40': '+', '1:80': '-', '1:160': '-', '1:320': '-' };
+      mappedParams = DEFAULT_WIDAL_ANTIGENS.map((ant) => ({
+        group: DEFAULT_WIDAL_DILUTIONS.join(','),
+        name: ant,
+        unit: '',
+        referenceRange: JSON.stringify(defRow),
+        gender: 'Both',
+        fieldType: 'WidalRow',
+        valueOptions: [],
+        formula: '',
+        isCalculated: false
+      }));
+    } else {
+      mappedParams = rawParams.map(p => ({
+        ...p,
+        group: p.group || '',
+        name: p.name || '',
+        unit: p.unit || '',
+        referenceRange: p.referenceRange || p.normalRange || (p.min !== undefined && p.max !== undefined ? `${p.min} - ${p.max}` : ''),
+        gender: p.gender || 'Both',
+        fieldType: p.fieldType || 'Text',
+        valueOptions: Array.isArray(p.valueOptions) ? p.valueOptions : [],
+        formula: p.formula || '',
+        isCalculated: Boolean(p.isCalculated || p.formula)
+      }));
+    }
     setFormatForm({
       _id: testObj._id,
       category: testObj.category || 'LAB',
@@ -67,20 +106,7 @@ export default function EditReportFormatView({
           text: s.text || ''
         }))
         : [],
-      parameters: Array.isArray(testObj.parameters)
-        ? testObj.parameters.map(p => ({
-          ...p,
-          group: p.group || '',
-          name: p.name || '',
-          unit: p.unit || '',
-          referenceRange: p.referenceRange || p.normalRange || (p.min !== undefined && p.max !== undefined ? `${p.min} - ${p.max}` : ''),
-          gender: p.gender || 'Both',
-          fieldType: p.fieldType || 'Text',
-          valueOptions: Array.isArray(p.valueOptions) ? p.valueOptions : [],
-          formula: p.formula || '',
-          isCalculated: Boolean(p.isCalculated || p.formula)
-        }))
-        : []
+      parameters: mappedParams
     });
   };
 
@@ -282,6 +308,188 @@ return (
         </div>
 
         {/* Parameters & In-Between Headings */}
+        {String(formatForm.title || '').toLowerCase().includes('widal') ? (() => {
+          const widalRows = (formatForm.parameters || []).length > 0
+            ? formatForm.parameters
+            : DEFAULT_WIDAL_ANTIGENS.map((ant) => ({
+                group: DEFAULT_WIDAL_DILUTIONS.join(','),
+                name: ant,
+                unit: '',
+                referenceRange: JSON.stringify({ '1:20': '+', '1:40': '+', '1:80': '-', '1:160': '-', '1:320': '-' }),
+                gender: 'Both',
+                fieldType: 'WidalRow',
+                valueOptions: [],
+                formula: '',
+                isCalculated: false
+              }));
+          const rawDilutionsStr = widalRows[0]?.group || DEFAULT_WIDAL_DILUTIONS.join(',');
+          const widalDilutions = rawDilutionsStr.split(',').map(s => s.trim()).filter(Boolean);
+          const parseRowVals = (refStr) => {
+            try {
+              const obj = JSON.parse(refStr || '{}');
+              return obj && typeof obj === 'object' ? obj : {};
+            } catch {
+              return {};
+            }
+          };
+          const updateDilutionHeader = (dIdx, newVal) => {
+            const nextDils = [...widalDilutions];
+            const oldKey = nextDils[dIdx];
+            nextDils[dIdx] = newVal;
+            const nextGroup = nextDils.join(',');
+            setFormatForm(prev => ({
+              ...prev,
+              parameters: (prev.parameters || []).map((row) => {
+                const vals = parseRowVals(row.referenceRange);
+                if (oldKey && newVal && oldKey !== newVal && vals[oldKey] !== undefined) {
+                  vals[newVal] = vals[oldKey];
+                  delete vals[oldKey];
+                }
+                return { ...row, group: nextGroup, fieldType: 'WidalRow', referenceRange: JSON.stringify(vals) };
+              })
+            }));
+          };
+          return (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800">Widal Matrix Format (Antigens &times; Dilutions)</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Click <b>+</b> or <b>-</b> to set the default pattern for each ratio. Only applies to Widal tests.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextDils = [...widalDilutions, `1:${(widalDilutions.length + 1) * 80}`];
+                      const nextGroup = nextDils.join(',');
+                      setFormatForm(prev => ({
+                        ...prev,
+                        parameters: widalRows.map(r => ({ ...r, group: nextGroup, fieldType: 'WidalRow' }))
+                      }));
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Ratio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defRow = {};
+                      widalDilutions.forEach(d => { defRow[d] = '-'; });
+                      setFormatForm(prev => ({
+                        ...prev,
+                        parameters: [
+                          ...widalRows,
+                          {
+                            group: widalDilutions.join(','),
+                            name: 'SALMONELLA',
+                            unit: '',
+                            referenceRange: JSON.stringify(defRow),
+                            gender: 'Both',
+                            fieldType: 'WidalRow',
+                            valueOptions: [],
+                            formula: '',
+                            isCalculated: false
+                          }
+                        ]
+                      }));
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200 text-xs font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Antigen</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-300 rounded-xl">
+                <table className="w-full text-center border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-300 text-slate-800 font-black">
+                      <th className="py-2.5 px-3 text-left min-w-[220px] border-r border-slate-200">Antigen</th>
+                      {widalDilutions.map((dil, dIdx) => (
+                        <th key={dIdx} className="py-2 px-2 border-r border-slate-200 min-w-[85px]">
+                          <input
+                            type="text"
+                            value={dil}
+                            onChange={(e) => updateDilutionHeader(dIdx, e.target.value)}
+                            className="w-20 h-7 px-1.5 text-center border border-slate-200 bg-white rounded text-xs font-black text-slate-900 outline-none focus:border-orange-500"
+                          />
+                        </th>
+                      ))}
+                      <th className="py-2.5 px-2 w-12">Del</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {widalRows.map((row, rIdx) => {
+                      const rowVals = parseRowVals(row.referenceRange);
+                      return (
+                        <tr key={rIdx} className="hover:bg-orange-50/20">
+                          <td className="py-2 px-3 text-left border-r border-slate-200">
+                            <input
+                              type="text"
+                              required
+                              value={row.name || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFormatForm(prev => ({
+                                  ...prev,
+                                  parameters: widalRows.map((item, i) => i === rIdx ? { ...item, name: val, fieldType: 'WidalRow', group: widalDilutions.join(',') } : item)
+                                }));
+                              }}
+                              className="lab-input h-8 text-xs font-bold text-slate-900"
+                            />
+                          </td>
+                          {widalDilutions.map((dil, dIdx) => {
+                            const cellVal = rowVals[dil] || '-';
+                            const isPos = cellVal.includes('+');
+                            return (
+                              <td key={dIdx} className="py-2 px-2 border-r border-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextVals = { ...rowVals, [dil]: isPos ? '-' : '+' };
+                                    setFormatForm(prev => ({
+                                      ...prev,
+                                      parameters: widalRows.map((item, i) => i === rIdx ? { ...item, fieldType: 'WidalRow', group: widalDilutions.join(','), referenceRange: JSON.stringify(nextVals) } : item)
+                                    }));
+                                  }}
+                                  className={`w-10 h-8 rounded-lg font-black text-sm border cursor-pointer transition-colors ${
+                                    isPos
+                                      ? 'bg-orange-50 text-orange-700 border-orange-300 hover:bg-orange-100'
+                                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {isPos ? '+' : '-'}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 px-2">
+                            <button
+                              type="button"
+                              onClick={() => setFormatForm(prev => ({
+                                ...prev,
+                                parameters: widalRows.filter((_, i) => i !== rIdx)
+                              }))}
+                              className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                              title="Remove antigen"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })() : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -630,6 +838,7 @@ return (
             </table>
           </div>
         </div>
+        )}
 
         {/* Custom Notes / Remarks / Comment / Interpretation Sections */}
         <div className="space-y-3">
@@ -780,6 +989,38 @@ return (
                   {formatForm.reportTitle || formatForm.title}
                 </div>
               </div>
+              {String(formatForm.title || '').toLowerCase().includes('widal') ? (() => {
+                const wRows = formatForm.parameters || [];
+                const wDils = (wRows[0]?.group || DEFAULT_WIDAL_DILUTIONS.join(',')).split(',').map(s => s.trim()).filter(Boolean);
+                return (
+                  <table className="w-full text-center border-collapse text-xs border border-slate-700">
+                    <thead>
+                      <tr className="border-b border-slate-700 bg-slate-50 font-black text-slate-900">
+                        <th className="py-2 px-3 text-left border-r border-slate-700"></th>
+                        {wDils.map((d, i) => (
+                          <th key={i} className="py-2 px-3 border-r border-slate-700 last:border-r-0">{d}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wRows.map((r, rIdx) => {
+                        let vals = {};
+                        try { vals = JSON.parse(r.referenceRange || '{}'); } catch { vals = {}; }
+                        return (
+                          <tr key={rIdx} className="border-b border-slate-700 last:border-b-0">
+                            <td className="py-2 px-3 text-left font-bold text-slate-900 border-r border-slate-700">{r.name}</td>
+                            {wDils.map((d, dIdx) => (
+                              <td key={dIdx} className="py-2 px-3 font-bold text-slate-900 border-r border-slate-700 last:border-r-0">
+                                {vals[d] || '-'}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                );
+              })() : (
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-400 text-[11px] font-black uppercase text-slate-700">
@@ -824,6 +1065,7 @@ return (
                   })()}
                 </tbody>
               </table>
+              )}
               {(formatForm.customSections || []).filter(s => String(s.text || '').trim() !== '').length > 0 && (
                 <div className="mt-4 pt-3 border-t border-slate-300 space-y-2 text-xs">
                   {(formatForm.customSections || [])
