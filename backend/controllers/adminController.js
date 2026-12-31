@@ -2586,7 +2586,7 @@ const getPaymentDetails = async (req, res) => {
         v.mixedPayments.forEach((mp) => {
           const a = Number(mp.amount || 0);
           if (a <= 0) return;
-          const b = classifyMode(mp.mode);
+          const b = classifyMode(mp.mode || mp.method);
           if (b === 'cash') cashAmt += a;
           else if (b === 'upi') upiAmt += a;
           else if (b === 'debitCard') debitCardAmt += a;

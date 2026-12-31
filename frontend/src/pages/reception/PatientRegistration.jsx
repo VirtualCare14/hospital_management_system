@@ -2098,7 +2098,7 @@ const PatientRegistration = () => {
                       <option value="Credit Card">Credit Card</option>
                       <option value="Debit Card">Debit Card</option>
                       <option value="Net Banking">Net Banking</option>
-                      <option value="Other">Other</option>
+                      <option value="Split">Split</option>
                     </select>
                   </Field>
                 ) : (
@@ -2141,7 +2141,6 @@ const PatientRegistration = () => {
                           <option value="Credit Card">Credit Card</option>
                           <option value="Debit Card">Debit Card</option>
                           <option value="Net Banking">Net Banking</option>
-                          <option value="Other">Other</option>
                         </select>
                       </Field>
 
@@ -2171,7 +2170,6 @@ const PatientRegistration = () => {
                           <option value="Credit Card">Credit Card</option>
                           <option value="Debit Card">Debit Card</option>
                           <option value="Net Banking">Net Banking</option>
-                          <option value="Other">Other</option>
                         </select>
                       </Field>
 
