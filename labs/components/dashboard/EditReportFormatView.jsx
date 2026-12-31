@@ -75,7 +75,8 @@ export default function EditReportFormatView({
           unit: p.unit || '',
           referenceRange: p.referenceRange || p.normalRange || (p.min !== undefined && p.max !== undefined ? `${p.min} - ${p.max}` : ''),
           gender: p.gender || 'Both',
-          fieldType: p.fieldType || 'Number',
+          fieldType: p.fieldType || 'Text',
+          valueOptions: Array.isArray(p.valueOptions) ? p.valueOptions : [],
           formula: p.formula || '',
           isCalculated: Boolean(p.isCalculated || p.formula)
         }))
@@ -113,7 +114,12 @@ export default function EditReportFormatView({
           unit: String(p.unit || '').trim(),
           referenceRange: String(p.referenceRange || '').trim(),
           gender: p.gender || 'Both',
-          fieldType: p.fieldType || 'Number',
+          fieldType: p.fieldType || 'Text',
+          valueOptions: (Array.isArray(p.valueOptions) ? p.valueOptions : [])
+            .map(o => typeof o === 'string'
+              ? { value: o.trim(), isAbnormal: false }
+              : { value: String(o?.value || '').trim(), isAbnormal: Boolean(o?.isAbnormal) })
+            .filter(o => o.value),
           formula: String(p.formula || '').trim(),
           isCalculated: Boolean(String(p.formula || '').trim())
         }));
@@ -325,6 +331,7 @@ return (
                   <th className="py-2.5 px-3 min-w-[180px]">Parameter Name *</th>
                   <th className="py-2.5 px-3 min-w-[100px]">Unit</th>
                   <th className="py-2.5 px-3 min-w-[160px]">Reference Range</th>
+                  <th className="py-2.5 px-3 min-w-[180px]">Range / Input Type</th>
                   <th className="py-2.5 px-3 w-28">Gender</th>
                   <th className="py-2.5 px-3 w-24 text-center">Formula</th>
                   <th className="py-2.5 px-3 w-14 text-center">Del</th>
@@ -333,7 +340,7 @@ return (
               <tbody className="divide-y divide-slate-100">
                 {(formatForm.parameters || []).length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="py-6 text-center text-slate-400">
+                    <td colSpan="9" className="py-6 text-center text-slate-400">
                       No parameters yet. Click &ldquo;+ Add Parameter&rdquo; above to add one.
                     </td>
                   </tr>
@@ -425,6 +432,82 @@ return (
                         />
                       </td>
                       <td className="py-2 px-2">
+                        {(() => {
+                          const curType = param.fieldType || 'Text';
+                          const curOpts = Array.isArray(param.valueOptions) ? param.valueOptions : [];
+                          const optsJoined = curOpts.map(o => typeof o === 'string' ? o : (o?.value || '')).filter(Boolean).join(', ');
+                          const selectMode = curType === 'Radio' && optsJoined === 'Negative, Positive'
+                            ? 'NegPos'
+                            : (curType === 'Radio' && optsJoined === 'Non-Reactive, Reactive'
+                              ? 'Reactive'
+                              : (curType === 'Number' ? 'Text' : curType));
+                          return (
+                            <div className="space-y-1">
+                              <select
+                                value={selectMode}
+                                onChange={(e) => {
+                                  const mode = e.target.value;
+                                  setFormatForm(prev => ({
+                                    ...prev,
+                                    parameters: prev.parameters.map((item, i) => {
+                                      if (i !== idx) return item;
+                                      if (mode === 'NegPos') {
+                                        return {
+                                          ...item,
+                                          fieldType: 'Radio',
+                                          valueOptions: [{ value: 'Negative', isAbnormal: false }, { value: 'Positive', isAbnormal: true }]
+                                        };
+                                      }
+                                      if (mode === 'Reactive') {
+                                        return {
+                                          ...item,
+                                          fieldType: 'Radio',
+                                          valueOptions: [{ value: 'Non-Reactive', isAbnormal: false }, { value: 'Reactive', isAbnormal: true }]
+                                        };
+                                      }
+                                      if (mode === 'Radio') {
+                                        return {
+                                          ...item,
+                                          fieldType: 'Radio',
+                                          valueOptions: curOpts.length > 0 ? curOpts : [{ value: 'Normal', isAbnormal: false }, { value: 'Abnormal', isAbnormal: true }]
+                                        };
+                                      }
+                                      if (mode === 'Dropdown') {
+                                        return { ...item, fieldType: 'Dropdown' };
+                                      }
+                                      return { ...item, fieldType: mode, valueOptions: [] };
+                                    })
+                                  }));
+                                }}
+                                className="lab-input h-8 text-xs font-semibold cursor-pointer"
+                              >
+                                <option value="Text">Text / Number</option>
+                                <option value="NegPos">Radio: Negative / Positive</option>
+                                <option value="Reactive">Radio: Non-Reactive / Reactive</option>
+                                <option value="Radio">Radio Button (Custom)</option>
+                                <option value="Dropdown">Dropdown Choices</option>
+                                <option value="Multiline">Multiline / Notes</option>
+                              </select>
+                              {(selectMode === 'Radio' || selectMode === 'Dropdown') && (
+                                <input
+                                  type="text"
+                                  value={optsJoined}
+                                  onChange={(e) => {
+                                    const arr = e.target.value.split(',').map(x => x.trim()).filter(Boolean).map(v => ({ value: v, isAbnormal: false }));
+                                    setFormatForm(prev => ({
+                                      ...prev,
+                                      parameters: prev.parameters.map((item, i) => i === idx ? { ...item, valueOptions: arr } : item)
+                                    }));
+                                  }}
+                                  placeholder="Options (comma separated)..."
+                                  className="lab-input h-7 text-[11px]"
+                                />
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="py-2 px-2">
                         <select
                           value={param.gender || 'Both'}
                           onChange={(e) => {
@@ -474,7 +557,7 @@ return (
                     </tr>
                     {activeFormatFormulaIdx === idx && (
                       <tr className="bg-indigo-50/70">
-                        <td colSpan="8" className="py-2.5 px-4">
+                        <td colSpan="9" className="py-2.5 px-4">
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-end gap-2.5">
                               <div className="flex-1 min-w-[260px]">
