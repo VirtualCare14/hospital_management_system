@@ -30,8 +30,7 @@ import {
   Loader2,
   Pencil,
   Save,
-  Truck,
-  Trash2
+  Truck
 } from 'lucide-react';
 
 /* ─── Standard Category & Master Lists matching Labs Portal ─── */
@@ -66,7 +65,6 @@ const DEFAULT_CATALOG = {
     { id: 'aec', title: 'AEC', price: 100 },
     { id: 'afb', title: 'AFB', price: 100 },
     { id: 'afp', title: 'AFP', price: 100 },
-    { id: 'cbc', title: 'Complete Blood Count (CBC)', price: 350 },
     { id: 'kala_azar', title: 'KALA AZAR', price: 500 },
     { id: 'insulin_random', title: 'Insulin Random', price: 650 },
     { id: 'iron', title: 'Iron', price: 450 },
@@ -795,16 +793,18 @@ export default function ReceptionLabBilling() {
       const dbPkgs = Array.isArray(pRes.data) ? pRes.data : (pRes.data?.packages || []);
       const dbCats = Array.isArray(cRes.data) ? cRes.data : (cRes.data?.categories || []);
 
-      const formattedTests = dbTests.map(t => {
-        const cat = normalizeLabCategoryName(t.category);
-        return {
-          id: t._id || t.testKey,
-          title: t.title || t.test,
-          category: cat,
-          price: Number(t.basePrice ?? t.totalAmount ?? 0),
-          isHospitalRate: Boolean(t.hospitalId)
-        };
-      });
+      const formattedTests = dbTests
+        .filter(t => String(t.title || t.test || '').trim().toLowerCase() !== 'complete blood count (cbc)')
+        .map(t => {
+          const cat = normalizeLabCategoryName(t.category);
+          return {
+            id: t._id || t.testKey,
+            title: t.title || t.test,
+            category: cat,
+            price: Number(t.basePrice ?? t.totalAmount ?? 0),
+            isHospitalRate: Boolean(t.hospitalId)
+          };
+        });
 
       const formattedPkgs = dbPkgs.map(p => ({
         id: p._id,
@@ -1220,38 +1220,6 @@ export default function ReceptionLabBilling() {
     } catch (err) {
       console.error('Failed to update price:', err);
       toast.error(err.response?.data?.message || 'Failed to update test price');
-    } finally {
-      setSavingPrice(false);
-    }
-  };
-
-  const handleDeleteMasterTest = async (testToDelete) => {
-    if (!testToDelete) return;
-    const confirmed = window.confirm(`Delete "${testToDelete.title}" (${testToDelete.category || 'LAB'}) from the catalog?`);
-    if (!confirmed) return;
-    setSavingPrice(true);
-    try {
-      const idStr = String(testToDelete.id || '');
-      if (/^[0-9a-fA-F]{24}$/.test(idStr)) {
-        await client.delete(`/lab/tests/${idStr}`);
-      }
-      setAllTests(prev => prev.filter(t => !(
-        (t.id && t.id === testToDelete.id) || (
-          t.title?.toLowerCase() === testToDelete.title?.toLowerCase() &&
-          String(t.category || '').toUpperCase() === String(testToDelete.category || '').toUpperCase()
-        )
-      )));
-      setSelectedServices(prev => prev.filter(s => !(
-        (s.id && s.id === testToDelete.id) ||
-        s.title?.toLowerCase() === testToDelete.title?.toLowerCase()
-      )));
-      if (editingTestPrice && editingTestPrice.id === testToDelete.id) {
-        setEditingTestPrice(null);
-      }
-      toast.success(`Deleted "${testToDelete.title}"`);
-    } catch (err) {
-      console.error('Failed to delete test:', err);
-      toast.error(err.response?.data?.message || 'Failed to delete test');
     } finally {
       setSavingPrice(false);
     }
@@ -2538,17 +2506,6 @@ export default function ReceptionLabBilling() {
                             >
                               <Pencil className="w-3 h-3" />
                             </button>
-                            <button
-                              type="button"
-                              title="Delete Investigation"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteMasterTest(t);
-                              }}
-                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-100/70 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
                           </div>
                         </div>
                       );
@@ -2879,7 +2836,7 @@ export default function ReceptionLabBilling() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-orange-500" />
-                <h3 className="text-sm font-bold text-slate-800">Edit Lab Test Name &amp; Price</h3>
+                <h3 className="text-sm font-bold text-slate-800">Edit Lab Test Price</h3>
               </div>
               <button onClick={() => setEditingTestPrice(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -2887,15 +2844,9 @@ export default function ReceptionLabBilling() {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="lab-label lab-label-required">Test Name ({editingTestPrice.category || 'LAB'})</label>
-                <input
-                  type="text"
-                  value={newTitleInput}
-                  onChange={(e) => setNewTitleInput(e.target.value)}
-                  placeholder="Enter test name"
-                  className="lab-input text-sm font-bold text-slate-900"
-                />
+              <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Test Name ({editingTestPrice.category || 'LAB'})</span>
+                <span className="text-sm font-bold text-slate-900">{editingTestPrice.title}</span>
               </div>
 
               <div>
@@ -2918,31 +2869,21 @@ export default function ReceptionLabBilling() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 disabled={savingPrice}
-                onClick={() => handleDeleteMasterTest(editingTestPrice)}
-                className="px-3 py-1.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                onClick={() => setEditingTestPrice(null)}
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
+                Cancel
               </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={savingPrice}
-                  onClick={() => setEditingTestPrice(null)}
-                  className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={savingPrice}
-                  onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput, newTitleInput)}
-                  className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
-                >
+              <button
+                type="button"
+                disabled={savingPrice}
+                onClick={() => handleSaveMasterPrice(editingTestPrice, newPriceInput, newTitleInput)}
+                className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
                 {savingPrice ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2955,7 +2896,6 @@ export default function ReceptionLabBilling() {
                   </>
                 )}
               </button>
-              </div>
             </div>
           </div>
         </div>
