@@ -28,6 +28,8 @@ router.get('/lookup', authMiddleware, lookupPatient);
 router.get('/aadhaar/:aadhaar', authMiddleware, getPatientByAadhaar);
 router.get('/registrations/list', authMiddleware, require('../controllers/patientController').getRegistrations);
 router.get('/daily-cash-closing', authMiddleware, require('../controllers/patientController').getDailyCashClosing);
+router.get('/accounts-summary', authMiddleware, require('../controllers/adminController').getPaymentDetails);
+router.get('/payment-trail', authMiddleware, require('../controllers/adminController').getPatientPaymentTrail);
 router.get('/registrations/history/:uhid', authMiddleware, require('../controllers/patientController').getVisitHistory);
 router.get('/registrations/follow-ups', authMiddleware, getFollowUpPatients);
 router.put('/registrations/:id/follow-up', authMiddleware, updateFollowUpDate);

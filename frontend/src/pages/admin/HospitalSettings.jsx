@@ -56,6 +56,7 @@ const HospitalSettings = () => {
       sdtPricingInBilling: true,
       accessDiscount: false,
       receptionSeePatientDue: false,
+      receptionAccountsEnabled: true,
       dueModificationEnabled: false,
       allowInvoiceEdit: false,
       slipValidityDays: 0,
@@ -200,6 +201,7 @@ const HospitalSettings = () => {
           sdtPricingInBilling: data.data.sdtPricingInBilling !== undefined ? data.data.sdtPricingInBilling : true,
           accessDiscount: data.data.accessDiscount !== undefined ? data.data.accessDiscount : false,
           receptionSeePatientDue: data.data.receptionSeePatientDue !== undefined ? data.data.receptionSeePatientDue : false,
+          receptionAccountsEnabled: data.data.receptionAccountsEnabled !== undefined ? data.data.receptionAccountsEnabled : true,
           dueModificationEnabled: data.data.dueModificationEnabled !== undefined ? data.data.dueModificationEnabled : false,
           allowInvoiceEdit: data.data.allowInvoiceEdit !== undefined ? data.data.allowInvoiceEdit : false,
           slipValidityDays: data.data.slipValidityDays !== undefined ? data.data.slipValidityDays : 0,
@@ -461,6 +463,7 @@ const HospitalSettings = () => {
         sdtPricingInBilling: Boolean(data.sdtPricingInBilling),
         accessDiscount: Boolean(data.accessDiscount),
         receptionSeePatientDue: Boolean(data.receptionSeePatientDue),
+        receptionAccountsEnabled: Boolean(data.receptionAccountsEnabled),
         dueModificationEnabled: Boolean(data.dueModificationEnabled),
         allowInvoiceEdit: Boolean(data.allowInvoiceEdit),
         slipValidityDays: Math.max(0, parseInt(data.slipValidityDays, 10) || 0),
@@ -469,6 +472,7 @@ const HospitalSettings = () => {
       };
 
       await client.post('/admin/hospital-settings', payload);
+      window.dispatchEvent(new CustomEvent('hospital-settings-updated', { detail: payload }));
       toast.success(settings ? 'Hospital settings updated successfully' : 'Hospital settings created successfully');
       loadSettings();
     } catch (error) {
@@ -1360,6 +1364,24 @@ const HospitalSettings = () => {
                     id="receptionSeePatientDue"
                     className="sr-only peer"
                     {...register('receptionSeePatientDue')}
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+                </label>
+              </div>
+
+              <div className="pt-4 border-t border-orange-100/60 flex items-center justify-between gap-4">
+                <label htmlFor="receptionAccountsEnabled" className="cursor-pointer select-none">
+                  <h4 className="text-sm font-extrabold text-gray-900">Reception Accounts &amp; Closing Access</h4>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Show "Accounts &amp; Closing" in Reception module so receptionists can view daily cash closing, credit bills, and payment reports.
+                  </p>
+                </label>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 select-none">
+                  <input
+                    type="checkbox"
+                    id="receptionAccountsEnabled"
+                    className="sr-only peer"
+                    {...register('receptionAccountsEnabled')}
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
                 </label>

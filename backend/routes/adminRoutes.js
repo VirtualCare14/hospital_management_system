@@ -14,6 +14,7 @@ const {
   getDoctorAvailability,
   getHospitalTracking,
   getPaymentDetails,
+  getPatientPaymentTrail,
   getDoctorTracking,
   getDoctorDetailedTracking,
   getDeleteDataPermission,
@@ -73,6 +74,7 @@ router.put('/doctors/:id/availability', authMiddleware, adminOnly, updateDoctorA
 // Tracking and patient summary routes for admin dashboard
 router.get('/hospital-tracking', authMiddleware, adminOnly, getHospitalTracking);
 router.get('/payment-details', authMiddleware, adminOnly, getPaymentDetails);
+router.get('/patient-payment-trail', authMiddleware, adminOnly, getPatientPaymentTrail);
 router.get('/doctor-tracking', authMiddleware, adminOnly, getDoctorTracking);
 router.get('/doctor-tracking/:doctorId/details', authMiddleware, adminOnly, getDoctorDetailedTracking);
 router.get('/delete-data/permission', authMiddleware, adminOnly, getDeleteDataPermission);

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import client from '../api/client';
 import {
   LayoutDashboard,
   UserPlus,
@@ -65,6 +66,30 @@ const Sidebar = () => {
     return localStorage.getItem('sidebar_pinned') === 'true';
   });
   const [isHovered, setIsHovered] = useState(false);
+  const [receptionAccountsEnabled, setReceptionAccountsEnabled] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    client.get('/admin/hospital-settings')
+      .then(({ data }) => {
+        if (!cancelled && data?.exists && data?.data && data.data.receptionAccountsEnabled !== undefined) {
+          setReceptionAccountsEnabled(Boolean(data.data.receptionAccountsEnabled));
+        }
+      })
+      .catch(() => {});
+
+    const onSettingsUpdated = (e) => {
+      if (e?.detail && e.detail.receptionAccountsEnabled !== undefined) {
+        setReceptionAccountsEnabled(Boolean(e.detail.receptionAccountsEnabled));
+      }
+    };
+    window.addEventListener('hospital-settings-updated', onSettingsUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hospital-settings-updated', onSettingsUpdated);
+    };
+  }, [user]);
 
   const isExpanded = isPinned || isHovered;
 
@@ -122,6 +147,7 @@ const Sidebar = () => {
     { to: '/reception/print-prescription', label: 'Print Prescription', icon: Printer },
     { to: '/reception/admit-patient', label: 'Admit Patient', icon: Bed },
     { to: '/reception/advance-payment', label: 'IPD Advance Payment', icon: BadgeIndianRupee },
+    ...(receptionAccountsEnabled ? [{ to: '/reception/accounts', label: 'Accounts & Closing', icon: ClipboardList }] : []),
   ];
 
   const doctorLinks = [

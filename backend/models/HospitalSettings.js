@@ -209,6 +209,10 @@ const hospitalSettingsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  receptionAccountsEnabled: {
+    type: Boolean,
+    default: true
+  },
   dueModificationEnabled: {
     type: Boolean,
     default: false
