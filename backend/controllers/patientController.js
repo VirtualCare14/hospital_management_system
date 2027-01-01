@@ -1129,23 +1129,25 @@ const getRegistrations = async (req, res) => {
     const { fromDate, toDate, uhid, registrationNumber, patientName, department, doctorId, search, filter, paymentMode, visitType, serviceCategory, referralSource, creditFilter, page = 1, limit = 20 } = req.query;
     let query = tenantQuery(req);
 
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
     const formatLocalYmd = (dt) => {
-      const y = dt.getFullYear();
-      const m = String(dt.getMonth() + 1).padStart(2, '0');
-      const day = String(dt.getDate()).padStart(2, '0');
+      const ist = new Date(dt.getTime() + IST_OFFSET_MS);
+      const y = ist.getUTCFullYear();
+      const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(ist.getUTCDate()).padStart(2, '0');
       return `${y}-${m}-${day}`;
     };
     const parseLocalDayStart = (str) => {
-      const parts = String(str).split('-').map(Number);
-      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
-        return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+      const clean = String(str || '').trim().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+        return new Date(`${clean}T00:00:00.000+05:30`);
       }
       return new Date(str);
     };
     const parseLocalDayEnd = (str) => {
-      const parts = String(str).split('-').map(Number);
-      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
-        return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999);
+      const clean = String(str || '').trim().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+        return new Date(`${clean}T23:59:59.999+05:30`);
       }
       return new Date(str + 'T23:59:59.999');
     };
@@ -1258,13 +1260,10 @@ const getRegistrations = async (req, res) => {
       }
     }
 
-    // Statistics
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    // Statistics (IST-aligned so 12:00 AM - 5:30 AM IST registrations are included on UTC servers)
+    const today = parseLocalDayStart(todayStr);
+    const tomorrow = parseLocalDayStart(tomorrowStr);
+    const monthStart = parseLocalDayStart(`${todayStr.slice(0, 7)}-01`);
 
     const tenantQ = req.user.hospitalId ? { hospitalId: req.user.hospitalId } : {};
     if (req.user.role === 'clinic') {
@@ -1281,9 +1280,20 @@ const getRegistrations = async (req, res) => {
     if (query.$or) statsBaseQuery.$or = query.$or;
     if (query.$and) statsBaseQuery.$and = query.$and;
 
+    const castAggregateMatch = (m) => {
+      const casted = { ...m };
+      if (casted.hospitalId && typeof casted.hospitalId === 'string' && mongoose.Types.ObjectId.isValid(casted.hospitalId)) {
+        casted.hospitalId = new mongoose.Types.ObjectId(casted.hospitalId);
+      }
+      if (casted.doctorId && typeof casted.doctorId === 'string' && mongoose.Types.ObjectId.isValid(casted.doctorId)) {
+        casted.doctorId = new mongoose.Types.ObjectId(casted.doctorId);
+      }
+      return casted;
+    };
+
     const countDistinctUhid = async (matchQuery) => {
       const resAgg = await Visit.aggregate([
-        { $match: matchQuery },
+        { $match: castAggregateMatch(matchQuery) },
         {
           $group: {
             _id: {

@@ -264,6 +264,7 @@ function DashboardContent() {
   // Controls & Filters (Today's Reports)
   const [searchInPage, setSearchInPage] = useState('');
   const [activeTabFilter, setActiveTabFilter] = useState('new'); // 'all' | 'new' | 'create_bill' | 'in_progress' | 'final' | 'signed_off'
+  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'OPD' | 'IPD'
   const [sortOrder, setSortOrder] = useState('oldest');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString('en-GB'));
   const [dueSearchQuery, setDueSearchQuery] = useState('');
@@ -2398,7 +2399,16 @@ Clinical Interpretation:
 
     // Determine request origin (OPD / IPD / Direct Walk-in)
     let source = 'OPD';
-    if (req.isIpd || req.ipdAdmissionId || (req.remarks && req.remarks.toLowerCase().includes('ipd'))) {
+    if (
+      req.isIpd ||
+      req.ipdAdmissionId ||
+      req.admissionId ||
+      req.ipdNumber ||
+      matchedBill?.isIpd ||
+      matchedBill?.ipdNumber ||
+      matchedBill?.admissionId ||
+      (req.remarks && req.remarks.toLowerCase().includes('ipd'))
+    ) {
       source = 'IPD';
     } else if (Array.isArray(req.statusHistory) && req.statusHistory.some(sh => sh.notes && sh.notes.toLowerCase().includes('ipd'))) {
       source = 'IPD';
@@ -2436,9 +2446,14 @@ Clinical Interpretation:
   });
 
   const reportsForSelectedDate = rawReportsList.filter(item => item.dateStr === selectedDate);
+  const reportsForDateAndSource = reportsForSelectedDate.filter(item => {
+    if (sourceFilter === 'IPD') return item.source === 'IPD';
+    if (sourceFilter === 'OPD') return item.source !== 'IPD';
+    return true;
+  });
 
   // Filter list based on search and active tab filter (Today's Reports)
-  const filteredReports = reportsForSelectedDate.filter(item => {
+  const filteredReports = reportsForDateAndSource.filter(item => {
     const q = searchInPage.toLowerCase();
     const matchesSearch = !q || (
       item.regNo.toLowerCase().includes(q) ||
@@ -2458,12 +2473,12 @@ Clinical Interpretation:
     return true;
   });
 
-  const countAll = reportsForSelectedDate.length;
-  const countNew = reportsForSelectedDate.filter(r => r.statusCategory === 'new' || r.statusCategory === 'create_bill').length;
-  const countCreateBill = reportsForSelectedDate.filter(r => r.statusCategory === 'create_bill').length;
-  const countInProgress = reportsForSelectedDate.filter(r => r.statusCategory === 'in_progress').length;
-  const countFinal = reportsForSelectedDate.filter(r => r.statusCategory === 'final').length;
-  const countSignedOff = reportsForSelectedDate.filter(r => r.statusCategory === 'signed_off').length;
+  const countAll = reportsForDateAndSource.length;
+  const countNew = reportsForDateAndSource.filter(r => r.statusCategory === 'new' || r.statusCategory === 'create_bill').length;
+  const countCreateBill = reportsForDateAndSource.filter(r => r.statusCategory === 'create_bill').length;
+  const countInProgress = reportsForDateAndSource.filter(r => r.statusCategory === 'in_progress').length;
+  const countFinal = reportsForDateAndSource.filter(r => r.statusCategory === 'final').length;
+  const countSignedOff = reportsForDateAndSource.filter(r => r.statusCategory === 'signed_off').length;
 
   // Sorted and Paginated Today's Reports
   const sortedReports = [...filteredReports].sort((a, b) => {
@@ -8035,7 +8050,19 @@ Clinical Interpretation:
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
+            <span>Type:</span>
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="h-8 px-2 border border-slate-200 bg-white rounded-lg text-xs font-semibold text-slate-800 outline-none cursor-pointer"
+            >
+              <option value="all">All (OPD &amp; IPD)</option>
+              <option value="OPD">Lab with OPD</option>
+              <option value="IPD">Lab with IPD</option>
+            </select>
+          </div>
           <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
             <span>Sort by:</span>
             <select
@@ -8160,7 +8187,16 @@ Clinical Interpretation:
 
                     {/* PATIENT */}
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{report.patientName}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-slate-900">{report.patientName}</span>
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                          report.source === 'IPD'
+                            ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                            : 'bg-sky-100 text-sky-800 border border-sky-200'
+                        }`}>
+                          {report.source === 'IPD' ? 'IPD' : 'OPD'}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-slate-500 font-semibold flex items-center gap-1">
                         <span>{report.ageSex}</span>
                         <User className="w-3 h-3 text-slate-400" />
