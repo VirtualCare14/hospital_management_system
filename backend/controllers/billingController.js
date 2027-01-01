@@ -2489,7 +2489,8 @@ const getAllBills = async (req, res) => {
 // @access  Private
 const createAdvance = async (req, res) => {
   try {
-    const { patientId, uhid, admissionId, ipdNumber, amount, paymentMode, remarks, date, time } = req.body;
+    const { patientId, uhid, admissionId, ipdNumber, amount, paymentMode, remarks, date, time, paymentType } = req.body;
+    const resolvedPaymentType = paymentType === 'Final' ? 'Final' : 'Advance';
     const numericAmount = Number(amount);
     if (!patientId || !uhid || !numericAmount || numericAmount <= 0 || !paymentMode) {
       return res.status(400).json({ message: 'Patient ID, UHID, valid positive amount, and payment mode are required' });
@@ -2524,7 +2525,8 @@ const createAdvance = async (req, res) => {
       hospitalId: req.user.hospitalId,
       createdAt: { $gte: startOfToday }
     });
-    const receiptNo = `ADV-${todayDigits}-${String(countToday + 1).padStart(4, '0')}`;
+    const prefix = resolvedPaymentType === 'Final' ? 'FIN' : 'ADV';
+    const receiptNo = `${prefix}-${todayDigits}-${String(countToday + 1).padStart(4, '0')}`;
 
     const advance = new AdvancePayment({
       hospitalId: req.user.hospitalId,
@@ -2533,6 +2535,7 @@ const createAdvance = async (req, res) => {
       admissionId: resolvedAdmissionId,
       ipdNumber: resolvedIpdNumber,
       receiptNo,
+      paymentType: resolvedPaymentType,
       amount: numericAmount,
       date: localDate,
       time: localTime,
