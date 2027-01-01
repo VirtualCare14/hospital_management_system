@@ -183,12 +183,25 @@ export function generateLabReportPdf({ reportReq, hospitalSettings, user }) {
     });
   }
 
-  // Remarks & Advice
-  const notesBlock = [
-    reportReq?.report?.remarks ? `Remarks: ${reportReq.report.remarks}` : '',
-    reportReq?.report?.notes ? `Notes: ${reportReq.report.notes}` : '',
-    reportReq?.report?.advice ? `Advice: ${reportReq.report.advice}` : ''
-  ].filter(Boolean);
+  // Custom Sections / Remarks & Advice
+  const hasCustomSecs = Array.isArray(reportReq?.report?.customSections);
+  const notesBlock = hasCustomSecs
+    ? reportReq.report.customSections
+        .filter((s) => s.print !== false && String(s?.text || '').trim() !== '')
+        .map((s) => {
+          const h = String(s.heading || 'NOTE:').trim();
+          const tLabel = s.testName ? ` [${s.testName}]` : '';
+          return `${h}${tLabel} ${String(s.text).trim()}`;
+        })
+    : [
+        reportReq?.report?.remarks ? `Remarks: ${reportReq.report.remarks}` : '',
+        reportReq?.report?.notes ? `Notes: ${reportReq.report.notes}` : '',
+        reportReq?.report?.advice ? `Advice: ${reportReq.report.advice}` : ''
+      ].filter(Boolean);
+
+  if (reportReq?.report?.printInterpretation && reportReq?.report?.interpretation) {
+    notesBlock.push(`Interpretation: ${String(reportReq.report.interpretation).replace(/<[^>]+>/g, ' ').trim()}`);
+  }
 
   if (notesBlock.length > 0) {
     y -= 8;

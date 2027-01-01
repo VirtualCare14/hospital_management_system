@@ -87,6 +87,25 @@ export default function EditReportFormatView({
         isCalculated: Boolean(p.isCalculated || p.formula)
       }));
     }
+    const rawCustomSecs = Array.isArray(testObj.customSections)
+      ? testObj.customSections.filter(s => String(s?.text || '').trim() !== '')
+      : [];
+    const legacyNotesText = String(testObj.notes || testObj.interpretation || '').trim();
+    const loadedCustomSections = rawCustomSecs.length > 0
+      ? rawCustomSecs.map((s, idx) => ({
+          id: s._id || `fmt_sec_${Date.now()}_${idx}`,
+          type: s.type || 'notes',
+          heading: s.heading || 'NOTE:',
+          text: s.text || ''
+        }))
+      : (legacyNotesText
+          ? [{
+              id: `fmt_sec_${Date.now()}_0`,
+              type: testObj.notes ? 'notes' : 'interpretation',
+              heading: testObj.notes ? 'NOTE:' : 'Interpretation',
+              text: legacyNotesText
+            }]
+          : []);
     setFormatForm({
       _id: testObj._id,
       category: testObj.category || 'LAB',
@@ -97,15 +116,8 @@ export default function EditReportFormatView({
       taxPercentage: testObj.taxPercentage || 0,
       totalAmount: testObj.totalAmount || testObj.basePrice || 0,
       forGender: testObj.forGender || 'Both',
-      interpretation: testObj.interpretation || testObj.notes || '',
-      customSections: Array.isArray(testObj.customSections)
-        ? testObj.customSections.map((s, idx) => ({
-          id: s._id || `fmt_sec_${Date.now()}_${idx}`,
-          type: s.type || 'notes',
-          heading: s.heading || 'NOTE:',
-          text: s.text || ''
-        }))
-        : [],
+      interpretation: '',
+      customSections: loadedCustomSections,
       parameters: mappedParams
     });
   };
@@ -150,6 +162,16 @@ export default function EditReportFormatView({
           isCalculated: Boolean(String(p.formula || '').trim())
         }));
 
+      const cleanCustomSections = (formatForm.customSections || [])
+        .filter(s => String(s.text || '').trim() !== '')
+        .map(s => ({
+          type: s.type || 'notes',
+          heading: String(s.heading || 'NOTE:').trim(),
+          text: String(s.text || '').trim()
+        }));
+      const derivedNotes = cleanCustomSections.filter(s => s.type === 'notes').map(s => s.text).join('\n');
+      const derivedInterp = cleanCustomSections.filter(s => s.type === 'interpretation').map(s => s.text).join('\n');
+
       const payload = {
         category: formatForm.category,
         title: formatForm.title,
@@ -160,15 +182,9 @@ export default function EditReportFormatView({
         taxPercentage: Number(formatForm.taxPercentage) || 0,
         totalAmount: Number(formatForm.totalAmount) || 0,
         forGender: formatForm.forGender || 'Both',
-        interpretation: formatForm.interpretation || '',
-        notes: formatForm.interpretation || '',
-        customSections: (formatForm.customSections || [])
-          .filter(s => String(s.text || '').trim() !== '')
-          .map(s => ({
-            type: s.type || 'notes',
-            heading: String(s.heading || 'NOTE:').trim(),
-            text: String(s.text || '').trim()
-          })),
+        interpretation: derivedInterp,
+        notes: derivedNotes,
+        customSections: cleanCustomSections,
         parameters: cleanParams
       };
 

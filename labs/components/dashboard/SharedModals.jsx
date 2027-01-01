@@ -805,24 +805,49 @@ export default function SharedModals({
                             </div>
 
                             {(() => {
-                              const customSecs = Array.isArray(selectedReportForPrint.report?.customSections)
+                              const hasSavedCustomSecsArray = Array.isArray(selectedReportForPrint.report?.customSections);
+                              const candidateNames = [tName, matchedTest?.title, matchedTest?.test]
+                                .filter(Boolean)
+                                .map(n => String(n).trim().toLowerCase());
+                              const matchesThisTest = (sec) => {
+                                const st = String(sec?.testName || '').trim().toLowerCase();
+                                if (!st) return testsToRender.length === 1 || tIdx === testsToRender.length - 1;
+                                return candidateNames.includes(st);
+                              };
+                              const reportSecs = hasSavedCustomSecsArray
                                 ? selectedReportForPrint.report.customSections.filter(s =>
+                                    s.print !== false &&
                                     String(s?.text || '').trim() !== '' &&
-                                    (!s.testName || String(s.testName).toLowerCase() === String(tName).toLowerCase())
+                                    matchesThisTest(s)
                                   )
                                 : [];
+                              const tplSecs = !hasSavedCustomSecsArray && Array.isArray(matchedTest?.customSections)
+                                ? matchedTest.customSections.filter(s => s.print !== false && String(s?.text || '').trim() !== '')
+                                : [];
+                              const customSecs = reportSecs.length > 0 ? reportSecs : tplSecs;
                               if (customSecs.length > 0) {
                                 return (
                                   <div className="grid grid-cols-12 gap-y-1.5 pt-3 text-[11px] leading-relaxed border-t border-slate-200">
-                                    {customSecs.map((sec, sIdx) => (
-                                      <React.Fragment key={sIdx}>
-                                        <div className="col-span-12 font-black text-slate-900 italic">{String(sec.heading || 'NOTE:').trim()}</div>
-                                        <div className="col-span-12 font-bold text-slate-800 italic whitespace-pre-wrap mb-1">{String(sec.text).trim()}</div>
-                                      </React.Fragment>
-                                    ))}
+                                    {customSecs.map((sec, sIdx) => {
+                                      const rawSecText = String(sec.text || '').trim();
+                                      const isHtmlSec = /<(div|table|p|tr|td|th|ul|ol|li|b|strong|br)\b/i.test(rawSecText);
+                                      return (
+                                        <React.Fragment key={sIdx}>
+                                          {!isHtmlSec && (
+                                            <div className="col-span-12 font-black text-slate-900 italic">{String(sec.heading || 'NOTE:').trim()}</div>
+                                          )}
+                                          {isHtmlSec ? (
+                                            <div className="col-span-12 text-slate-800 mb-1" dangerouslySetInnerHTML={{ __html: rawSecText }} />
+                                          ) : (
+                                            <div className="col-span-12 font-bold text-slate-800 italic whitespace-pre-wrap mb-1">{rawSecText}</div>
+                                          )}
+                                        </React.Fragment>
+                                      );
+                                    })}
                                   </div>
                                 );
                               }
+                              if (hasSavedCustomSecsArray || testsToRender.length > 1) return null;
                               const notesTxt = String(selectedReportForPrint.report?.notes || '').trim();
                               const remarksTxt = String(selectedReportForPrint.report?.remarks || '').trim();
                               const adviceTxt = String(selectedReportForPrint.report?.advice || '').trim();
