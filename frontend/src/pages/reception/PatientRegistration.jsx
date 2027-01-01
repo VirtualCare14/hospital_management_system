@@ -743,12 +743,23 @@ const PatientRegistration = () => {
         if (data.patient.aadhaar) setValue('aadhaar', data.patient.aadhaar);
         if (data.patient.category) setValue('category', data.patient.category);
         if (data.patient.referralSource) setValue('referralSource', data.patient.referralSource);
-        if (data.patient.age !== undefined && data.patient.age !== null && data.patient.age !== '') {
+        if (data.patient.dob) {
+          const d = new Date(data.patient.dob);
+          if (!isNaN(d.getTime())) {
+            const now = new Date();
+            let yrs = now.getFullYear() - d.getFullYear();
+            let mos = now.getMonth() - d.getMonth();
+            if (now.getDate() < d.getDate()) mos -= 1;
+            if (mos < 0) {
+              yrs -= 1;
+              mos += 12;
+            }
+            setValue('age', yrs >= 0 && yrs <= 150 ? yrs : 0);
+            setValue('ageMonths', mos >= 0 && mos < 12 ? mos : 0);
+          }
+        } else if (data.patient.age !== undefined && data.patient.age !== null && data.patient.age !== '') {
           setValue('age', data.patient.age);
-        } else if (data.patient.dob) {
-          const birthYear = new Date(data.patient.dob).getFullYear();
-          const calcAge = new Date().getFullYear() - birthYear;
-          setValue('age', (calcAge >= 0 && calcAge <= 150) ? calcAge : '');
+          setValue('ageMonths', 0);
         }
         if (data.patient.gender) setValue('gender', data.patient.gender);
         if (data.patient.address) setValue('address', data.patient.address);
@@ -941,8 +952,15 @@ const PatientRegistration = () => {
       const discType = data.discountType || 'none';
       const discVal = parseFloat(data.discountValue) || 0;
       const parsedAge = parseInt(data.age, 10) || 0;
-      const birthYear = new Date().getFullYear() - parsedAge;
-      const calculatedDob = `${birthYear}-01-01`;
+      const parsedMonths = parseInt(data.ageMonths, 10) || 0;
+      if (data.age === '' && (data.ageMonths === '' || data.ageMonths === undefined)) {
+        toast.error('Age (Years or Months) is required');
+        return;
+      }
+      const dobDate = new Date();
+      dobDate.setFullYear(dobDate.getFullYear() - parsedAge);
+      dobDate.setMonth(dobDate.getMonth() - parsedMonths);
+      const calculatedDob = dobDate.toISOString().split('T')[0];
 
       const isVisiting = doctorType === 'visiting';
       const visitingSched = isVisiting ? selectedVisitingSchedule : null;
@@ -1509,19 +1527,44 @@ const PatientRegistration = () => {
                   </select>
                 </Field>
 
-                <Field label="Age (Years)" required icon={Calendar} error={errors.age?.message}>
-                  <input
-                    className="input h-11 pl-9 pr-1 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
-                    type="number"
-                    placeholder="Enter age (e.g. 25)"
-                    min="0"
-                    max="150"
-                    {...register('age', {
-                      required: 'Age is required',
-                      min: { value: 0, message: 'Age cannot be negative' },
-                      max: { value: 150, message: 'Please enter a valid age' }
-                    })}
-                  />
+                <Field label="Age (Years / Months)" required icon={Calendar} error={errors.age?.message || errors.ageMonths?.message}>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="relative">
+                      <input
+                        className="input h-11 pl-9 pr-12 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                        type="number"
+                        placeholder="0"
+                        min="0"
+                        max="150"
+                        {...register('age', {
+                          validate: (val) => {
+                            const m = watch('ageMonths');
+                            if ((val === '' || val === undefined || val === null) && (m === '' || m === undefined || m === null)) {
+                              return 'Age is required';
+                            }
+                            return true;
+                          },
+                          min: { value: 0, message: 'Age cannot be negative' },
+                          max: { value: 150, message: 'Please enter a valid age' }
+                        })}
+                      />
+                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-extrabold uppercase text-gray-400">Yrs</span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        className="input h-11 pl-3 pr-12 text-xs sm:text-sm font-bold text-gray-900 border-gray-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 shadow-2xs"
+                        type="number"
+                        placeholder="0"
+                        min="0"
+                        max="11"
+                        {...register('ageMonths', {
+                          min: { value: 0, message: 'Months cannot be negative' },
+                          max: { value: 11, message: 'Months must be 0 to 11' }
+                        })}
+                      />
+                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-extrabold uppercase text-gray-400">Mos</span>
+                    </div>
+                  </div>
                 </Field>
               </div>
 

@@ -1042,7 +1042,20 @@ const getPatientById = async (req, res) => {
     ).sort({ createdAt: -1 });
     const isDischarged = latestIpdAdmission?.status === 'Discharged';
 
-    const patientAge = patient.dob ? Math.max(0, new Date().getFullYear() - new Date(patient.dob).getFullYear()) : (patient.age || '');
+    let patientAge = patient.age ?? '';
+    if (patient.dob) {
+      const d = new Date(patient.dob);
+      if (!isNaN(d.getTime())) {
+        const nowD = new Date();
+        let yrs = nowD.getFullYear() - d.getFullYear();
+        let mos = nowD.getMonth() - d.getMonth();
+        if (nowD.getDate() < d.getDate()) mos -= 1;
+        if (mos < 0) {
+          yrs -= 1;
+        }
+        patientAge = Math.max(0, yrs);
+      }
+    }
 
     const responseData = {
       ...patient.toObject(),

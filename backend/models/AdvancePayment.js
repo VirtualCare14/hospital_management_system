@@ -28,6 +28,11 @@ const advancePaymentSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  paymentType: {
+    type: String,
+    enum: ['Advance', 'Final'],
+    default: 'Advance'
+  },
   amount: {
     type: Number,
     required: true,

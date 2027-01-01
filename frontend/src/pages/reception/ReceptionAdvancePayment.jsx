@@ -251,6 +251,32 @@ const ReceptionAdvancePayment = () => {
           }
         });
         setReceiptModalOpen(true);
+      } else if (generatedBillData?.patient?.dischargeBlocked) {
+        if (payAmt <= 0) {
+          toast.error('Please enter a valid positive payment amount');
+          setSubmittingFinal(false);
+          return;
+        }
+        const { data } = await client.post('/billing/advance', {
+          patientId,
+          uhid,
+          admissionId: selectedAdmission._id,
+          ipdNumber: selectedAdmission.ipdNumber || '',
+          amount: payAmt,
+          paymentMode: finalPayMode,
+          paymentType: 'Final',
+          remarks: finalPayRemarks.trim() || 'Final Payment (Reception)'
+        });
+        toast.success(`Final payment of ₹${payAmt.toLocaleString('en-IN')} recorded (${data?.advance?.receiptNo || 'Receipt generated'})`);
+        setFinalPayAmount('');
+        setFinalPayRemarks('');
+        if (data?.advance) {
+          setReceiptData({
+            ...data.advance,
+            isFinalBill: true
+          });
+          setReceiptModalOpen(true);
+        }
       } else {
         const items = generatedBillData?.items || [];
         const totalAdv = Number(generatedBillData?.totalAdvance || 0);
@@ -310,6 +336,7 @@ const ReceptionAdvancePayment = () => {
     const p = selectedAdmission?.patientId || {};
     setReceiptData({
       ...adv,
+      isFinalBill: adv.paymentType === 'Final',
       patient: {
         _id: p._id,
         patientName: p.patientName || '',
@@ -727,9 +754,9 @@ const ReceptionAdvancePayment = () => {
                   ) : (
                     <>
                       {generatedBillData?.patient?.dischargeBlocked && (
-                        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
                           <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                          <span>{generatedBillData.patient.dischargeBlockReason}</span>
+                          <span>Patient is still Admitted. You can record a Final Payment Receipt below (it will be adjusted automatically when the discharge invoice is finalized).</span>
                         </div>
                       )}
 
@@ -775,8 +802,7 @@ const ReceptionAdvancePayment = () => {
                         </div>
                       )}
 
-                      {!generatedBillData?.patient?.dischargeBlocked && (
-                        <form onSubmit={handleSubmitFinalBillPayment} className="space-y-4 pt-2 border-t border-gray-100">
+                      <form onSubmit={handleSubmitFinalBillPayment} className="space-y-4 pt-2 border-t border-gray-100">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-600">
@@ -788,6 +814,7 @@ const ReceptionAdvancePayment = () => {
                                 step="0.01"
                                 required
                                 className="input py-2.5 text-sm font-bold text-gray-900"
+                                placeholder="e.g. 5000"
                                 value={finalPayAmount}
                                 onChange={(e) => setFinalPayAmount(e.target.value)}
                               />
@@ -813,7 +840,7 @@ const ReceptionAdvancePayment = () => {
                               <input
                                 type="text"
                                 className="input py-2.5 text-sm text-gray-900"
-                                placeholder="e.g. Final IPD bill payment at discharge..."
+                                placeholder="e.g. Final closing payment..."
                                 value={finalPayRemarks}
                                 onChange={(e) => setFinalPayRemarks(e.target.value)}
                               />
@@ -826,11 +853,14 @@ const ReceptionAdvancePayment = () => {
                               className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
                             >
                               <CheckCircle2 className="h-4 w-4" />
-                              {submittingFinal ? 'Finalizing Bill...' : 'Finalize Bill & Generate Receipt'}
+                              {submittingFinal
+                                ? 'Recording...'
+                                : (generatedBillData?.patient?.dischargeBlocked
+                                  ? 'Save & Generate Final Receipt'
+                                  : 'Finalize Bill & Generate Receipt')}
                             </button>
                           </div>
                         </form>
-                      )}
                     </>
                   )}
                 </div>
@@ -862,7 +892,14 @@ const ReceptionAdvancePayment = () => {
                       ) : (
                         advances.map((adv) => (
                           <tr key={adv._id} className="hover:bg-orange-50/20">
-                            <td className="p-3 font-mono font-bold text-blue-700">{adv.receiptNo || '-'}</td>
+                            <td className="p-3 font-mono font-bold text-blue-700">
+                              {adv.receiptNo || '-'}
+                              <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                                adv.paymentType === 'Final' ? 'bg-indigo-100 text-indigo-800' : 'bg-orange-100 text-orange-800'
+                              }`}>
+                                {adv.paymentType === 'Final' ? 'Final' : 'Advance'}
+                              </span>
+                            </td>
                             <td className="p-3 text-gray-600">{adv.date} {adv.time}</td>
                             <td className="p-3 font-bold text-gray-800">{adv.paymentMode}</td>
                             <td className="p-3 font-black text-emerald-700">₹{Number(adv.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>

@@ -139,8 +139,23 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
 
   const ageFromDob = (dob) => {
     if (!dob) return '-';
-    const diff = Date.now() - new Date(dob).getTime();
-    return Math.abs(new Date(diff).getUTCFullYear() - 1970);
+    const d = new Date(dob);
+    if (isNaN(d.getTime())) return '-';
+    const nowDate = new Date();
+    let yrs = nowDate.getFullYear() - d.getFullYear();
+    let mos = nowDate.getMonth() - d.getMonth();
+    if (nowDate.getDate() < d.getDate()) mos -= 1;
+    if (mos < 0) {
+      yrs -= 1;
+      mos += 12;
+    }
+    if (yrs <= 0) {
+      return mos <= 0 ? '< 1 mo' : `${mos} mo${mos === 1 ? '' : 's'}`;
+    }
+    if (yrs < 5 && mos > 0) {
+      return `${yrs} yr${yrs === 1 ? '' : 's'} ${mos} mo${mos === 1 ? '' : 's'}`;
+    }
+    return `${yrs} yrs`;
   };
 
   const formatRegDate = (dateStr) => {
@@ -415,7 +430,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 <td style={{ padding: '2px 0', width: '50%', lineHeight: '1.3' }}><strong>UHID:</strong> {patient.uhid}</td>
               </tr>
               <tr>
-                <td style={{ padding: '2px 0', lineHeight: '1.3' }}><strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}</td>
+                <td style={{ padding: '2px 0', lineHeight: '1.3' }}><strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)})` : ''}</td>
                 <td style={{ padding: '2px 0', lineHeight: '1.3' }}><strong>Mobile Number:</strong> {patient.mobile || '-'}</td>
               </tr>
               <tr>
@@ -633,7 +648,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                 <td style={{ padding: '1.5px 0', width: '50%', lineHeight: '1.3' }}><strong>UHID:</strong> {patient.uhid}</td>
               </tr>
               <tr>
-                <td style={{ padding: '1.5px 0', lineHeight: '1.3' }}><strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}</td>
+                <td style={{ padding: '1.5px 0', lineHeight: '1.3' }}><strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)})` : ''}</td>
                 <td style={{ padding: '1.5px 0', lineHeight: '1.3' }}><strong>Mobile Number:</strong> {patient.mobile}</td>
               </tr>
               <tr>
@@ -963,7 +978,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
+                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)})` : ''}
                         </p>
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
@@ -1504,7 +1519,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
+                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)})` : ''}
                         </p>
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>
@@ -1736,7 +1751,7 @@ const PatientReceipt = forwardRef(({ patient, prescription, hospitalSettings, la
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 6px 1.5px 0', boxSizing: 'border-box' }}>
                         <p style={{ margin: '0', fontSize: '10.5px', lineHeight: '1.3' }}>
-                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)} yrs)` : ''}
+                          <strong>Gender / Age:</strong> {patient.gender} {patient.dob ? `(${ageFromDob(patient.dob)})` : ''}
                         </p>
                       </div>
                       <div style={{ width: '50%', padding: '1.5px 0 1.5px 6px', boxSizing: 'border-box' }}>

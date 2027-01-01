@@ -437,18 +437,34 @@ const PatientList = () => {
     setLoadingEdit(true);
     try {
       const { data } = await client.get(`/patients/${reg.patientId}`);
+      const splitAgeFromDob = (dobVal) => {
+        if (!dobVal) return { years: '', months: '' };
+        const d = new Date(dobVal);
+        if (isNaN(d.getTime())) return { years: '', months: '' };
+        const now = new Date();
+        let yrs = now.getFullYear() - d.getFullYear();
+        let mos = now.getMonth() - d.getMonth();
+        if (now.getDate() < d.getDate()) mos -= 1;
+        if (mos < 0) {
+          yrs -= 1;
+          mos += 12;
+        }
+        return {
+          years: yrs >= 0 && yrs <= 150 ? String(yrs) : '0',
+          months: mos >= 0 && mos < 12 ? String(mos) : '0'
+        };
+      };
+
       const vitals = data.demographics || reg.demographics || {};
       let calculatedAge = '';
-      if (data.age !== undefined && data.age !== null && data.age !== '') {
+      let calculatedMonths = '';
+      if (data.dob || reg.dob) {
+        const parts = splitAgeFromDob(data.dob || reg.dob);
+        calculatedAge = parts.years;
+        calculatedMonths = parts.months;
+      } else if (data.age !== undefined && data.age !== null && data.age !== '') {
         calculatedAge = String(data.age);
-      } else if (data.dob) {
-        const bYear = new Date(data.dob).getFullYear();
-        const cAge = new Date().getFullYear() - bYear;
-        if (cAge >= 0 && cAge <= 150) calculatedAge = String(cAge);
-      } else if (reg.dob) {
-        const bYear = new Date(reg.dob).getFullYear();
-        const cAge = new Date().getFullYear() - bYear;
-        if (cAge >= 0 && cAge <= 150) calculatedAge = String(cAge);
+        calculatedMonths = '0';
       }
 
       setEditForm({
@@ -456,6 +472,7 @@ const PatientList = () => {
         mobile: data.mobile || reg.mobile || '',
         aadhaar: data.aadhaar || reg.aadhaar || '',
         age: calculatedAge,
+        ageMonths: calculatedMonths,
         gender: data.gender || reg.gender || 'Male',
         address: data.address || '',
         category: data.category || 'General',
@@ -483,10 +500,23 @@ const PatientList = () => {
     } catch (err) {
       const vitals = reg.demographics || {};
       let calculatedAge = '';
+      let calculatedMonths = '';
       if (reg.dob) {
-        const bYear = new Date(reg.dob).getFullYear();
-        const cAge = new Date().getFullYear() - bYear;
-        if (cAge >= 0 && cAge <= 150) calculatedAge = String(cAge);
+        const d = new Date(reg.dob);
+        if (!isNaN(d.getTime())) {
+          const now = new Date();
+          let yrs = now.getFullYear() - d.getFullYear();
+          let mos = now.getMonth() - d.getMonth();
+          if (now.getDate() < d.getDate()) mos -= 1;
+          if (mos < 0) {
+            yrs -= 1;
+            mos += 12;
+          }
+          if (yrs >= 0 && yrs <= 150) {
+            calculatedAge = String(yrs);
+            calculatedMonths = String(Math.max(0, mos));
+          }
+        }
       }
 
       setEditForm({
@@ -494,6 +524,7 @@ const PatientList = () => {
         mobile: reg.mobile || '',
         aadhaar: reg.aadhaar || '',
         age: calculatedAge,
+        ageMonths: calculatedMonths,
         gender: reg.gender || 'Male',
         address: '',
         category: 'General',
@@ -531,7 +562,14 @@ const PatientList = () => {
     setSavingEdit(true);
     try {
       const parsedAge = parseInt(editForm.age, 10);
-      const calculatedDob = !isNaN(parsedAge) ? `${new Date().getFullYear() - parsedAge}-01-01` : undefined;
+      const parsedMonths = parseInt(editForm.ageMonths, 10) || 0;
+      let calculatedDob;
+      if (!isNaN(parsedAge) || (editForm.ageMonths !== '' && !isNaN(parsedMonths))) {
+        const d = new Date();
+        d.setFullYear(d.getFullYear() - (isNaN(parsedAge) ? 0 : parsedAge));
+        d.setMonth(d.getMonth() - parsedMonths);
+        calculatedDob = d.toISOString().split('T')[0];
+      }
       const resolvedPaymentMode = editForm.paymentStatus === 'Not Paid' ? 'Pending' : (editForm.paymentMode || 'Cash');
       const parsedNetOpdFee = editForm.netOpdFee !== '' && !isNaN(Number(editForm.netOpdFee)) ? Number(editForm.netOpdFee) : undefined;
       const splitPaymentsPayload = resolvedPaymentMode === 'Split'
@@ -706,14 +744,22 @@ const PatientList = () => {
       }
     }
 
-    let ageVal = target.age;
-    if ((ageVal === undefined || ageVal === null || ageVal === '') && target.dob) {
-      const bYear = new Date(target.dob).getFullYear();
-      const calc = new Date().getFullYear() - bYear;
-      if (calc >= 0 && calc <= 150) ageVal = calc;
+    let ageLabel = '-';
+    if (target.dob) {
+      const d = new Date(target.dob);
+      if (!isNaN(d.getTime())) {
+        const now = new Date();
+        let yrs = now.getFullYear() - d.getFullYear();
+        let mos = now.getMonth() - d.getMonth();
+        if (now.getDate() < d.getDate()) mos -= 1;
+        if (mos < 0) { yrs -= 1; mos += 12; }
+        ageLabel = yrs <= 0 ? `${Math.max(0, mos)} MOS` : `${yrs} YRS`;
+      }
+    } else if (target.age !== undefined && target.age !== null && target.age !== '') {
+      ageLabel = `${target.age} YRS`;
     }
     const gChar = String(target.gender || 'M').trim().charAt(0).toUpperCase() || 'M';
-    const ageSex = `${ageVal !== undefined && ageVal !== null && ageVal !== '' ? ageVal : '-'} YRS / ${gChar}`;
+    const ageSex = `${ageLabel} / ${gChar}`;
 
     const billDt = lb?.billDate ? new Date(lb.billDate) : (target.registrationDate ? new Date(target.registrationDate) : new Date());
     const fallbackTests = Array.isArray(target.investigations) && target.investigations.length > 0
@@ -1498,10 +1544,16 @@ const PatientList = () => {
                               const fName = reg.patientName?.split(' ')[0] || '';
                               const lName = reg.patientName?.split(' ').slice(1).join(' ') || '';
                               let resolvedAge = reg.age ?? reg.patientAge ?? reg.ageYears ?? '';
-                              if (!resolvedAge && reg.dob) {
-                                const bYear = new Date(reg.dob).getFullYear();
-                                const cAge = new Date().getFullYear() - bYear;
-                                if (cAge >= 0 && cAge <= 150) resolvedAge = String(cAge);
+                              if (reg.dob) {
+                                const d = new Date(reg.dob);
+                                if (!isNaN(d.getTime())) {
+                                  const now = new Date();
+                                  let yrs = now.getFullYear() - d.getFullYear();
+                                  let mos = now.getMonth() - d.getMonth();
+                                  if (now.getDate() < d.getDate()) mos -= 1;
+                                  if (mos < 0) yrs -= 1;
+                                  if (yrs >= 0 && yrs <= 150) resolvedAge = String(yrs);
+                                }
                               }
                               const params = new URLSearchParams({
                                 patientId: reg.patientId || reg._id || '',
@@ -1704,16 +1756,33 @@ const PatientList = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold uppercase text-gray-500">Age (Years) *</label>
-                    <input
-                      type="number"
-                      className="input text-xs py-2"
-                      placeholder="Age (e.g. 25)"
-                      min="0"
-                      max="150"
-                      value={editForm.age}
-                      onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
-                    />
+                    <label className="text-[10px] font-bold uppercase text-gray-500">Age (Years / Months) *</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="relative">
+                        <input
+                          type="number"
+                          className="input text-xs py-2 pr-9"
+                          placeholder="0"
+                          min="0"
+                          max="150"
+                          value={editForm.age}
+                          onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
+                        />
+                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-extrabold uppercase text-gray-400">Yrs</span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          className="input text-xs py-2 pr-9"
+                          placeholder="0"
+                          min="0"
+                          max="11"
+                          value={editForm.ageMonths ?? ''}
+                          onChange={(e) => setEditForm({ ...editForm, ageMonths: e.target.value })}
+                        />
+                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-extrabold uppercase text-gray-400">Mos</span>
+                      </div>
+                    </div>
                   </div>
                   <div>
                     <label className="text-[10px] font-bold uppercase text-gray-500">Gender *</label>
