@@ -137,7 +137,8 @@ const labRequestSchema = new mongoose.Schema({
       type: { type: String, default: 'notes' },
       heading: { type: String, default: 'NOTE:' },
       text: { type: String, default: '' },
-      testName: { type: String, default: '' }
+      testName: { type: String, default: '' },
+      print: { type: Boolean, default: true }
     }],
     printInterpretation: { type: Boolean, default: false },
     notesLabel: String,
