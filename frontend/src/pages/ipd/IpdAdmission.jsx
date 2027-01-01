@@ -398,6 +398,9 @@ const IpdAdmission = () => {
     const age = dob ? `${Math.floor((new Date() - new Date(dob)) / (365.25 * 24 * 60 * 60 * 1000))} Yrs` : 'N/A';
     const aadhaar = receiptModalAdmission.patientId?.aadhaar || 'N/A';
     const address = receiptModalAdmission.patientId?.address || 'N/A';
+    const guardianNameVal = receiptModalAdmission.guardianName || 'N/A';
+    const guardianRelationVal = receiptModalAdmission.guardianRelation || 'N/A';
+    const guardianMobileVal = receiptModalAdmission.guardianMobile || 'N/A';
 
     const roomType = receiptModalAdmission.roomId?.roomType || 'Standard Ward';
     const bedNumber = receiptModalAdmission.bedId?.bedNumber || 'N/A';
@@ -659,6 +662,24 @@ const IpdAdmission = () => {
                 <div class="col-12">
                   <span class="label">Residential Address</span>
                   <span class="val">${address}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-box">
+              <div class="section-header">Patient Guardian Details</div>
+              <div class="grid-2">
+                <div class="col-2">
+                  <span class="label">Guardian Name</span>
+                  <span class="val-bold">${guardianNameVal}</span>
+                </div>
+                <div class="col-2">
+                  <span class="label">Relation</span>
+                  <span class="val">${guardianRelationVal}</span>
+                </div>
+                <div class="col-12">
+                  <span class="label">Guardian Mobile</span>
+                  <span class="val">${guardianMobileVal}</span>
                 </div>
               </div>
             </div>
@@ -2116,6 +2137,27 @@ const IpdAdmission = () => {
                   <div className="col-span-2 border-t border-gray-100 pt-1 mt-0.5">
                     <span className="text-gray-500 text-[9px] font-bold uppercase block">Residential Address</span>
                     <span className="font-semibold text-gray-800">{receiptModalAdmission.patientId?.address || 'Not Provided'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 1B: PATIENT GUARDIAN DETAILS */}
+              <div className="border border-gray-200 rounded-xl overflow-hidden text-xs">
+                <div className="bg-gray-100 px-3 py-1 font-extrabold text-gray-800 text-[11px] uppercase tracking-wide border-b border-gray-200">
+                  Patient Guardian Details
+                </div>
+                <div className="p-2.5 grid grid-cols-3 gap-x-3 gap-y-1.5 text-[11px]">
+                  <div>
+                    <span className="text-gray-500 text-[9px] font-bold uppercase block">Guardian Name</span>
+                    <span className="font-extrabold text-gray-900">{receiptModalAdmission.guardianName || 'N/A'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 text-[9px] font-bold uppercase block">Relation</span>
+                    <span className="font-bold text-gray-800">{receiptModalAdmission.guardianRelation || 'N/A'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-500 text-[9px] font-bold uppercase block">Guardian Mobile</span>
+                    <span className="font-bold text-gray-800">{receiptModalAdmission.guardianMobile || 'N/A'}</span>
                   </div>
                 </div>
               </div>
