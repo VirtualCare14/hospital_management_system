@@ -5389,6 +5389,8 @@ Clinical Interpretation:
                 )}
                 <span className="text-slate-500 font-semibold">Reg. no.</span>
                 <span className="font-bold text-slate-800">{selectedRequest.labId}</span>
+                <span className="text-slate-500 font-semibold">UHID:</span>
+                <span className="font-bold text-slate-800">{selectedRequest.patientId?.uhid || selectedRequest.uhid || '—'}</span>
               </div>
             </div>
 
