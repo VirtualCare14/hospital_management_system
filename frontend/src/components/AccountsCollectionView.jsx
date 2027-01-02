@@ -78,6 +78,41 @@ const AccountsCollectionView = ({
         if (fromTimeVal) params.set('startTime', fromTimeVal);
         if (toTimeVal) params.set('endTime', toTimeVal);
       }
+
+      if (periodVal !== 'all') {
+        const toLocalBoundaryIso = (dateStr, timeStr, isEnd) => {
+          if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+          const [y, m, d] = dateStr.split('-').map(Number);
+          const [hh, mm] = (timeStr && /^\d{1,2}:\d{2}$/.test(timeStr) ? timeStr : (isEnd ? '23:59' : '00:00')).split(':').map(Number);
+          return new Date(y, m - 1, d, hh, mm, isEnd ? 59 : 0, isEnd ? 999 : 0).toISOString();
+        };
+        const toYmd = (dObj) => `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, '0')}-${String(dObj.getDate()).padStart(2, '0')}`;
+        const nowD = new Date();
+        const todayYmd = toYmd(nowD);
+        const yD = new Date(nowD);
+        yD.setDate(yD.getDate() - 1);
+        const yestYmd = toYmd(yD);
+        const wD = new Date(nowD);
+        wD.setDate(wD.getDate() - 6);
+        const weekYmd = toYmd(wD);
+        const monthStartYmd = toYmd(new Date(nowD.getFullYear(), nowD.getMonth(), 1));
+
+        let sDate = '';
+        let eDate = '';
+        let sTime = fromTimeVal;
+        let eTime = toTimeVal;
+        if (periodVal === 'today') { sDate = todayYmd; eDate = todayYmd; }
+        else if (periodVal === 'yesterday') { sDate = yestYmd; eDate = yestYmd; }
+        else if (periodVal === 'single') { sDate = singleVal; eDate = singleVal; }
+        else if (periodVal === 'weekly') { sDate = weekYmd; eDate = todayYmd; sTime = '00:00'; eTime = '23:59'; }
+        else if (periodVal === 'monthly') { sDate = monthStartYmd; eDate = todayYmd; sTime = '00:00'; eTime = '23:59'; }
+        else if (periodVal === 'custom') { sDate = fromVal; eDate = toVal || todayYmd; }
+
+        const sIso = toLocalBoundaryIso(sDate, sTime, false);
+        const eIso = toLocalBoundaryIso(eDate, eTime, true);
+        if (sIso) params.set('startIso', sIso);
+        if (eIso) params.set('endIso', eIso);
+      }
       if (sourceVal) params.set('source', sourceVal);
       const { data } = await client.get(`${endpoint}?${params.toString()}`);
       setPaymentDetailsData(data);

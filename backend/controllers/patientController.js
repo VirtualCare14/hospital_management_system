@@ -2820,8 +2820,14 @@ const getDailyCashClosing = async (req, res) => {
 
     const [fy, fm, fd] = fromDateStr.split('-').map(Number);
     const [ty, tm, td] = toDateStr.split('-').map(Number);
-    const startOfDay = new Date(fy, fm - 1, fd, fH, fM, 0, 0);
-    const endOfDay = new Date(ty, tm - 1, td, tH, tM, 59, 999);
+    const parsedStartIso = req.query.startIso ? new Date(req.query.startIso) : null;
+    const parsedEndIso = req.query.endIso ? new Date(req.query.endIso) : null;
+    const startOfDay = (parsedStartIso && !isNaN(parsedStartIso.getTime()))
+      ? parsedStartIso
+      : new Date(fy, fm - 1, fd, fH, fM, 0, 0);
+    const endOfDay = (parsedEndIso && !isNaN(parsedEndIso.getTime()))
+      ? parsedEndIso
+      : new Date(ty, tm - 1, td, tH, tM, 59, 999);
 
     const baseTenant = tenantQuery(req);
 
