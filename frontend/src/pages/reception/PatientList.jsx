@@ -385,8 +385,21 @@ const PatientList = () => {
   ) => {
     setLoadingClosing(true);
     try {
+      const buildLocalIso = (dateStr, timeStr, isEnd) => {
+        if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return undefined;
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const [hh, mm] = (timeStr && /^\d{1,2}:\d{2}$/.test(timeStr) ? timeStr : (isEnd ? '23:59' : '00:00')).split(':').map(Number);
+        return new Date(y, m - 1, d, hh, mm, isEnd ? 59 : 0, isEnd ? 999 : 0).toISOString();
+      };
       const { data } = await client.get('/patients/daily-cash-closing', {
-        params: { fromDate: fDate, fromTime: fTime, toDate: tDate, toTime: tTime }
+        params: {
+          fromDate: fDate,
+          fromTime: fTime,
+          toDate: tDate,
+          toTime: tTime,
+          startIso: buildLocalIso(fDate, fTime, false),
+          endIso: buildLocalIso(tDate, tTime, true)
+        }
       });
       setClosingData(data);
     } catch (err) {

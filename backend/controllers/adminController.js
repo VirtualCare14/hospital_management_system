@@ -2347,7 +2347,7 @@ const getDoctorDetailedTracking = async (req, res) => {
 const getPaymentDetails = async (req, res) => {
   try {
     const filter = hospitalFilter(req);
-    const { period = 'today', date, startDate, endDate, startTime, endTime, source = 'all' } = req.query;
+    const { period = 'today', date, startDate, endDate, startTime, endTime, source = 'all', startIso, endIso } = req.query;
 
     const parseTimeParts = (tStr, defH, defM) => {
       if (tStr && /^\d{1,2}:\d{2}$/.test(String(tStr).trim())) {
@@ -2363,7 +2363,14 @@ const getPaymentDetails = async (req, res) => {
     let startBoundary = null;
     let endBoundary = null;
 
-    if (period === 'today') {
+    const parsedStartIso = startIso ? new Date(startIso) : null;
+    const parsedEndIso = endIso ? new Date(endIso) : null;
+    const hasStartIso = Boolean(parsedStartIso && !isNaN(parsedStartIso.getTime()));
+    const hasEndIso = Boolean(parsedEndIso && !isNaN(parsedEndIso.getTime()));
+    if (hasStartIso || hasEndIso) {
+      if (hasStartIso) startBoundary = parsedStartIso;
+      if (hasEndIso) endBoundary = parsedEndIso;
+    } else if (period === 'today') {
       startBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), sH, sM, 0, 0);
       endBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), eH, eM, 59, 999);
     } else if (period === 'yesterday') {
