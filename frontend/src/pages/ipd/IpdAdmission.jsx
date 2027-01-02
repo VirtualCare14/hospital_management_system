@@ -26,7 +26,8 @@ import {
   ChevronRight,
   UserCheck,
   UserPlus,
-  ShieldAlert
+  ShieldAlert,
+  LogOut
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useHeader } from '../../context/HeaderContext';
@@ -168,6 +169,27 @@ const IpdAdmission = () => {
       toast.error('Failed to load active admissions.');
     } finally {
       setLoadingAdmissions(false);
+    }
+  };
+
+  // Discharge admitted patient & free bed from Admit Patient list
+  const [dischargingId, setDischargingId] = useState(null);
+  const handleDischargeAdmission = async (admission) => {
+    if (!admission?._id) return;
+    const pName = admission.patientId?.patientName || 'this patient';
+    const bedNum = admission.bedId?.bedNumber ? ` and free Bed ${admission.bedId.bedNumber}` : '';
+    if (!window.confirm(`Discharge ${pName} (${admission.ipdNumber || 'IPD'})${bedNum}? Bed charges will stop, and you can still generate their final bill in Billing or add a discharge summary in IPD.`)) {
+      return;
+    }
+    setDischargingId(admission._id);
+    try {
+      const { data } = await client.post(`/ipd/admissions/${admission._id}/discharge`);
+      toast.success(data?.message || 'Patient discharged successfully and bed is now available');
+      await Promise.all([loadAdmissions(), loadConfigData()]);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to discharge patient.');
+    } finally {
+      setDischargingId(null);
     }
   };
 
@@ -1257,14 +1279,30 @@ const IpdAdmission = () => {
                         </span>
                       </td>
                       <td className="p-3.5 pr-5 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setReceiptModalAdmission(admission)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 border border-gray-200 hover:border-blue-200 rounded-lg cursor-pointer transition-colors"
-                          title="View/Print Admission Summary"
-                        >
-                          <FileText className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReceiptModalAdmission(admission)}
+                            className="p-2 text-blue-600 hover:bg-blue-50 border border-gray-200 hover:border-blue-200 rounded-lg cursor-pointer transition-colors"
+                            title="View/Print Admission Summary"
+                          >
+                            <FileText className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={dischargingId === admission._id}
+                            onClick={() => handleDischargeAdmission(admission)}
+                            className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg cursor-pointer transition-colors flex items-center gap-1 text-[11px] font-bold disabled:opacity-50"
+                            title="Discharge Patient & Free Bed"
+                          >
+                            {dischargingId === admission._id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <LogOut className="h-3.5 w-3.5" />
+                            )}
+                            <span>Discharge</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
